@@ -815,5 +815,6 @@ for (const uploaded of [true, false]) {
     await expect(
       page.getByRole("textbox", { name: "Français one", exact: true }),
     ).toHaveValue("Ma traduction conservée");
+    await page.unrouteAll({ behavior: "wait" });
   });
 }

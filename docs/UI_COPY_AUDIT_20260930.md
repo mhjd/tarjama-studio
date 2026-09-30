@@ -1,6 +1,8 @@
 # Simplifications proposées — 30 septembre 2026
 
-Statut : **à valider par le propriétaire, aucune modification applicative**.
+Statut : **les six propositions sont validées par le propriétaire et implémentées**.
+
+Code : `b10cabe`. Résultats de vérification et déploiement : `docs/UI_SIMPLIFICATION_RELEASE_20260930.md`.
 
 Revue après livraison `c657ab0187c67e07`. Douze captures nouvelles, six étapes, aux largeurs 393 et 1440 px, sur fixtures locales du frontend déployé. Aucun appel IA ni donnée personnelle. Captures et script reproductible : `web/.cache/ui-copy-audit-20260930/`. Galerie autonome : `index.html` dans ce dossier.
 

@@ -972,13 +972,8 @@ export function Editor({
               className="panel export-panel"
               aria-labelledby="video-export-title"
             >
-              <h2 id="video-export-title">Votre vidéo sous-titrée</h2>
-              <p>
-                Créez une vidéo avec les sous-titres français intégrés à
-                l’image.
-              </p>
+              <h2 id="video-export-title">Exporter la vidéo</h2>
               <div className="row">
-                <p className="export-language">Sous-titres français</p>
                 <label>
                   Qualité
                   <select

@@ -130,7 +130,7 @@ for (const size of sizes)
     await page.screenshot({ path: `${dir}/06-next-step-bottom.png` });
     stage = "ready";
     await expect(
-      page.getByRole("heading", { name: "Votre vidéo sous-titrée" }),
+      page.getByRole("heading", { name: "Exporter la vidéo" }),
     ).toBeVisible();
     await page.locator(".export-panel").scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${dir}/04-export.png` });
@@ -141,7 +141,7 @@ for (const size of sizes)
       page.getByRole("combobox", { name: "Sous-titres" }),
     ).toHaveCount(0);
     await expect(
-      page.getByText("Sous-titres français", { exact: true }),
+      page.getByLabel("Qualité", { exact: true }),
     ).toBeVisible();
     await context.close();
   });

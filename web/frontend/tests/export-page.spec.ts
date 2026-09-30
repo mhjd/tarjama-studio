@@ -48,7 +48,7 @@ for (const viewport of [
     );
     await page.goto("/projets/fixture/exporter");
     const video = page.getByRole("region", {
-      name: "Votre vidéo sous-titrée",
+      name: "Exporter la vidéo",
       exact: true,
     });
     const subtitles = page.getByRole("region", {

@@ -247,7 +247,7 @@ test("private projects, unchanged blur, offline draft, IME flush, review and rea
   expect(srtText).toContain("Bienvenue à tous.");
   expect(srtText.match(/ --> /g)).toHaveLength(1);
   await expect(
-    page.getByRole("heading", { name: "Votre vidéo sous-titrée" }),
+    page.getByRole("heading", { name: "Exporter la vidéo" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Créer la vidéo" }).click();
   await expect(

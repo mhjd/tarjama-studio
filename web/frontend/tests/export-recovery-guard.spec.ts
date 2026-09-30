@@ -100,7 +100,7 @@ for (const width of [1440, 393, 412]) {
       }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Télécharger le français · SRT" }),
+      page.getByRole("button", { name: "Télécharger les sous-titres" }),
     ).toBeEnabled();
     await panel.scrollIntoViewIfNeeded();
     await page.screenshot({

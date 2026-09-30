@@ -32,7 +32,7 @@ test("project deep links reload, preserve login destination, and support back/fo
     .getByRole("button", { name: "← Mes projets", exact: true })
     .click();
   await expect(page).toHaveURL(/\/projets$/);
-  await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+  await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
   await expect(page).toHaveURL(/\/projets\/fixture\/corriger$/);
   await page.goBack();
   await expect(
@@ -42,7 +42,8 @@ test("project deep links reload, preserve login destination, and support back/fo
   await expect(
     page.getByRole("textbox", { name: "Arabe one", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Mes clés", exact: true }).click();
+  await page.getByRole("button", { name: "Compte", exact: true }).click();
+  await page.getByRole("button", { name: "Clés API (facultatif)", exact: true }).click();
   await expect(page).toHaveURL(/\/compte\/cles$/);
   await page.getByRole("button", { name: "← Retour", exact: true }).click();
   await expect(page).toHaveURL(/\/projets\/fixture\/corriger$/);
@@ -83,7 +84,7 @@ test("URL edits cannot skip preparation, correction or review; polling updates c
 test("browser back refuses to lose an unsaved draft", async ({ page }) => {
   await fixtureStage(page, () => "arabic");
   await session(page);
-  await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+  await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
   const field = page.getByRole("textbox", { name: "Arabe one", exact: true });
   await page.route("**/segments/one", (route) => route.abort());
   await field.fill("مسودة لا تضيع");
@@ -117,16 +118,16 @@ test("foreign and missing project routes do not reveal a project", async ({
 test("browser back saves a title even without a blur", async ({ page }) => {
   await fixtureStage(page, () => "arabic");
   await session(page);
-  await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+  await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
   const title = page.getByRole("textbox", { name: "Titre du projet" });
   await title.fill("Titre sauvegardé avant navigation");
   await page.goBack();
   await expect(page).toHaveURL(/\/projets$/);
   await expect(
-    page.getByRole("button", { name: /Titre sauvegardé avant navigation/ }),
+    page.getByRole("button", { name: /^Ouvrir le projet Titre sauvegardé avant navigation/ }),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: /Titre sauvegardé avant navigation/ })
+    .getByRole("button", { name: /^Ouvrir le projet Titre sauvegardé avant navigation/ })
     .click();
   await title.fill("Cours d’arabe");
   await title.blur();

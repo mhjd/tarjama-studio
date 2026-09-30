@@ -35,7 +35,7 @@ for (const size of sizes)
     });
     await page.goto("/");
     await page.getByRole("button", { name: "Compte test alice" }).click();
-    await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
     await expect(
       page.getByRole("textbox", { name: "Arabe visual-0", exact: true }),
     ).toBeVisible();

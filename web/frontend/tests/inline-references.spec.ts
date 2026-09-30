@@ -23,7 +23,7 @@ test("inline references remain editable and survive SRT and video export", async
   await expect(french).toHaveValue(quote);
   await page.getByRole("button", { name: "Valider et exporter", exact: true }).click();
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Télécharger le français · SRT", exact: true }).click();
+  await page.getByRole("button", { name: "Télécharger les sous-titres", exact: true }).click();
   const srt = await download;
   const text = await readFile((await srt.path())!, "utf8");
   expect(text.replace(/\s+/g, " ")).toContain(quote);

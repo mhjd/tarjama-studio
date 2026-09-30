@@ -12,7 +12,7 @@ for (const viewport of [
     const page = await context.newPage();
     await page.goto("/");
     await page.getByRole("button", { name: "Compte test alice" }).click();
-    await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
     await page.getByRole("button", { name: "2. Corriger", exact: true }).click();
     const player = page.getByRole("region", { name: "Lecteur vidéo" });
     const play = page.getByRole("button", { name: "Lecture", exact: true });

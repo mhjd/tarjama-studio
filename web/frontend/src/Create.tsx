@@ -46,7 +46,7 @@ export function Create({
   return (
     <section className="panel">
       <div className="row">
-        <h2>Nouvelle vidéo</h2>
+        <h1>Nouvelle vidéo</h1>
         <button onClick={onClose} aria-label="Fermer">
           ×
         </button>
@@ -115,10 +115,8 @@ export function Create({
       )}
       {mode === "file" && (
         <p className="notice">
-          Attention : la vidéo sera supprimée des serveurs après une semaine.
-          Après cela, vous devrez la réimporter si vous souhaitez effectuer un
-          export vidéo. Votre transcription et votre traduction corrigées
-          resteront conservées.
+          Vidéo conservée 7 jours. Ensuite, réimportez-la pour exporter. Vos
+          textes restent disponibles.
         </p>
       )}
       {error && <p role="alert">{error}</p>}

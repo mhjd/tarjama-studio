@@ -74,6 +74,7 @@ test("one-origin Keycloak with sign-in/sign-up entrypoints, no email workflow, p
     expect((await bob.request.delete(`${origin}/api/projects/${project.id}`, {headers: {Origin: origin, "X-CSRF-Token": bobSession.csrf}})).status()).toBe(404);
 
     await alice.goto(origin);
+    await alice.getByRole('button', {name:'Compte', exact:true}).click();
     await alice.getByRole("button", {name: "Déconnexion"}).click();
     await expect(alice).toHaveURL(new RegExp(issuer+'/protocol/openid-connect/logout'));
     await alice.locator('input[type="submit"],button[type="submit"]').click();

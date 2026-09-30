@@ -1,12 +1,12 @@
 import { test, expect } from "@playwright/test";
 
-test("personal keys expose DeepSeek/OpenRouter and Groq only", async ({
+test("personal keys expose OpenRouter and Groq only", async ({
   page,
 }) => {
   await page.goto("/compte/cles");
   await page.getByRole("button", { name: "Compte test alice" }).click();
   await expect(
-    page.getByRole("heading", { name: "OpenRouter · DeepSeek" }),
+    page.getByRole("heading", { name: "OpenRouter · correction et traduction" }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Groq · transcription" }),
@@ -15,7 +15,7 @@ test("personal keys expose DeepSeek/OpenRouter and Groq only", async ({
   const section = page
     .locator("section")
     .filter({
-      has: page.getByRole("heading", { name: "OpenRouter · DeepSeek" }),
+      has: page.getByRole("heading", { name: "OpenRouter · correction et traduction" }),
     })
     .last();
   await section

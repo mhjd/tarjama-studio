@@ -16,7 +16,6 @@ import {
   request,
   upload,
   downloadSubtitles,
-  stageNames,
   time,
   type Project,
   type Segment,
@@ -26,6 +25,7 @@ import {
 import { Drafts } from "./drafts";
 import { SubtitleInput } from "./SubtitleInput";
 import { MediaRecovery } from "./MediaRecovery";
+import { ActionMenu } from "./ActionMenu";
 import { JobProgress, isAutomaticTextRecovery } from "./JobProgress";
 import { canVisitStep, currentStep, steps, type ProjectStep } from "./routes";
 const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -82,6 +82,15 @@ export function Editor({
     [replace, setReplace] = useState(false),
     [deleteOpen, setDeleteOpen] = useState(false),
     [copyNotice, setCopyNotice] = useState("");
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const projectActions = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (deleteOpen) deleteDialog.current?.showModal();
+    else if (deleteDialog.current?.open) {
+      deleteDialog.current.close();
+      projectActions.current?.focus();
+    }
+  }, [deleteOpen]);
   const titleField = useRef<HTMLTextAreaElement>(null);
   const player = useRef<HTMLElement>(null);
   const optionsPanel = useRef<HTMLDivElement>(null);
@@ -487,7 +496,7 @@ export function Editor({
               void action(() => downloadSubtitles(d.project, "fr"))
             }
           >
-            Télécharger le français · SRT
+            Télécharger les sous-titres
           </button>
         )}
       </div>
@@ -638,9 +647,48 @@ export function Editor({
         showPlayer || showMissingPlayer ? "editor has-media" : "editor"
       }
     >
-      <button className="back" onClick={() => void action(back)}>
-        ← Mes projets
-      </button>
+      <div className="editor-navigation">
+        <button className="back" onClick={() => void action(back)}>
+          ← Mes projets
+        </button>
+        <ActionMenu
+          label="Actions"
+          ariaLabel="Actions du projet"
+          buttonRef={projectActions}
+        >
+          {(close) => (
+            <>
+              <button
+                disabled={busy || uploading}
+                onClick={() => {
+                  close();
+                  void action(async () => {
+                    d.adopt(
+                      await request<Project>(
+                        `/api/projects/${p.id}/archive`,
+                        "PATCH",
+                        { archived: !p.archived },
+                      ),
+                    );
+                    await back();
+                  });
+                }}
+              >
+                {p.archived ? "Restaurer le projet" : "Archiver le projet"}
+              </button>
+              <button
+                disabled={busy || uploading}
+                onClick={() => {
+                  close();
+                  setDeleteOpen(true);
+                }}
+              >
+                Supprimer le projet
+              </button>
+            </>
+          )}
+        </ActionMenu>
+      </div>
       {p.archived && (
         <section className="notice" aria-label="Projet archivé">
           <p>
@@ -666,15 +714,6 @@ export function Editor({
       )}
       <div className="page-title">
         <div>
-          <p className="eyebrow">
-            {step === currentStep(p)
-              ? stageNames[p.stage]
-              : step === "corriger"
-                ? "Relire l’arabe"
-                : step === "traduire"
-                  ? "Relire la traduction"
-                  : "Vidéo préparée"}
-          </p>
           <textarea
             ref={titleField}
             rows={1}
@@ -980,19 +1019,12 @@ export function Editor({
                     value={quality}
                     onChange={(e) => setQuality(e.target.value)}
                   >
-                    <option value="low">Low · partage WhatsApp</option>
-                    <option value="high">High · YouTube</option>
+                    <option value="low">Fichier léger</option>
+                    <option value="high">Haute qualité</option>
                   </select>
                 </label>
               </div>
-              <p>
-                Les vidéos exportées sont conservées une semaine. Les sous-titres
-                restent disponibles sans limite de durée.
-              </p>
-              <p>
-                Low produit un fichier plus léger. La taille finale dépend de la
-                durée.
-              </p>
+              <p>Vidéo disponible 7 jours. Sous-titres conservés.</p>
               {activeRecovery && !exportReady && (
                 <p role="status">
                   {exportActive
@@ -1062,9 +1094,7 @@ export function Editor({
               aria-labelledby="subtitle-export-title"
             >
               <h2 id="subtitle-export-title">Exporter les sous-titres</h2>
-              <p>
-                Fichier SRT à importer dans votre logiciel de montage.
-              </p>
+              <p>Fichier SRT à importer dans votre logiciel de montage.</p>
               {subtitleDownloads()}
             </section>
           </div>
@@ -1387,59 +1417,43 @@ export function Editor({
           </button>
         </div>
       )}
-      <section className="danger">
-        <h2>{p.archived ? "Projet archivé" : "Ranger ce projet"}</h2>
+      <dialog
+        ref={deleteDialog}
+        className="delete-dialog"
+        aria-labelledby="delete-title"
+        onCancel={() => setDeleteOpen(false)}
+      >
+        <h2 id="delete-title">Supprimer le projet ?</h2>
         <p>
-          L’archivage conserve les textes. Les vidéos restent soumises à leur
-          délai de conservation ; les traitements en cours continuent.
+          Le projet, ses textes et ses vidéos seront supprimés définitivement.
         </p>
-        <button
-          disabled={busy || uploading}
-          onClick={() =>
-            void action(async () => {
-              d.adopt(
-                await request<Project>(
-                  `/api/projects/${p.id}/archive`,
-                  "PATCH",
-                  { archived: !p.archived },
-                ),
-              );
-              await back();
-            })
-          }
-        >
-          {p.archived ? "Restaurer le projet" : "Archiver le projet"}
-        </button>
-        <details className="delete-project">
-          <summary>Suppression définitive</summary>
-          {deleteOpen ? (
-            <>
-              <p>
-                Supprimer ce projet, sa vidéo et ses traitements de votre espace
-                ?
-              </p>
-              <button
-                onClick={() =>
-                  void action(async () => {
-                    await request(`/api/projects/${p.id}`, "DELETE");
-                    d.clear();
-                    await back();
-                  })
-                }
-              >
-                Confirmer la suppression
-              </button>
-              <button onClick={() => setDeleteOpen(false)}>
-                Garder le projet
-              </button>
-            </>
-          ) : (
-            <button onClick={() => setDeleteOpen(true)}>
-              Supprimer le projet
-            </button>
-          )}
-        </details>
-      </section>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <div className="row">
+          <button
+            autoFocus
+            disabled={busy}
+            onClick={() => setDeleteOpen(false)}
+          >
+            Garder le projet
+          </button>
+          <button
+            disabled={busy || uploading}
+            onClick={() =>
+              void action(async () => {
+                await request(`/api/projects/${p.id}`, "DELETE");
+                d.clear();
+                await back();
+              })
+            }
+          >
+            Confirmer la suppression
+          </button>
+        </div>
+      </dialog>
     </div>
   );
 }

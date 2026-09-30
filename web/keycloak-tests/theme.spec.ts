@@ -93,6 +93,7 @@ for (const device of devices) {
       await expect(page.locator('#password')).toHaveAttribute('type', 'password');
       await submit(page);
       await expect(page.getByRole('heading', { name: 'Mes projets' })).toBeVisible();
+      await page.getByRole('button', {name:'Compte', exact:true}).click();
       await page.getByRole('button', {name:'Déconnexion'}).click();
       await expect(page).toHaveURL(/protocol\/openid-connect\/logout/);
       await capture(page, `${device.name}-04-logout`);

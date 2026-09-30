@@ -35,7 +35,7 @@ for (const width of [412, 1440]) {
     await cdp.send("Performance.enable");
     const before = await cdp.send("Performance.getMetrics");
     const started = Date.now();
-    await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
     await expect(page.locator(".segment")).toHaveCount(1200, {
       timeout: 90000,
     });

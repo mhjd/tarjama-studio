@@ -52,7 +52,7 @@ for (const width of [393, 412]) {
         }));
         await route.fulfill({ response, json: data });
       });
-      await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+      await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
       const options = page.getByRole("button", { name: /Options ·/ });
       for (const direction of ["bas", "haut", "bas"]) {
         await options.tap();

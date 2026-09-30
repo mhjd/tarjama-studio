@@ -73,6 +73,59 @@ header nav {
   display: flex;
   gap: 8px;
 }
+.action-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+.action-menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: max-content;
+  max-width: calc(100vw - 28px);
+  min-width: 210px;
+  padding: 8px;
+  border: 1px solid #52665e;
+  border-radius: 12px;
+  background: #192624;
+  box-shadow: 0 8px 24px #0006;
+  display: grid;
+  gap: 4px;
+}
+.action-menu-panel button {
+  text-align: left;
+  white-space: normal;
+  min-height: 44px;
+}
+.project-card > .action-menu {
+  align-self: flex-end;
+}
+.editor-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.editor-navigation .back {
+  margin: 0;
+}
+.delete-dialog {
+  width: min(480px, calc(100vw - 28px));
+  padding: 24px;
+  border: 1px solid #52665e;
+  border-radius: 16px;
+  background: #192624;
+  color: #e5ece9;
+}
+.delete-dialog::backdrop {
+  background: #0009;
+}
+.delete-dialog .row {
+  flex-wrap: wrap;
+  gap: 12px;
+}
 .brand {
   font-size: 24px;
   color: #c7e6b7;

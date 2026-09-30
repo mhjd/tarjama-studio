@@ -65,7 +65,7 @@ for (const viewport of [
     ).toHaveCount(0);
     await expect(subtitles.locator("xpath=ancestor::details")).toHaveCount(0);
     const french = subtitles.getByRole("button", {
-      name: "Télécharger le français · SRT",
+      name: "Télécharger les sous-titres",
       exact: true,
     });
     await expect(french).toBeVisible();
@@ -101,11 +101,11 @@ for (const viewport of [
     await expect(
       page.getByRole("textbox", { name: "Français one", exact: true }),
     ).toHaveValue("Traduction relue et conservée.");
-    await expect(page.getByRole("button", { name: /Télécharger .*SRT/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Télécharger les sous-titres", exact: true })).toHaveCount(0);
     await expect(page.getByText("À propos de la traduction", { exact: true })).toHaveCount(0);
     await page.goto("/projets/fixture/corriger");
     await expect(page.getByRole("textbox", { name: "Arabe one", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Télécharger .*SRT/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Télécharger les sous-titres", exact: true })).toHaveCount(0);
     await expect(page.getByText("À propos de la traduction", { exact: true })).toHaveCount(0);
     await page.goto("/projets/fixture/traduire");
     await page
@@ -148,7 +148,7 @@ test("downloaded SRT groups short subtitles while review keeps separate edits", 
   await expect(page).toHaveURL(/\/exporter$/);
   const downloading = page.waitForEvent("download");
   await page
-    .getByRole("button", { name: "Télécharger le français · SRT", exact: true })
+    .getByRole("button", { name: "Télécharger les sous-titres", exact: true })
     .click();
   const file = await downloading;
   expect(file.suggestedFilename()).toMatch(/_fr\.srt$/);

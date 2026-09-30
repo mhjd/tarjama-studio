@@ -34,7 +34,7 @@ test("a delayed poll cannot undo an acknowledged save before advancing", async (
     project = { ...project, stage: "translating" };
     await route.fulfill({ json: project });
   });
-  await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+  await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
   const arabic = page.getByRole("textbox", { name: "Arabe one", exact: true });
   await expect(arabic).toBeVisible();
   holdNext = true;

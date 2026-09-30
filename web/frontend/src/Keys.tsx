@@ -28,17 +28,13 @@ export function Keys({ close }: { close: () => void }) {
   return (
     <section className="panel keys">
       <button onClick={close}>← Retour</button>
-      <h1>Mes clés personnelles</h1>
-      <p>
-        Facultatif. Vous pouvez toujours attendre la reprise du service partagé.
-        Votre clé sert uniquement à vos propres traitements, avec le même
-        modèle.
-      </p>
+      <h1>Clés API (facultatif)</h1>
+      <p>Utilisez vos propres clés pour vos traitements.</p>
       {["openrouter", "groq"].map((p) => (
         <section key={p}>
           <h2>
             {p === "openrouter"
-              ? "OpenRouter · DeepSeek"
+              ? "OpenRouter · correction et traduction"
               : "Groq · transcription"}
           </h2>
           <p>{status[p] ? "Clé personnelle configurée" : "Service partagé"}</p>

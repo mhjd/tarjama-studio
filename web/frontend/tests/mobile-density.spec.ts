@@ -44,7 +44,7 @@ for (const viewport of [
       }));
       await route.fulfill({ response, json: data });
     });
-    await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
     const cards = page.locator(".segment");
     await expect(cards).toHaveCount(8);
     await page.evaluate(() => document.fonts.ready);

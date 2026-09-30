@@ -5,6 +5,7 @@ import { purgeDrafts } from "./drafts";
 import { Create } from "./Create";
 import { Editor } from "./Editor";
 import { Keys } from "./Keys";
+import { ActionMenu } from "./ActionMenu";
 import { canVisitStep, currentStep, parseRoute, projectPath } from "./routes";
 import "./styles.css";
 function App() {
@@ -165,8 +166,13 @@ function App() {
       setSelected(null);
     };
     window.addEventListener("tarjama:session-expired", expired);
-    void request<{ development: boolean; registration?: boolean }>("/api/config")
-      .then((c) => { setDev(c.development); setRegistration(Boolean(c.registration)); })
+    void request<{ development: boolean; registration?: boolean }>(
+      "/api/config",
+    )
+      .then((c) => {
+        setDev(c.development);
+        setRegistration(Boolean(c.registration));
+      })
       .catch(() => {});
     void session();
     const onPop = () => {
@@ -201,7 +207,10 @@ function App() {
   async function logout() {
     try {
       await flush.current?.();
-      const result = await request<{logout_url?: string} | undefined>("/api/logout", "POST");
+      const result = await request<{ logout_url?: string } | undefined>(
+        "/api/logout",
+        "POST",
+      );
       navigation.current++;
       purgeDrafts();
       pendingFile.current = null;
@@ -230,7 +239,8 @@ function App() {
         <span className="brand">تَرْجَمَة · Tarjama</span>
         <h1>Traduisez vos vidéos de l’arabe au français.</h1>
         <p>
-          Corrigez la transcription et la traduction, puis exportez la vidéo ou les sous-titres.
+          Corrigez la transcription et la traduction, puis exportez la vidéo ou
+          les sous-titres.
         </p>
         <a
           className="primary button"
@@ -248,7 +258,11 @@ function App() {
         >
           Se connecter
         </a>
-        {registration && <a className="button" href="/sign-up">Créer mon compte</a>}
+        {registration && (
+          <a className="button" href="/sign-up">
+            Créer mon compte
+          </a>
+        )}
         {dev && (
           <section>
             <p>Environnement de développement local</p>
@@ -275,19 +289,31 @@ function App() {
         <button className="brand" onClick={() => void go("/projets")}>
           تَرْجَمَة <span>Tarjama</span>
         </button>
-        <nav>
-          <button
-            onClick={() => {
-              if (view === "keys") void go(keysReturn.current);
-              else {
-                keysReturn.current = path.current;
-                void go("/compte/cles");
-              }
-            }}
-          >
-            Mes clés
-          </button>
-          <button onClick={() => void logout()}>Déconnexion</button>
+        <nav aria-label="Compte">
+          <ActionMenu label="Compte">
+            {(close) => (
+              <>
+                <button
+                  onClick={() => {
+                    close();
+                    keysReturn.current =
+                      view === "keys" ? keysReturn.current : path.current;
+                    void go("/compte/cles");
+                  }}
+                >
+                  Clés API (facultatif)
+                </button>
+                <button
+                  onClick={() => {
+                    close();
+                    void logout();
+                  }}
+                >
+                  Déconnexion
+                </button>
+              </>
+            )}
+          </ActionMenu>
         </nav>
       </header>
       <main>
@@ -330,6 +356,20 @@ function App() {
             <h1>Page indisponible</h1>
             <button onClick={() => void go("/projets")}>← Mes projets</button>
           </section>
+        ) : view === "create" ? (
+          <>
+            <button className="back" onClick={() => void go("/projets")}>
+              ← Mes projets
+            </button>
+            <Create
+              onClose={() => void go("/projets")}
+              onOpen={(id) => void go(`/projets/${encodeURIComponent(id)}`)}
+              onCreate={(p, file) => {
+                pendingFile.current = file ? { id: p.id, file } : null;
+                void go(projectPath(p));
+              }}
+            />
+          </>
         ) : (
           <>
             <div className="page-title">
@@ -343,16 +383,6 @@ function App() {
                 + Nouvelle vidéo
               </button>
             </div>
-            {view === "create" && (
-              <Create
-                onClose={() => void go("/projets")}
-                onOpen={(id) => void go(`/projets/${encodeURIComponent(id)}`)}
-                onCreate={(p, file) => {
-                  pendingFile.current = file ? { id: p.id, file } : null;
-                  void go(projectPath(p));
-                }}
-              />
-            )}
             <nav
               className="tabs library-tabs"
               aria-label="Classement des projets"
@@ -396,6 +426,7 @@ function App() {
                   >
                     <button
                       className="project"
+                      aria-label={`Ouvrir le projet ${p.title}`}
                       onClick={() =>
                         void go(`/projets/${encodeURIComponent(p.id)}`)
                       }
@@ -404,18 +435,24 @@ function App() {
                       <strong>{p.title}</strong>
                       <span>{stageNames[p.stage]}</span>
                     </button>
-                    <button
-                      className="project-archive"
-                      disabled={Boolean(archiving)}
-                      onClick={() => void archiveProject(p)}
-                      aria-label={
-                        p.archived
-                          ? "Restaurer le projet"
-                          : "Archiver le projet"
-                      }
+                    <ActionMenu
+                      label="Actions"
+                      ariaLabel={`Actions du projet ${p.title}`}
                     >
-                      {p.archived ? "Restaurer" : "Archiver"}
-                    </button>
+                      {(close) => (
+                        <button
+                          disabled={Boolean(archiving)}
+                          onClick={() => {
+                            close();
+                            void archiveProject(p);
+                          }}
+                        >
+                          {p.archived
+                            ? "Restaurer le projet"
+                            : "Archiver le projet"}
+                        </button>
+                      )}
+                    </ActionMenu>
                   </article>
                 ))}
               </div>

@@ -21,6 +21,7 @@ for (const width of [393, 1440]) {
     try {
       await page.reload();
       const card = page.getByRole("article", { name: p.title, exact: true });
+      await card.getByRole("button", { name: `Actions du projet ${p.title}`, exact: true }).click();
       await card.getByRole("button", { name: "Archiver le projet" }).click();
       await expect(card).toHaveCount(0);
       await page.getByRole("button", { name: /^Archives/ }).click();
@@ -28,7 +29,7 @@ for (const width of [393, 1440]) {
       await expect(card).toBeVisible();
       await page.reload();
       await expect(card).toBeVisible();
-      await card.getByRole("button", { name: new RegExp(p.title) }).click();
+      await card.getByRole("button", { name: `Ouvrir le projet ${p.title}`, exact: true }).click();
       await expect(
         page.getByRole("region", { name: "Projet archivé" }),
       ).toBeVisible();
@@ -82,7 +83,7 @@ for (const width of [393, 1440]) {
       }));
       await route.fulfill({ response, json: data });
     });
-    await page.getByRole("button", { name: /Cours d’arabe/ }).click();
+    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
     const player = page.getByRole("region", { name: "Lecteur vidéo" });
     const play = page.getByRole("button", { name: "Lecture", exact: true });
     await expect(play).toBeVisible();

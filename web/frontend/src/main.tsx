@@ -334,7 +334,6 @@ function App() {
           <>
             <div className="page-title">
               <div>
-                <p className="eyebrow">VOTRE ESPACE PRIVÉ</p>
                 <h1>Mes projets</h1>
               </div>
               <button

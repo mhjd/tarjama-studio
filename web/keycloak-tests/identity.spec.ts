@@ -17,7 +17,7 @@ async function login(page: Page, email: string, pass = password) {
 }
 async function register(page: Page, email: string) {
   await page.goto(origin);
-  await expect(page.getByText("Pas de validation ni de récupération par email.", {exact:false})).toBeVisible();
+  await expect(page.getByText("Pas de validation ni de récupération par email.", {exact:false})).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Créer mon compte" })).toHaveAttribute("href", "/sign-up");
   await page.getByRole("link", { name: "Créer mon compte" }).click();
   await expect(page).toHaveURL(new RegExp(origin + "/realms/tarjama/"));

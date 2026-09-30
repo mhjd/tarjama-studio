@@ -71,7 +71,7 @@ for (const device of devices) {
       await expect(page.locator('#password')).toBeFocused();
       await page.goto('/sign-up');
       await expect(page.locator('#email')).toBeVisible();
-      await expect(page.getByText('Conservez votre mot de passe', {exact:false})).toBeVisible();
+      await expect(page.getByText('Conservez votre mot de passe', {exact:false})).toHaveCount(0);
       await capture(page, `${device.name}-02-register`);
       const email = `theme-${device.name}@example.test`;
       await page.locator('#email').fill(email);

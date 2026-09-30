@@ -228,13 +228,9 @@ function App() {
     return (
       <main className="login">
         <span className="brand">تَرْجَمَة · Tarjama</span>
-        <h1>
-          De la parole arabe
-          <br />
-          aux sous-titres français.
-        </h1>
+        <h1>Traduisez vos vidéos de l’arabe au français.</h1>
         <p>
-          Écoutez, corrigez et traduisez vos vidéos dans votre espace privé.
+          Corrigez la transcription et la traduction, puis exportez la vidéo ou les sous-titres.
         </p>
         <a
           className="primary button"
@@ -252,10 +248,7 @@ function App() {
         >
           Se connecter
         </a>
-        {registration && <>
-          <a className="button" href="/sign-up">Créer mon compte</a>
-          <p>Pas de validation ni de récupération par email. En cas de perte d’accès, contactez le propriétaire du service.</p>
-        </>}
+        {registration && <a className="button" href="/sign-up">Créer mon compte</a>}
         {dev && (
           <section>
             <p>Environnement de développement local</p>
@@ -343,7 +336,6 @@ function App() {
               <div>
                 <p className="eyebrow">VOTRE ESPACE PRIVÉ</p>
                 <h1>Mes projets</h1>
-                <p>Une vidéo. Une écoute attentive. Des mots fidèles.</p>
               </div>
               <button
                 className="primary"

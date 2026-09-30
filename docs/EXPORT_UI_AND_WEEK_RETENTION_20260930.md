@@ -16,6 +16,15 @@ La validation avant export conserve le flush des derniers changements. Le
 regroupement S1 français reste commun aux SRT et à la vidéo. Les textes de
 relecture ne sont pas regroupés ni réécrits.
 
+## Textes d’accueil et d’authentification
+
+Les slogans et les explications sur l’absence de récupération par email sont
+retirés à la demande du propriétaire. L’accueil décrit directement la
+transcription, correction, traduction et export ; le formulaire affiche
+« Connexion ». Le thème versionné `tarjama-v1` conserve ses formulaires natifs,
+son lien de retour et les messages d’erreur. Aucun paramètre OIDC, MFA,
+d’inscription ou de récupération de compte ne change.
+
 ## Conservation
 
 Sources YouTube, sources importées et rendus exportés : sept jours. Les sources

@@ -1068,16 +1068,9 @@ export function Editor({
             >
               <h2 id="subtitle-export-title">Exporter les sous-titres</h2>
               <p>
-                Format SRT, compatible avec les logiciels de montage et les
-                lecteurs vidéo. Les sous-titres trop courts sont regroupés comme
-                dans la vidéo, sans le style de Tarjama. Vos segments de
-                relecture restent inchangés.
+                Fichier SRT à importer dans votre logiciel de montage.
               </p>
               {subtitleDownloads()}
-              <p className="subtitle-export-note">
-                Disponibles immédiatement, même si la vidéo a expiré ou est en
-                cours de récupération.
-              </p>
             </section>
           </div>
         </>

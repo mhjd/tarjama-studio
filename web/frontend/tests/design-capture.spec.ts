@@ -20,6 +20,7 @@ for (const size of sizes)
       x.project.title =
         "France 24 · Une longue édition internationale à relire et traduire";
       x.project.stage = stage;
+      if (stage === "review" || stage === "ready") x.project.translation_source = x.project.arabic_version || 1;
       x.project.url = "https://www.youtube.com/watch?v=b1MKJ5gHig0";
       x.project.segments = Array.from({ length: 8 }, (_, i) => ({
         id: `visual-${i}`,
@@ -141,7 +142,7 @@ for (const size of sizes)
       page.getByRole("combobox", { name: "Sous-titres" }),
     ).toHaveCount(0);
     await expect(
-      page.getByLabel("Qualité", { exact: true }),
+      page.getByRole("combobox", { name: "Qualité", exact: true }),
     ).toBeVisible();
     await context.close();
   });

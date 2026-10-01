@@ -8,7 +8,7 @@ import signal
 import sys
 
 sys.path.insert(0, "/app/bgutil-candidate")
-from runner import CACHE, PROXY, ProviderFailure, environment
+from runner import CACHE, PROXY, ProviderFailure, environment, interpreter_hosts
 
 CATEGORIES = {"cache_invalid", "provider_start_failed", "provider_timeout",
               "provider_output_limit", "provider_failed", "proxy_invalid",
@@ -56,6 +56,7 @@ def main():
     original = None
     code = 1
     try:
+        interpreter_hosts.clear()
         args = arguments(sys.argv[1:])
         # No inherited secrets or proxy/TLS overrides in the Python/Node process.
         clean = environment()
@@ -101,6 +102,8 @@ def main():
             YoutubeIE._fetch_po_token = original
         if state is not None:
             report.update(state)
+        if interpreter_hosts:
+            report["interpreter_hosts"] = list(interpreter_hosts)
         # Cache is operation-local and is not exported, even after failure.
         shutil.rmtree(CACHE, ignore_errors=True)
         print("TARJAMA_BGUTIL_TRACE=" + json.dumps(report, separators=(",", ":")), file=sys.stderr)

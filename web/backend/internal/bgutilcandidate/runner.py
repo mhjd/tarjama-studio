@@ -1,5 +1,6 @@
 """Bounded, silent child execution for the isolated qualification image only."""
 import json
+import re
 import os
 import selectors
 import signal
@@ -10,6 +11,30 @@ from pathlib import Path
 PROXY = "http://127.0.0.1:18080"
 SCRIPT = "/app/bgutil/server/build/generate_once.js"
 CACHE = "/tmp/bgutil-cache"
+interpreter_hosts = []
+
+
+def safe_interpreter_host(value):
+    if not isinstance(value, str) or len(value) > 253 or re.fullmatch(r"[0-9.]+", value):
+        return None
+    labels = value.split(".")
+    if len(labels) < 2 or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels):
+        return None
+    return value
+
+
+def observe_stderr(raw):
+    for line in raw.splitlines():
+        if not line.startswith(b"TARJAMA_INTERPRETER_HOST=") or len(line) > 1024:
+            continue
+        try:
+            obj = json.loads(line.split(b"=", 1)[1])
+            host = safe_interpreter_host(obj.get("host"))
+            if set(obj) == {"stage", "host"} and obj["stage"] == "interpreter_host" and host:
+                if host not in interpreter_hosts and len(interpreter_hosts) < 4:
+                    interpreter_hosts.append(host)
+        except Exception:
+            pass
 
 
 class ProviderFailure(Exception):
@@ -35,6 +60,7 @@ def run_child(argv, timeout=20, max_bytes=65536):
     except Exception:
         raise ProviderFailure("provider_start_failed") from None
     data = bytearray()
+    stderr = bytearray()
     total = 0
     deadline = time.monotonic() + timeout
     selector = selectors.DefaultSelector()
@@ -54,6 +80,8 @@ def run_child(argv, timeout=20, max_bytes=65536):
                     raise ProviderFailure("provider_output_limit")
                 if key.fileobj is child.stdout:
                     data.extend(chunk)
+                else:
+                    stderr.extend(chunk)
         code = child.wait(timeout=max(0.01, deadline-time.monotonic()))
         if code:
             raise ProviderFailure("provider_failed")
@@ -65,6 +93,7 @@ def run_child(argv, timeout=20, max_bytes=65536):
             raise
         raise ProviderFailure("provider_failed") from None
     finally:
+        observe_stderr(stderr)
         # Also kill descendants after a nominal exit: no background Node workers.
         try:
             os.killpg(child.pid, signal.SIGKILL)

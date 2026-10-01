@@ -1,5 +1,10 @@
 # Candidate BgUtils — préparation hors réseau du 1 octobre 2026
 
+**Cette page décrit la première candidate du commit3f3f99d.** La préparation
+avec collecteur et observateur Node est décrite dans
+[la passation suivante](YOUTUBE_BGUTIL_COLLECTOR_20261001.md). Le tag Docker local
+a été reconstruit ; utiliser les digests, pas le tag, pour distinguer les images.
+
 ## État et périmètre
 
 Candidate construite, importée dans le cache d'images Kubernetes et testée **hors

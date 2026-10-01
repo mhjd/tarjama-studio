@@ -30,6 +30,31 @@ def request(**changes):
 
 
 class CandidateTest(unittest.TestCase):
+    def test_node_observer_and_capture_never_keep_url_or_body(self):
+        runner.interpreter_hosts.clear()
+        code = '''const observer=require('/app/bgutil/server/interpreter-host.cjs');
+observer.observeInterpreterHost('https://EXAMPLE.invalid/path?SYNTHETIC_SECRET#SYNTHETIC_SECRET');
+for(const value of ['https://user:SECRET@example.invalid/a','https://example.invalid:443/a','https://127.0.0.1/a','https://[::1]/a','http://example.invalid/a','https://localhost/a','https://é.invalid/a']) {
+ if(observer.interpreterHost(value)!==null) process.exit(2);
+}
+console.error('SYNTHETIC_SECRET');process.exit(3);'''
+        output=io.StringIO()
+        with contextlib.redirect_stderr(output),contextlib.redirect_stdout(output):
+            with self.assertRaises(runner.ProviderFailure):
+                runner.run_child(['/usr/local/bin/node','-e',code])
+        self.assertEqual(runner.interpreter_hosts,['example.invalid'])
+        self.assertEqual(output.getvalue(),'')
+        source=Path('/app/bgutil/server/build/session_manager.js').read_text()
+        self.assertLess(source.index('observeInterpreterHost'),source.index('const interpreterJSResponse'))
+
+    def test_observer_rejects_free_fields_and_malformed_hosts(self):
+        runner.interpreter_hosts.clear()
+        for obj in ({'stage':'interpreter_host','host':'example.invalid','token':'SECRET'},
+                    {'stage':'SECRET','host':'example.invalid'},
+                    {'stage':'interpreter_host','host':'https://example.invalid/?SECRET'}):
+            runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+json.dumps(obj).encode())
+        self.assertEqual(runner.interpreter_hosts,[])
+
     def valid_args(self):
         return ["--ignore-config", "--no-playlist", "--no-cache-dir", "--no-progress",
                 "--no-warnings", "--no-exec", "--socket-timeout", "20", "--retries", "2",

@@ -401,4 +401,4 @@ web-bgutil-candidate-image:
 	docker build --platform linux/amd64 -f web/deploy/Dockerfile.bgutil-candidate -t tarjama-media:bgutil-candidate-20261001 web
 
 web-bgutil-candidate-test:
-	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1536m --memory-swap 1536m --cpus 2 --pids-limit 128 --ulimit nofile=128:128 --ulimit core=0 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --tmpfs /job:rw,nosuid,nodev,noexec,size=16m --tmpfs /outputs:rw,nosuid,nodev,noexec,size=1152m --entrypoint /usr/local/yt-dlp/bin/python3 tarjama-media:bgutil-candidate-20261001 -m unittest discover -s /app/bgutil-candidate -p test_candidate.py
+	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1536m --memory-swap 1536m --cpus 2 --pids-limit 128 --ulimit nofile=128:128 --ulimit core=0 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --tmpfs /job:rw,nosuid,nodev,noexec,size=16m --tmpfs /outputs:rw,nosuid,nodev,noexec,size=1152m --entrypoint /usr/local/yt-dlp/bin/python3 tarjama-media:bgutil-candidate-20261001 -m unittest discover -s /app/bgutil-candidate -p 'test_*.py'

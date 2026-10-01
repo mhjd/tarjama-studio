@@ -578,7 +578,13 @@ export function Editor({
   }
   function visibleJob(job: Job) {
     if (job.kind.startsWith("restore_")) return false;
-    if (p.media_expired && !p.media && job === recoveryJob) return false;
+    if (
+      p.media_expired &&
+      !p.media &&
+      job === recoveryJob &&
+      (step !== "exporter" || p.media_uploaded)
+    )
+      return false;
     if (job.kind === "translate")
       return step === "traduire" && translationPending;
     if (job.kind.startsWith("export_"))
@@ -1210,37 +1216,39 @@ export function Editor({
           </div>
         </>
       )}
-      {p.media_expired && !p.media && (
-        <MediaRecovery
-          job={recoveryJob}
-          uploaded={!p.url || Boolean(p.media_uploaded)}
-          busy={busy}
-          uploading={uploading}
-          disconnected={connectionLost}
-          sticky={Boolean(showMissingPlayer)}
-          panelRef={player}
-          recover={() => void restorePlayback()}
-          retry={() =>
-            recoveryJob &&
-            void action(async () => {
-              await request(
-                `/api/projects/${p.id}/jobs/${recoveryJob.id}/retry`,
-                "POST",
-              );
-            })
-          }
-          cancel={() =>
-            recoveryJob &&
-            void action(async () => {
-              await request(
-                `/api/projects/${p.id}/jobs/${recoveryJob.id}/cancel`,
-                "POST",
-              );
-            })
-          }
-          upload={(file) => void sendFile(file, true)}
-        />
-      )}
+      {p.media_expired &&
+        !p.media &&
+        (step !== "exporter" || p.media_uploaded || activeRecovery) && (
+          <MediaRecovery
+            job={recoveryJob}
+            uploaded={!p.url || Boolean(p.media_uploaded)}
+            busy={busy}
+            uploading={uploading}
+            disconnected={connectionLost}
+            sticky={Boolean(showMissingPlayer)}
+            panelRef={player}
+            recover={() => void restorePlayback()}
+            retry={() =>
+              recoveryJob &&
+              void action(async () => {
+                await request(
+                  `/api/projects/${p.id}/jobs/${recoveryJob.id}/retry`,
+                  "POST",
+                );
+              })
+            }
+            cancel={() =>
+              recoveryJob &&
+              void action(async () => {
+                await request(
+                  `/api/projects/${p.id}/jobs/${recoveryJob.id}/cancel`,
+                  "POST",
+                );
+              })
+            }
+            upload={(file) => void sendFile(file, true)}
+          />
+        )}
       {showPlayer && (
         <section
           ref={player}

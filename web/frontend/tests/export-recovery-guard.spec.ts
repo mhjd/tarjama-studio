@@ -127,3 +127,74 @@ for (const width of [1440, 393, 412]) {
     expect(requests).toBe(1);
   });
 }
+
+test("expired YouTube export uses only Create video and keeps automatic recovery progress visible", async ({
+  page,
+}) => {
+  await page.goto("/projets");
+  await page.getByRole("button", { name: "Compte test alice" }).click();
+  let exporting = false;
+  let exports = 0;
+  let restores = 0;
+  await page.route("**/api/projects/fixture", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    Object.assign(data.project, {
+      stage: "ready",
+      translation_source: data.project.arabic_version,
+      url: "https://www.youtube.com/watch?v=b1MKJ5gHig0",
+      media: "",
+      media_expired: true,
+      media_uploaded: false,
+    });
+    data.jobs = exporting
+      ? [
+          {
+            id: "automatic-export",
+            kind: "export_fr_low",
+            state: "running",
+            generation: data.project.generation,
+            source_version: data.project.version,
+            progress: 1,
+            message: "Récupération de la vidéo avant export…",
+          },
+        ]
+      : [];
+    await route.fulfill({ response, json: data });
+  });
+  await page.route("**/api/projects/fixture/exports", async (route) => {
+    exports++;
+    exporting = true;
+    await route.fulfill({ json: {} });
+  });
+  page.on("request", (r) => {
+    if (r.url().endsWith("/media/restore")) restores++;
+  });
+  await page.goto("/projets/fixture/exporter");
+  await expect(
+    page.getByRole("region", { name: "Lecteur indisponible" }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Créer la vidéo", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Création en cours…", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText("Récupération de la vidéo avant export…", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Annuler", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Lecteur indisponible" }),
+  ).toHaveCount(0);
+  expect(exports).toBe(1);
+  expect(restores).toBe(0);
+  await page
+    .getByRole("button", { name: "Modifier la traduction", exact: true })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Lecteur indisponible" }),
+  ).toBeVisible();
+});

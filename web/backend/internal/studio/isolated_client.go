@@ -77,8 +77,10 @@ func mediaUnavailable() error {
 func isolatedSourceFailure(profile, reason string) error {
 	if profile == "tarjama-download-v1" {
 		switch reason {
-		case "youtube_bot_check", "http_403":
+		case "youtube_bot_check":
 			return &ProviderError{Code: reason, Public: "YouTube bloque le téléchargement depuis le serveur. Vos sous-titres sont conservés. Réessayer immédiatement risque de produire le même échec."}
+		case "http_403":
+			return &ProviderError{Code: reason, Public: "Le téléchargement de la vidéo est refusé. Vos sous-titres sont conservés. Réessayer immédiatement risque de produire le même échec."}
 		case "video_unavailable":
 			return &ProviderError{Code: reason, Public: "Cette vidéo n’est plus accessible sur YouTube. Vos sous-titres sont conservés."}
 		}

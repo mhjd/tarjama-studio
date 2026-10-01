@@ -29,8 +29,11 @@ func TestYouTubeSourceRefusalIsActionableAndNotAutomaticallyRetried(t *testing.T
 	for _, reason := range []string{"youtube_bot_check", "http_403", "video_unavailable"} {
 		err := isolatedSourceFailure("tarjama-download-v1", reason)
 		var provider *ProviderError
-		if !errors.As(err, &provider) || provider.Temporary || provider.Code != reason || !strings.Contains(provider.Public, "YouTube") {
+		if !errors.As(err, &provider) || provider.Temporary || provider.Code != reason || !strings.Contains(provider.Public, "sous-titres sont conservés") {
 			t.Fatalf("unexpected source refusal: %v", err)
+		}
+		if reason == "http_403" && strings.Contains(provider.Public, "YouTube") {
+			t.Fatal("403 alone cannot identify whether source or proxy refused access")
 		}
 		if jobFailureReason(err) != reason {
 			t.Fatal("source classification lost")

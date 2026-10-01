@@ -393,3 +393,12 @@ web-sentence-grouping-video:
 .PHONY: web-inline-reference-check
 web-inline-reference-check: web-prompts-check
 	REFERENCE_CHECK_OUTPUT="$(REFERENCE_CHECK_OUTPUT)" web/scripts/inline-reference-check.sh
+
+# Qualification candidate only. These targets neither import nor activate it.
+.PHONY: web-bgutil-candidate-image web-bgutil-candidate-test
+web-bgutil-candidate-image:
+	@test "$$(docker image inspect tarjama-media:ytdlp-nightly-20261001 --format '{{.Id}}')" = 'sha256:b4351ef96ffcdfd3a20f5efda2506c76e313aa6ced72d3a020e0a360fc834d31'
+	docker build --platform linux/amd64 -f web/deploy/Dockerfile.bgutil-candidate -t tarjama-media:bgutil-candidate-20261001 web
+
+web-bgutil-candidate-test:
+	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1536m --memory-swap 1536m --cpus 2 --pids-limit 128 --ulimit nofile=128:128 --ulimit core=0 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --tmpfs /job:rw,nosuid,nodev,noexec,size=16m --tmpfs /outputs:rw,nosuid,nodev,noexec,size=1152m --entrypoint /usr/local/yt-dlp/bin/python3 tarjama-media:bgutil-candidate-20261001 -m unittest discover -s /app/bgutil-candidate -p test_candidate.py

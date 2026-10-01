@@ -23,4 +23,26 @@ réussis** (1,4 min), couvrant exports, réouvertures, récupération et densit�
 mobile. Le nouveau scénario constate un seul POST d’export, aucun appel à
 la récupération manuelle et une progression d’export visible avec source expirée.
 Preuves : `web/.cache/implicit-export-recovery-20261001/tests.log`.
-Aucun appel IA ni projet utilisateur relancé. Correctif non déployé.
+Aucun appel IA ni projet utilisateur relancé.
+
+## Déploiement autorisé
+
+Code `b7a02f6`, recette `web/deploy/preview/active-implicit-recovery-20261001.yml`.
+Validation et plan réussis ; sauvegarde préalable `pv-job-backup-c44f491b` réussie.
+Seule l’image web change, avec les empreintes attendues des assets. Worker,
+Keycloak, réseau, rétention et volumes conservés ; aucune migration.
+
+Révision `d3526b5cd9653ad8` : six services prêts sur
+`https://tarjama.runagen.com`. Qualification configurée `preview-check`
+réussie : `pv-job-preview-check-12dcd1f6`, succeeded=1, failed=0.
+Les journaux étant bornés, le résultat est attesté par le statut du job.
+
+Image : `preview.local/atelier/web@sha256:6c10eaae8915fb4eb56c5f892aa3d39331d304b2374c5236b9c8d5bb520acb0e`.
+JS servi attendu : `/assets/index-DnTrbnP_.js`, SHA256
+`12bc57a1f62c6f0ff382182cbf18331178c48149195247d204fb10533d7e1d04`.
+Preuves dans le même dossier de cache : `backup-run.json`, `status-backup.json`,
+`import.json`, `assets.sha256`, `validate.json`, `plan.json`, `deploy.json`,
+`check-run.json`, `status-after.json`.
+
+Retour applicatif sans migration : `vps-preview rollback atelier --revision
+0fa38772176fd118` (non exécuté ; ne restaure pas les données).

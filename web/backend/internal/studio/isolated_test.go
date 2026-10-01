@@ -702,7 +702,32 @@ func TestDownloadDiagnosticRedactsURLsAndCredentials(t *testing.T) {
 			t.Fatalf("private data in diagnostic: %q", secret)
 		}
 	}
-	if !strings.Contains(output, "HTTP Error 403") || len(safeDownloadDiagnostic(strings.Repeat("a", 10000))) > 4096 {
+	if !strings.Contains(output, "http_403_origin_unknown") || len(safeDownloadDiagnostic(strings.Repeat("a", 10000))) > 4096 {
 		t.Fatal("missing cause or unbounded diagnostic")
+	}
+}
+
+func TestDownloadDiagnosticPreservesSafeFactsFromSensitiveLines(t *testing.T) {
+	raw := "[youtube] private-video-id: Downloading webpage\n" +
+		"redirect https://www.google.com/sorry?token=private-token Cookie: secret-cookie\n" +
+		"Tunnel connection failed: 403 Forbidden\n" +
+		"ERROR: Sign in to confirm you're not a bot. Use --cookies secret-path\n" +
+		"https://secret-token.googlevideo.com/media?signature=secret-signature\n"
+	output := safeDownloadDiagnostic(raw)
+	for _, fact := range []string{"webpage", "redirect", "www.google.com", "connect_refused", "youtube_bot_check", "googlevideo.com"} {
+		if !strings.Contains(output, fact) {
+			t.Fatalf("safe fact lost: %s", fact)
+		}
+	}
+	for _, secret := range []string{"private-video-id", "private-token", "secret-cookie", "secret-path", "secret-token", "secret-signature", "/sorry", "https://"} {
+		if strings.Contains(output, secret) {
+			t.Fatalf("sensitive diagnostic: %s", secret)
+		}
+	}
+	if !json.Valid([]byte(output)) {
+		t.Fatal("diagnostic must be structured JSON")
+	}
+	if len(safeDownloadDiagnostic(strings.Repeat(raw, 1000))) > 4096 {
+		t.Fatal("unbounded diagnostic")
 	}
 }

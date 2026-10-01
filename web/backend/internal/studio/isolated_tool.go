@@ -2,8 +2,10 @@ package studio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +14,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
 )
 
 // RunIsolatedTool is an administrator profile entrypoint, NEVER a Media fallback.
@@ -83,7 +84,7 @@ func runIsolatedCommand(ctx context.Context, program string, argv []string, out 
 		// Keep its bounded, redacted tail in the private broker diagnostic, not
 		// application logs. Other tools may echo user file contents: do not dump them.
 		if download {
-			fmt.Fprintln(os.Stderr, safeDownloadDiagnostic(stderr.String()))
+			fmt.Fprintln(os.Stderr, safeDownloadDiagnostic(stdout.String()+"\n"+stderr.String()))
 		}
 		return nil, fmt.Errorf("Outil isolé en échec (error_category=%s)", isolatedFailureReason(stderr.String()))
 	}
@@ -178,7 +179,7 @@ func isolatedToolCommand(args []string, in, out string) (program string, argv []
 		result = filepath.Join(out, "media")
 		// Fixed loopback relay endpoint, administered per profile. No environment
 		// proxy, external downloader, FFmpeg fixup/merge or direct fallback.
-		argv = []string{"--ignore-config", "--no-playlist", "--no-cache-dir", "--no-progress", "--no-warnings", "--no-exec", "--socket-timeout", "20", "--retries", "2", "--fragment-retries", "2", "--max-filesize", "1G", "--match-filters", "duration <= 10800 & !is_live", "--proxy", "http://127.0.0.1:18080", "--js-runtimes", "node", "--downloader", "native", "--fixup", "never", "--ffmpeg-location", "/nonexistent", "--format", format, "--output", result, "--", u}
+		argv = []string{"--ignore-config", "--verbose", "--no-playlist", "--no-cache-dir", "--no-progress", "--no-warnings", "--no-exec", "--socket-timeout", "20", "--retries", "2", "--fragment-retries", "2", "--max-filesize", "1G", "--match-filters", "duration <= 10800 & !is_live", "--proxy", "http://127.0.0.1:18080", "--js-runtimes", "node", "--downloader", "native", "--fixup", "never", "--ffmpeg-location", "/nonexistent", "--format", format, "--output", result, "--", u}
 	default:
 		return
 	}
@@ -213,25 +214,76 @@ func isolatedRenderArgs(args []string, in, out string, copyAudio bool) []string 
 var diagnosticURL = regexp.MustCompile(`(?i)https?://[^\s"<>]+`)
 
 func safeDownloadDiagnostic(raw string) string {
-	raw = diagnosticURL.ReplaceAllString(raw, "[URL]")
-	lines := strings.Split(raw, "\n")
-	for i, line := range lines {
+	// Never return arbitrary text. Even an innocuous error line can contain a
+	// signed URL, token, video ID or query without a recognizable credential marker.
+	// Extract fixed facts before redaction, including from cookie-bearing errors.
+	type event struct {
+		Stage    string `json:"stage,omitempty"`
+		Host     string `json:"host,omitempty"`
+		Refusal  string `json:"refusal,omitempty"`
+		Category string `json:"category,omitempty"`
+	}
+	var events []event
+	for _, line := range strings.Split(raw, "\n") {
 		lower := strings.ToLower(line)
-		for _, marker := range []string{"authorization", "cookie", "api_key", "api-key", "bearer "} {
-			if strings.Contains(lower, marker) {
-				lines[i] = "[credential-bearing line redacted]"
+		e := event{}
+		for _, stage := range []struct{ text, name string }{
+			{"downloading webpage", "webpage"}, {"player api json", "player_api"},
+			{"downloading player", "player_javascript"}, {"javascript", "javascript"},
+			{"[download]", "media_transfer"}, {"redirect", "redirect"},
+		} {
+			if strings.Contains(lower, stage.text) {
+				e.Stage = stage.name
 				break
 			}
 		}
-	}
-	cleaned := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return -1
+		for _, match := range diagnosticURL.FindAllString(line, -1) {
+			u, err := url.Parse(match)
+			if err != nil {
+				continue
+			}
+			host := strings.ToLower(u.Hostname())
+			// Exact public service names only; arbitrary subdomains may themselves
+			// encode tokens. CDN subdomains are represented by their service family.
+			switch host {
+			case "www.google.com", "google.com", "www.youtube.com", "youtube.com", "youtubei.googleapis.com":
+				e.Host = host
+			default:
+				for _, family := range []string{"googlevideo.com", "ytimg.com", "youtube.com", "google.com"} {
+					if host == family || strings.HasSuffix(host, "."+family) {
+						e.Host = family
+						break
+					}
+				}
+				if e.Host == "" {
+					e.Host = "other_host"
+				}
+			}
 		}
-		return r
-	}, strings.Join(lines, "\n"))
-	if len(cleaned) > 4096 {
-		cleaned = cleaned[len(cleaned)-4096:]
+		if strings.Contains(lower, "403") {
+			// Ordinary "HTTP Error 403" does NOT identify the rejecting hop.
+			if strings.Contains(lower, "tunnel connection failed") || strings.Contains(lower, "connect refused") {
+				e.Refusal = "connect_refused"
+			} else if strings.Contains(lower, "http error 403") {
+				e.Refusal = "http_403_origin_unknown"
+			}
+		}
+		if category := isolatedFailureReason(line); category != "unclassified" {
+			e.Category = category
+		}
+		if e != (event{}) {
+			if len(events) == 0 || events[len(events)-1] != e {
+				events = append(events, e)
+			}
+			if len(events) > 16 {
+				events = events[1:]
+			}
+		}
 	}
-	return cleaned
+	b, _ := json.Marshal(struct {
+		Version  int     `json:"diagnostic_version"`
+		Category string  `json:"category"`
+		Events   []event `json:"events"`
+	}{1, isolatedFailureReason(raw), events})
+	return string(b)
 }

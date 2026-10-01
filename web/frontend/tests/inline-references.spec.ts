@@ -18,7 +18,7 @@ test("inline references remain editable and survive SRT and video export", async
   const quote = "« Et ne tuez pas vos enfants par crainte de pauvreté » (sourate 17, verset 31).";
   await french.fill(quote);
   await french.blur();
-  await expect(page.getByRole("status")).toContainText("Enregistré");
+  await expect(page.locator("small[role=status]")).toContainText("Enregistré");
   await page.reload();
   await expect(french).toHaveValue(quote);
   await page.getByRole("button", { name: "Valider et exporter", exact: true }).click();

@@ -61,7 +61,22 @@ export function Editor({
   useEffect(() => {
     onProjectChange(p);
   }, [p.stage]);
+  const qualityKey = `tarjama-export-quality:${user}:${p.id}`;
+  const savedQuality = useRef<string | null>(null);
+  const qualityChosen = useRef(false);
+  if (!qualityChosen.current) {
+    try {
+      const saved = sessionStorage.getItem(qualityKey);
+      if (saved === "low" || saved === "high") {
+        savedQuality.current = saved;
+        qualityChosen.current = true;
+      }
+    } catch {
+      /* The server jobs still provide a default when storage is unavailable. */
+    }
+  }
   const [jobs, setJobs] = useState<Job[]>([]),
+    [jobsLoaded, setJobsLoaded] = useState(false),
     [connectionLost, setConnectionLost] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -77,7 +92,7 @@ export function Editor({
     [follow, setFollow] = useState(true),
     [focused, setFocused] = useState(false),
     [expanded, setExpanded] = useState(false),
-    [quality, setQuality] = useState("low"),
+    [quality, setQuality] = useState(savedQuality.current || "low"),
     [title, setTitle] = useState(p.title),
     [replace, setReplace] = useState(false),
     [deleteOpen, setDeleteOpen] = useState(false),
@@ -225,6 +240,19 @@ export function Editor({
     // Never replace its acknowledgement with an older snapshot.
     if (d.project !== before) return;
     setJobs(x.jobs);
+    setJobsLoaded(true);
+    if (!qualityChosen.current) {
+      // Jobs arrive in creation order. Reopening in another browser should also
+      // reveal the latest requested quality instead of hiding its result.
+      const latest = [...x.jobs]
+        .reverse()
+        .find(
+          (job) =>
+            /^export_fr_(low|high)$/.test(job.kind) &&
+            job.generation === x.project.generation,
+        );
+      if (latest) setQuality(latest.kind.endsWith("high") ? "high" : "low");
+    }
     if (!d.dirty) d.adopt(x.project);
     else if (x.project.generation === d.project.generation) {
       // Media can finish restoring while a subtitle draft is still being typed.
@@ -349,11 +377,23 @@ export function Editor({
       !focused &&
       active &&
       (current > 0 || seekVersion > 0 || playing)
-    )
-      document
-        .getElementById(`segment-${active}`)
-        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [active, follow, focused, seekVersion, playing]);
+    ) {
+      // Wait for ResizeObserver to update the space reserved for the expanded
+      // player before positioning the segment above it.
+      let second = 0;
+      const first = requestAnimationFrame(() => {
+        second = requestAnimationFrame(() => {
+          document
+            .getElementById(`segment-${active}`)
+            ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        });
+      });
+      return () => {
+        cancelAnimationFrame(first);
+        cancelAnimationFrame(second);
+      };
+    }
+  }, [active, follow, focused, seekVersion, playing, expanded, optionsOpen]);
   function seekTo(seconds: number) {
     pageJump.current = false;
     const v = media.current;
@@ -464,9 +504,36 @@ export function Editor({
         job.source_version === p.version &&
         job.generation === p.generation,
     );
-  const exportActive =
-    selectedExport &&
-    ["queued", "running", "waiting_provider"].includes(selectedExport.state);
+  const exportActive = jobs.find(
+    (job) =>
+      job.kind.startsWith("export_") &&
+      job.generation === p.generation &&
+      ["queued", "running", "waiting_provider"].includes(job.state),
+  );
+  const lastRender = [...jobs]
+    .reverse()
+    .find(
+      (job) =>
+        job.kind.startsWith("export_fr_") &&
+        job.generation === p.generation &&
+        job.state === "succeeded",
+    );
+  const staleRender = Boolean(
+    lastRender && (lastRender.source_version !== p.version || d.dirty),
+  );
+  const otherExports = ["low", "high"]
+    .filter((value) => value !== quality)
+    .map((value) =>
+      [...jobs]
+        .reverse()
+        .find(
+          (job) =>
+            job.kind === `export_fr_${value}` &&
+            job.source_version === p.version &&
+            job.generation === p.generation,
+        ),
+    )
+    .filter((job): job is Job => job?.state === "succeeded");
   const exportReady = selectedExport?.state === "succeeded";
   const activeRecovery = jobs.find(
     (j) =>
@@ -1017,7 +1084,15 @@ export function Editor({
                   Qualité
                   <select
                     value={quality}
-                    onChange={(e) => setQuality(e.target.value)}
+                    onChange={(e) => {
+                      qualityChosen.current = true;
+                      setQuality(e.target.value);
+                      try {
+                        sessionStorage.setItem(qualityKey, e.target.value);
+                      } catch {
+                        /* Keep the in-memory choice. */
+                      }
+                    }}
                   >
                     <option value="low">Fichier léger</option>
                     <option value="high">Haute qualité</option>
@@ -1025,6 +1100,20 @@ export function Editor({
                 </label>
               </div>
               <p>Vidéo disponible 7 jours. Sous-titres conservés.</p>
+              {staleRender && (
+                <p className="notice" role="status">
+                  Les textes ont été modifiés depuis le dernier rendu. Créez une
+                  nouvelle vidéo pour y intégrer vos corrections.
+                </p>
+              )}
+              {exportActive && (
+                <p role="status">
+                  Création en cours ·{" "}
+                  {exportActive.kind.endsWith("high")
+                    ? "Haute qualité"
+                    : "Fichier léger"}
+                </p>
+              )}
               {activeRecovery && !exportReady && (
                 <p role="status">
                   {exportActive
@@ -1051,6 +1140,7 @@ export function Editor({
                   disabled={
                     busy ||
                     uploading ||
+                    !jobsLoaded ||
                     Boolean(exportActive) ||
                     Boolean(activeRecovery) ||
                     (!p.media && (!p.url || p.media_uploaded))
@@ -1077,17 +1167,37 @@ export function Editor({
                 >
                   {busy
                     ? "Envoi de la demande…"
-                    : activeRecovery
-                      ? "En attente de la vidéo"
-                      : exportActive
-                        ? "Création en cours…"
-                        : selectedExport?.state === "cancelled"
-                          ? "Reprendre la création"
-                          : selectedExport?.state === "failed"
-                            ? "Réessayer la création"
-                            : "Créer la vidéo"}
+                    : !jobsLoaded
+                      ? "Chargement des rendus…"
+                      : activeRecovery
+                        ? "En attente de la vidéo"
+                        : exportActive
+                          ? "Création en cours…"
+                          : selectedExport?.state === "cancelled"
+                            ? "Reprendre la création"
+                            : selectedExport?.state === "failed"
+                              ? "Réessayer la création"
+                              : "Créer la vidéo"}
                 </button>
               )}
+              {otherExports.map((job) => (
+                <a
+                  key={job.id}
+                  className="button"
+                  download
+                  href={`/api/projects/${p.id}/exports/${job.id}`}
+                  aria-disabled={busy || uploading || undefined}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    void action(async () => downloadVideo(job));
+                  }}
+                >
+                  Télécharger ·{" "}
+                  {job.kind.endsWith("high")
+                    ? "Haute qualité"
+                    : "Fichier léger"}
+                </a>
+              ))}
             </section>
             <section
               className="panel subtitle-export-panel"
@@ -1299,6 +1409,12 @@ export function Editor({
       )}
       {showSegments && canVisitStep(p, "corriger") && p.segments.length > 0 && (
         <>
+          {staleRender && (
+            <p className="notice" role="status">
+              Une vidéo déjà créée n’intègre pas vos nouvelles retouches.
+              Validez puis créez un nouveau rendu à l’étape Exporter.
+            </p>
+          )}
           <div className="editor-toolbar">
             {p.segments.length > 0 && (
               <button

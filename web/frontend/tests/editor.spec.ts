@@ -195,11 +195,11 @@ test("private projects, unchanged blur, offline draft, IME flush, review and rea
   await page.route("**/segments/one", (route) => route.abort());
   await arabic.fill("السلام عليكم جميعا");
   await arabic.blur();
-  await expect(page.getByRole("status")).toContainText("Échec");
+  await expect(page.locator("small[role=status]")).toContainText("Échec");
   await expect(arabic).toHaveValue("السلام عليكم جميعا");
   await page.unroute("**/segments/one");
   await page.getByRole("button", { name: "Réessayer", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Enregistré");
+  await expect(page.locator("small[role=status]")).toContainText("Enregistré");
   await page.reload();
   await expect(page).toHaveURL(/\/projets\/fixture\/corriger$/);
   await expect(
@@ -345,9 +345,9 @@ test("two tabs conflict keeps the second draft and blocks advancing", async ({
   await b.fill("مسودة النافذة الثانية");
   await a.fill("تعديل النافذة الأولى");
   await a.blur();
-  await expect(page.getByRole("status")).toContainText("Enregistré");
+  await expect(page.locator("small[role=status]")).toContainText("Enregistré");
   await b.blur();
-  await expect(second.getByRole("status")).toContainText("Échec");
+  await expect(second.locator("small[role=status]")).toContainText("Échec");
   await expect(b).toHaveValue("مسودة النافذة الثانية");
   await second.close();
 });
@@ -402,7 +402,7 @@ test("blur saves only that field and never overwrites characters typed during a 
   expect(secondWrites).toBe(0);
   await expect(b).toHaveValue("ما زلت أكتب هنا");
   await b.blur();
-  await expect(page.getByRole("status")).toContainText("Enregistré");
+  await expect(page.locator("small[role=status]")).toContainText("Enregistré");
   expect(secondWrites).toBe(1);
 });
 

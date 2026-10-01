@@ -766,7 +766,7 @@ textarea.project-title {
     grid-column: 1 / -1;
   }
   .player.expanded .video-preview {
-    height: min(30vh, 220px);
+    height: min(24dvh, 180px);
   }
   .player.expanded .player-controls {
     grid-template-columns: 44px 48px 44px 1fr;

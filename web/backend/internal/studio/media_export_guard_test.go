@@ -131,3 +131,51 @@ func TestConcurrentExportAndRecoveryDoNotOverlap(t *testing.T) {
 		t.Fatalf("competing jobs: successes=%d jobs=%+v err=%v", successes, jobs, err)
 	}
 }
+
+// A second tab or a stale frontend must not create a competing quality. Repeating
+// the same request remains idempotent so a lost acknowledgement is safe to retry.
+func TestConcurrentExportQualitiesDoNotOverlap(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	api, server := testAPI(t, s)
+	owner, p := readyVideo(t, s, api.Config.Storage, false)
+	token, csrf := sessionFor(t, s, owner)
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	var wg sync.WaitGroup
+	for _, quality := range []string{"low", "high"} {
+		wg.Add(1)
+		go func(quality string) {
+			defer wg.Done()
+			<-start
+			code, _ := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": p.Version, "track": "fr", "quality": quality})
+			results <- code
+		}(quality)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	counts := map[int]int{}
+	for code := range results {
+		counts[code]++
+	}
+	if counts[200] != 1 || counts[409] != 1 {
+		t.Fatalf("competing exports: %v", counts)
+	}
+	jobs, err := s.Jobs(ctx, owner, p.ID)
+	if err != nil || len(jobs) != 1 {
+		t.Fatal(jobs, err)
+	}
+	quality := "low"
+	if jobs[0].Kind == "export_fr_high" {
+		quality = "high"
+	}
+	code, body := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": p.Version, "track": "fr", "quality": quality})
+	if code != 200 {
+		t.Fatalf("idempotent retry: %d %s", code, body)
+	}
+	jobs, err = s.Jobs(ctx, owner, p.ID)
+	if err != nil || len(jobs) != 1 {
+		t.Fatal("duplicate job", jobs, err)
+	}
+}

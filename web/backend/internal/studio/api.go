@@ -455,13 +455,13 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		if p.Stage != "ready" || p.ConfirmedReview != p.Version {
 			return errors.New("Terminez la relecture avant l’export")
 		}
-		if err := guardMediaRecovery(r.Context(), tx, *p, "export_", ""); err != nil {
+		kind := "export_" + b.Track + "_" + b.Quality
+		if err := guardMediaRecovery(r.Context(), tx, *p, kind, ""); err != nil {
 			return err
 		}
 		if p.Media == "" && (p.URL == "" || p.MediaUploaded) {
 			return errors.New("Réimportez la vidéo originale pour créer une vidéo sous-titrée. Les exports SRT restent disponibles.")
 		}
-		kind := "export_" + b.Track + "_" + b.Quality
 		input, err := json.Marshal(p)
 		if err != nil {
 			return err
@@ -814,7 +814,8 @@ func guardMediaRecovery(ctx context.Context, tx pgx.Tx, p Project, kind, jobID s
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs
       WHERE project_id=$1 AND generation=$2 AND id<>$3
       AND state IN ('queued','running','waiting_provider')
-      AND (kind IN ('restore_download','restore_prepare') OR ($4 AND kind LIKE 'export_%')))`, p.ID, p.Generation, jobID, restoring).Scan(&active)
+      AND (kind IN ('restore_download','restore_prepare') OR
+        (kind LIKE 'export_%' AND ($4 OR kind<>$5 OR source_version<>$6))))`, p.ID, p.Generation, jobID, restoring, kind, p.Version).Scan(&active)
 	if err != nil {
 		return err
 	}

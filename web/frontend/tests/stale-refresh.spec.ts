@@ -41,7 +41,7 @@ test("a delayed poll cannot undo an acknowledged save before advancing", async (
   await readHeld;
   await arabic.fill("نص محفوظ جديد");
   await arabic.blur();
-  await expect(page.getByRole("status")).toContainText("Enregistré");
+  await expect(page.locator("small[role=status]")).toContainText("Enregistré");
   release();
   await readDelivered;
   // Let the delivered fetch continuation reach React before the action.

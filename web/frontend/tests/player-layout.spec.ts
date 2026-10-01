@@ -12,8 +12,12 @@ for (const viewport of [
     const page = await context.newPage();
     await page.goto("/");
     await page.getByRole("button", { name: "Compte test alice" }).click();
-    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
-    await page.getByRole("button", { name: "2. Corriger", exact: true }).click();
+    await page
+      .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
+      .click();
+    await page
+      .getByRole("button", { name: "2. Corriger", exact: true })
+      .click();
     const player = page.getByRole("region", { name: "Lecteur vidéo" });
     const play = page.getByRole("button", { name: "Lecture", exact: true });
     await expect(play).toBeVisible();
@@ -56,5 +60,54 @@ for (const viewport of [
       path: `test-results/player-${viewport.width}-expanded.png`,
     });
     await context.close();
+  });
+}
+
+for (const viewport of [
+  { width: 393, height: 852 },
+  { width: 412, height: 915 },
+]) {
+  test(`expanded mobile player leaves the active subtitle visible at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Compte test alice" }).click();
+    await page.route("**/api/projects/fixture", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.project.stage = "review";
+      data.project.translation_source = data.project.arabic_version;
+      data.project.segments = Array.from({ length: 30 }, (_, i) => ({
+        id: `long-${i}`,
+        start_ms: i * 100,
+        end_ms: (i + 1) * 100,
+        version: 1,
+        arabic: "السلام عليكم ورحمة الله",
+        french:
+          "Voici un sous-titre assez long pour vérifier que toute sa traduction reste visible au-dessus du lecteur agrandi sur téléphone.",
+      }));
+      await route.fulfill({ response, json: data });
+    });
+    await page.goto("/projets/fixture/traduire");
+    await page.locator("#segment-long-15 .timestamp").click();
+    await page
+      .getByRole("button", { name: "Agrandir la vidéo", exact: true })
+      .click();
+    const player = page.getByRole("region", { name: "Lecteur vidéo" });
+    const segment = page.locator("#segment-long-15");
+    await expect
+      .poll(async () => {
+        const box = (await segment.boundingBox())!;
+        const bar = (await player.boundingBox())!;
+        return box.y >= 0 && box.y + box.height <= bar.y;
+      })
+      .toBe(true);
+    expect((await player.boundingBox())!.height).toBeLessThan(
+      viewport.height * 0.4,
+    );
+    await page.screenshot({
+      path: `test-results/active-subtitle-expanded-${viewport.width}.png`,
+    });
   });
 }

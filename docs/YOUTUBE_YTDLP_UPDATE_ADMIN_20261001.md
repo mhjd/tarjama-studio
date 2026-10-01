@@ -74,3 +74,28 @@ Revois la candidate puis réalise l'essai vidéo unique décrit, avec les protec
 actuelles et les mêmes paramètres. Préserve les diagnostics avant ACK, rapporte
 le résultat et restaure le profil qualifié. Ne relance aucun traitement IA ni
 export utilisateur ; ne change aucun domaine ou cookie.
+
+## Résultat réel reçu — 1 octobre, après qualification administrateur
+
+Passation : `/home/codex/.tarjama-youtube-admin-20261001/YTDLP_UPDATE_RESULT.md`.
+Opération `fc78ae538c303afb030da0c6697203c6` réussie en12s :
+124599227 octets, AV1 1920x1080, 3612,817542s, empreinte et trois fenêtres de
+décodage vérifiées. Capture : tunnels CONNECT200 vers YouTube et Googlevideo,
+aucun CONNECT403 observé. Pas de diagnostic HTTP/player structuré en cas de
+succès : ne pas affirmer l'absence de toute redirection HTTP.
+
+L'absence d'audio dans track=video est attendue : `IsolatedMedia.Process`
+télécharge séparément video puis audio et utilise `tarjama-mux-v1`, avant probe
+et normalisation. L'essai n'a pas vérifié ces opérations complémentaires.
+Le profil précédent est restauré ; la candidate reste non active.
+Le succès n'établit pas à lui seul la causalité de la mise à jour ni sa durabilité.
+
+Prochaine qualification proposée à l'administrateur, avant activation durable :
+utiliser cette image exacte pour un parcours média borné de Sirat, avec video,
+audio, mux, probe et normalisation via les profils existants. Vérifier durée,
+présence des deux pistes et décodage avec audio au début/milieu/fin. Conserver
+preuves avant ACK ; pas de transcription, LLM, export ou modification d'un
+projet existant. Restaurer le profil après qualification. Rapporter aussi les
+temps distincts pour séparer téléchargement et préparation du lecteur.
+Une activation persistante du seul profil download reste à coordonner avec
+l'administrateur après ce résultat ; ne pas remplacer les autres profils média.

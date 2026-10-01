@@ -34,3 +34,18 @@ passations YTDLP_UPDATE_RESULT.md / FULL_MEDIA_RESULT.md.
 Le compte codex ne dispose pas d'un job enregistré permettant cet essai ni du
 droit de changer le profil administré. La présente passation prépare la demande,
 elle ne rapporte pas un résultat déjà obtenu.
+
+## Résultat reçu
+
+Passation `ALTERNATE_VIDEO_RESULT.md` lue : opération
+`ec4ffab2ce966b5d110d0567dab3fffa`, fin11:27:02UTC, échec exit1 en6s,
+aucun média. Même image nightly vérifiée. Quatre redirections HTTP302 YouTube
+vers www.google.com/anti_bot, puis CONNECT403 refusés localement ; tunnel
+YouTube/WARP200. Aucun Googlevideo observé. Playerother LOGIN_REQUIRED/anti-robot,
+playerweb OK : un playerOK ne prouve pas l'accès média.
+
+Le blocage se reproduit donc sur une source distincte ; il n'est pas limité à
+Sirat. Cela n'établit pas la cause IP/client/session/historique. Profil original
+restauré, active0/draining=false, aucune donnée ou protection modifiée, aucun IA.
+La revue des fournisseurs de jetons reste une piste séparée, non une réparation
+validée : voir `YOUTUBE_BROWSER_AND_TOKENS_20261001.md`.

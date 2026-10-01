@@ -99,3 +99,24 @@ projet existant. Restaurer le profil après qualification. Rapporter aussi les
 temps distincts pour séparer téléchargement et préparation du lecteur.
 Une activation persistante du seul profil download reste à coordonner avec
 l'administrateur après ce résultat ; ne pas remplacer les autres profils média.
+
+## Parcours complet tenté — échec, candidate non retenue comme réparation
+
+Passation : `/home/codex/.tarjama-youtube-admin-20261001/FULL_MEDIA_RESULT.md`.
+À10:52UTC, opération vidéo `fb3c2898e98fff47b055b650f849c2f4` : échec exit1
+en6,07s, aucun média. La même nightly qui avait réussi à10:12 n'a pas reproduit
+ce succès. Audio, mux, probe, normalisation et décodage n'ont donc pas été lancés.
+
+Diagnostic : webpage/player_api200, requête Googlevideo avec réponse200, puis
+nouvelle requête Googlevideo et réponse HTTP403 dont l'hôte est normalisé
+other_host. Player observé other/OK. Pas de redirection ou refus CONNECT conservé
+dans les anneaux bornés ; pas de capture réseau supplémentaire. Ne pas attribuer
+le403 à un domaine exact, à notre filtre ou à une IP sans preuve supplémentaire.
+Le motif diffère de la redirection anti-robot démontrée dans l'essai précédent.
+
+Profil original restauré, active0/draining=false, protections et projets inchangés.
+Aucun appel IA. Parcours complet NON QUALIFIÉ ; aucune activation permanente
+de la candidate comme réparation. Les succès intermittents ne justifient ni une
+boucle de tests ni un changement réseau. La réimportation manuelle implémentée
+reste une voie indépendante du téléchargement YouTube ; son déploiement n'est
+pas attesté par cette qualification administrateur.

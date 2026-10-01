@@ -123,6 +123,7 @@ for (const viewport of [
     await expect(panel).toContainText("Étape 2 sur 6");
     await expect(panel).not.toContainText("Traitement média indisponible");
     await expect(panel.locator(".activity-spinner")).toHaveCount(1);
+    await expect(panel.locator('input[type="file"]')).toHaveCount(0);
     await expect(panel.locator('[aria-current="step"]')).toContainText(
       "Téléchargement de l’audio",
     );

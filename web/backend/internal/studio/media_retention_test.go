@@ -314,6 +314,103 @@ func TestReimportRejectsWrongFileWhenOriginalHashKnown(t *testing.T) {
 	}
 }
 
+func TestExpiredYouTubeCanBeReimportedWithoutChangingTextsOrCallingAI(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	a, server := testAPI(t, s)
+	owner, p := readyVideo(t, s, a.Config.Storage, false)
+	if err := s.ExpireVideos(ctx, a.Config.Storage, time.Now().Add(8*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	token, csrf := sessionFor(t, s, owner)
+	code, _ := call(t, server, token, csrf, "PUT", "/api/projects/"+p.ID+"/media/reimport", "synthetic original YouTube video supplied by user")
+	if code != 200 {
+		t.Fatal("YouTube fallback refused", code)
+	}
+	m := &restoringMedia{duration: 4000}
+	w := Worker{Store: s, Config: a.Config, Media: m}
+	if _, err := w.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(ctx, owner, p.ID)
+	jobs, _ := s.Jobs(ctx, owner, p.ID)
+	if !reflect.DeepEqual(got.Segments, p.Segments) || got.Version != p.Version || got.URL != p.URL || got.Stage != p.Stage || got.Media == "" || got.MediaExpired || got.MediaUploaded {
+		t.Fatal("reimport changed texts or did not restore media", got)
+	}
+	if len(jobs) != 1 || jobs[0].Kind != "restore_prepare" || jobs[0].State != "succeeded" || !reflect.DeepEqual(m.calls, []string{"prepare"}) {
+		t.Fatal("unexpected download or AI work", jobs, m.calls)
+	}
+	if err := s.ExpireVideos(ctx, a.Config.Storage, time.Now().Add(8*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	code, _ = call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/media/restore", nil)
+	if code != 200 {
+		t.Fatal("manual fallback disabled future YouTube recovery", code)
+	}
+}
+
+func TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport(t *testing.T) {
+	for _, kind := range []string{"restore_download", "export_fr_low"} {
+		for _, state := range []string{"queued", "running", "waiting_provider"} {
+			t.Run(kind+"/"+state, func(t *testing.T) {
+				ctx := context.Background()
+				s := testStore(t)
+				a, server := testAPI(t, s)
+				owner, p := readyVideo(t, s, a.Config.Storage, false)
+				if err := s.ExpireVideos(ctx, a.Config.Storage, time.Now().Add(8*24*time.Hour)); err != nil {
+					t.Fatal(err)
+				}
+				p, _ = s.Get(ctx, owner, p.ID)
+				_, err := s.Mutate(ctx, owner, p.ID, func(q *Project, tx pgx.Tx) error { return enqueue(ctx, tx, owner, *q, kind) })
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.DB.Exec(ctx, "UPDATE jobs SET state=$2 WHERE project_id=$1", p.ID, state)
+				token, csrf := sessionFor(t, s, owner)
+				code, _ := call(t, server, token, csrf, "PUT", "/api/projects/"+p.ID+"/media/reimport", "synthetic original video")
+				if code != 400 {
+					t.Fatal("concurrent import accepted", code)
+				}
+				got, _ := s.Get(ctx, owner, p.ID)
+				jobs, _ := s.Jobs(ctx, owner, p.ID)
+				if got.Generation != p.Generation || !reflect.DeepEqual(got.Segments, p.Segments) || len(jobs) != 1 {
+					t.Fatal("rejected upload changed project")
+				}
+			})
+		}
+	}
+}
+
+func TestYouTubeRecoveryAndExportBlockedWhileFileIsBeingUploaded(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	a, server := testAPI(t, s)
+	owner, p := readyVideo(t, s, a.Config.Storage, false)
+	if err := s.ExpireVideos(ctx, a.Config.Storage, time.Now().Add(8*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := s.DB.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(hashtextextended($1,91372612))", p.ID); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(ctx, "SELECT pg_advisory_unlock(hashtextextended($1,91372612))", p.ID)
+	token, csrf := sessionFor(t, s, owner)
+	for _, endpoint := range []string{"/media/restore", "/exports"} {
+		code, _ := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+endpoint, map[string]any{"version": p.Version, "quality": "low", "track": "fr"})
+		if code != 409 {
+			t.Fatal("upload reservation ignored", endpoint, code)
+		}
+	}
+	jobs, _ := s.Jobs(ctx, owner, p.ID)
+	if len(jobs) != 0 {
+		t.Fatal("work started during upload", jobs)
+	}
+}
+
 // Simulate only the remote download; preparation and subtitle encoding use FFmpeg.
 type downloadedFixtureMedia struct {
 	source    string

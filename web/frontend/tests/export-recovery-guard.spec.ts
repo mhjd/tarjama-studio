@@ -88,6 +88,7 @@ for (const width of [1440, 393, 412]) {
         ).toBeDisabled();
       }
       await expect(panel).toContainText("Attendez la fin de la récupération");
+      await expect(panel.locator('input[type="file"]')).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Réessayer", exact: true }),
       ).toBeDisabled();

@@ -47,8 +47,7 @@ export function MediaRecovery({
   const stopped = state === "failed" || state === "cancelled";
   const finished = state === "succeeded";
   useEffect(() => {
-    if (details && uploaded && !active)
-      fileInput.current?.focus({ preventScroll: true });
+    if (details && !active) fileInput.current?.focus({ preventScroll: true });
   }, [details, uploaded, active]);
   const exporting = job?.kind.startsWith("export_");
   const steps = exporting ? [] : uploaded ? prepareSteps : downloadSteps;
@@ -135,6 +134,14 @@ export function MediaRecovery({
             </button>
           )
         )}
+        {!uploaded && !active && !finished && !disconnected && (
+          <button
+            disabled={busy || uploading}
+            onClick={() => setDetails(!details)}
+          >
+            Importer la vidéo
+          </button>
+        )}
       </div>
       <details
         className="recovery-details"
@@ -189,10 +196,10 @@ export function MediaRecovery({
           <p>
             {uploaded
               ? "La vidéo importée a été supprimée après une semaine. Réimportez la même vidéo originale pour retrouver la lecture ou créer un export."
-              : "La vidéo a été supprimée après une semaine. Elle sera récupérée automatiquement pour un export vidéo, ou à votre demande pour la lecture."}{" "}
+              : "La vidéo a été supprimée après une semaine. Vous pouvez la récupérer depuis YouTube ou importer la même vidéo depuis votre appareil."}{" "}
             Les textes et les fichiers SRT restent disponibles.
           </p>
-          {uploaded && !active && !finished && (
+          {!active && !finished && (
             <label>
               Réimporter la vidéo originale
               <input

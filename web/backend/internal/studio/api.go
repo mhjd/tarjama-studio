@@ -501,6 +501,20 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request) {
 			conn.Conn().Close(unlockCtx)
 		}
 	}()
+	// Reserve the project throughout the streamed upload, before a prepare job
+	// exists. Other tabs must not start a restore/export during that interval.
+	e = conn.QueryRow(r.Context(), "SELECT pg_try_advisory_lock(hashtextextended($1,91372612))", pid).Scan(&locked)
+	if e != nil || !locked {
+		apiError(w, ErrConflict)
+		return
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(unlockCtx, "SELECT pg_advisory_unlock(hashtextextended($1,91372612))", pid); err != nil {
+			conn.Conn().Close(unlockCtx)
+		}
+	}()
 	var generation int64
 	_, e = a.Store.Mutate(r.Context(), owner, pid, func(p *Project, tx pgx.Tx) error {
 		if restoring {
@@ -792,6 +806,9 @@ func (a *API) restoreMedia(w http.ResponseWriter, r *http.Request) {
 		if active {
 			return errors.New("La récupération de la vidéo attend la fin du traitement en cours")
 		}
+		if err := guardMediaRecovery(r.Context(), tx, *p, "restore_download", ""); err != nil {
+			return err
+		}
 		p.Generation++
 		return enqueue(r.Context(), tx, who(r).User, *p, "restore_download")
 	})
@@ -809,6 +826,13 @@ func guardMediaRecovery(ctx context.Context, tx pgx.Tx, p Project, kind, jobID s
 	restoring := strings.HasPrefix(kind, "restore_")
 	if !restoring && !strings.HasPrefix(kind, "export_") {
 		return nil
+	}
+	var available bool
+	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(hashtextextended($1,91372612))", p.ID).Scan(&available); err != nil {
+		return err
+	}
+	if !available {
+		return fmt.Errorf("%w : attendez la fin de l’import de la vidéo", ErrConflict)
 	}
 	var active bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs

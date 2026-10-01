@@ -379,8 +379,12 @@ func (w *Worker) process(ctx context.Context, j Job) error {
 		e = w.Store.Finish(ctx, j, func(p *Project) error {
 			p.Media = name
 			p.MediaExpired = false
-			p.MediaUploaded = j.Kind == "prepare" || j.Kind == "restore_prepare"
-			if p.MediaUploaded {
+			if !restoring {
+				p.MediaUploaded = j.Kind == "prepare"
+			}
+			// Reimporting an expired YouTube source is a fallback, not a permanent
+			// switch to file-only recovery. Keep the original source mode.
+			if p.MediaUploaded && (j.Kind == "prepare" || j.Kind == "restore_prepare") {
 				p.SourceSHA256 = j.Input.SourceSHA256
 			}
 			renewMediaExpiry(p, time.Now())

@@ -1106,6 +1106,19 @@ export function Editor({
                 </label>
               </div>
               <p>Vidéo disponible 7 jours. Sous-titres conservés.</p>
+              {p.media_expired &&
+                !p.media &&
+                !p.media_uploaded &&
+                !exportReady &&
+                !activeRecovery &&
+                !exportActive &&
+                (selectedExport?.state === "failed" ||
+                  recoveryJob?.state === "failed") && (
+                  <p className="notice" role="status">
+                    La récupération depuis YouTube a échoué. Réessayez ou
+                    importez la vidéo depuis votre appareil.
+                  </p>
+                )}
               {staleRender && (
                 <p className="notice" role="status">
                   Les textes ont été modifiés depuis le dernier rendu. Créez une
@@ -1182,10 +1195,32 @@ export function Editor({
                           : selectedExport?.state === "cancelled"
                             ? "Reprendre la création"
                             : selectedExport?.state === "failed"
-                              ? "Réessayer la création"
+                              ? p.media_expired && !p.media && !p.media_uploaded
+                                ? "Réessayer depuis YouTube"
+                                : "Réessayer la création"
                               : "Créer la vidéo"}
                 </button>
               )}
+              {p.media_expired &&
+                !p.media &&
+                !activeRecovery &&
+                !exportActive && (
+                  <details>
+                    <summary>Importer la vidéo depuis mon appareil</summary>
+                    <label>
+                      Sélectionnez la même vidéo originale
+                      <input
+                        type="file"
+                        accept="video/*"
+                        disabled={busy || uploading || !jobsLoaded}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) void sendFile(file, true);
+                        }}
+                      />
+                    </label>
+                  </details>
+                )}
               {otherExports.map((job) => (
                 <a
                   key={job.id}

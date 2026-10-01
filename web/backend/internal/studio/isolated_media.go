@@ -179,7 +179,9 @@ func (m *IsolatedMedia) operation(ctx context.Context, step, profile string, par
 	}
 	if remote.State != "succeeded" {
 		if remote.State == "failed" {
-			log.Printf("isolated tool failed job=%s operation=%s profile=%s reason=%s", m.Job.ID, op.RemoteID, profile, m.Client.failureReason(ctx, op.RemoteID))
+			reason := m.Client.failureReason(ctx, op.RemoteID)
+			log.Printf("isolated tool failed job=%s operation=%s profile=%s reason=%s", m.Job.ID, op.RemoteID, profile, reason)
+			return "", isolatedSourceFailure(profile, reason)
 		}
 		return "", errors.New("Opération isolée terminée sans résultat disponible ; réessai explicite requis")
 	}

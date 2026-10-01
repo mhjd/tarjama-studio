@@ -60,7 +60,9 @@ for (const viewport of [
               progress,
               // Deliberately stale message: the visible state must come from state/progress.
               message:
-                "Traitement média indisponible. Progression conservée ; reprise automatique.",
+                state === "failed"
+                  ? "YouTube bloque le téléchargement depuis le serveur. Vos sous-titres sont conservés."
+                  : "Traitement média indisponible. Progression conservée ; reprise automatique.",
               next_attempt_at: new Date(Date.now() + 60000).toISOString(),
             },
           ];
@@ -137,6 +139,9 @@ for (const viewport of [
     await expect(panel.getByRole("button")).toHaveCount(0);
     offline = false;
     state = "failed";
+    await expect(panel).toContainText(
+      "YouTube bloque le téléchargement depuis le serveur.",
+    );
     await panel
       .getByRole("button", { name: "Reprendre la récupération" })
       .click();

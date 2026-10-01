@@ -72,6 +72,20 @@ func mediaUnavailable() error {
 	return &ProviderError{Public: "Traitement média indisponible. Progression conservée ; reprise automatique.", Temporary: true, After: time.Minute}
 }
 
+// Expose only fixed, actionable messages; remote diagnostics remain private.
+// A source refusal is not a broker outage and must not trigger automatic retries.
+func isolatedSourceFailure(profile, reason string) error {
+	if profile == "tarjama-download-v1" {
+		switch reason {
+		case "youtube_bot_check", "http_403":
+			return &ProviderError{Code: reason, Public: "YouTube bloque le téléchargement depuis le serveur. Vos sous-titres sont conservés. Réessayer immédiatement risque de produire le même échec."}
+		case "video_unavailable":
+			return &ProviderError{Code: reason, Public: "Cette vidéo n’est plus accessible sur YouTube. Vos sous-titres sont conservés."}
+		}
+	}
+	return errors.New("Opération isolée terminée sans résultat disponible ; réessai explicite requis")
+}
+
 // Capture a fixed operational category before reconciliation acknowledges and
 // deletes remote diagnostics. Never log raw tool output, URLs or user media.
 func (c *IsolatedClient) failureReason(ctx context.Context, id string) string {

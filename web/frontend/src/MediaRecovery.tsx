@@ -111,7 +111,9 @@ export function MediaRecovery({
                   ? `Étape ${Math.min(completed + 1, steps.length)} sur ${steps.length} · Vous pouvez continuer à relire vos textes.`
                   : active
                     ? "Votre demande est conservée. Vous pouvez continuer à relire vos textes."
-                    : "Vos sous-titres sont conservés."}
+                    : state === "failed" && job?.message
+                      ? job.message
+                      : "Vos sous-titres sont conservés."}
         </p>
       </div>
       <div className="recovery-actions">

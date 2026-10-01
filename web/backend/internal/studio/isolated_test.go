@@ -25,6 +25,25 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func TestYouTubeSourceRefusalIsActionableAndNotAutomaticallyRetried(t *testing.T) {
+	for _, reason := range []string{"youtube_bot_check", "http_403", "video_unavailable"} {
+		err := isolatedSourceFailure("tarjama-download-v1", reason)
+		var provider *ProviderError
+		if !errors.As(err, &provider) || provider.Temporary || provider.Code != reason || !strings.Contains(provider.Public, "YouTube") {
+			t.Fatalf("unexpected source refusal: %v", err)
+		}
+		if jobFailureReason(err) != reason {
+			t.Fatal("source classification lost")
+		}
+	}
+	for _, profile := range []string{"tarjama-export-v1", "tarjama-prepare-v1"} {
+		var provider *ProviderError
+		if errors.As(isolatedSourceFailure(profile, "http_403"), &provider) {
+			t.Fatal("non-download failure incorrectly blamed on YouTube")
+		}
+	}
+}
+
 // Protocol fixture, not an infrastructure qualification. The real broker's
 // credential and runtime are deliberately never used by this suite.
 type testOperation struct {

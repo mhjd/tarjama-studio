@@ -19,6 +19,7 @@ COPY --from=bgutil-build /app/server/build /app/bgutil/server/build
 COPY --from=bgutil-build /app/server/node_modules /app/bgutil/server/node_modules
 COPY --from=bgutil-build /app/server/package.json /app/server/package-lock.json /app/bgutil/server/
 COPY --from=bgutil-build --chmod=644 /app/server/interpreter-host.cjs /app/bgutil/server/interpreter-host.cjs
+COPY --chmod=644 backend/internal/bgutilcandidate/observe-host.mjs /app/bgutil/server/observe-host.mjs
 COPY --from=bgutil-build /app/LICENSE /app/bgutil/LICENSE
 COPY --from=bgutil-build /app/plugin/yt_dlp_plugins/extractor/getpot_bgutil.py /tmp/getpot_bgutil.py
 COPY --chmod=755 backend/internal/bgutilcandidate/ /app/bgutil-candidate/
@@ -27,4 +28,5 @@ RUN /usr/local/yt-dlp/bin/python3 -c 'import pathlib,sysconfig,shutil; p=pathlib
 # select this strategy in the production image: it exists only in this candidate.
 COPY --chmod=755 backend/internal/bgutilcandidate/main.py /app/download-diagnostic/main.py
 COPY --chmod=755 backend/internal/bgutilcandidate/collector.py /app/admin/bgutil-collector.py
+COPY --chmod=755 backend/internal/bgutilcandidate/observe.py /app/admin/bgutil-observe.py
 USER 10002:10002

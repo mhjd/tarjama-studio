@@ -13,8 +13,11 @@ function interpreterHost(value) {
     } catch { return null; }
     return host;
 }
+let observationOnly = false;
+function setObservationOnly() { observationOnly = true; }
 function observeInterpreterHost(value) {
     const host = interpreterHost(value);
     if (host) process.stderr.write("TARJAMA_INTERPRETER_HOST=" + JSON.stringify({stage: "interpreter_host", host}) + "\n");
+    if (observationOnly) throw new Error("Observation complete");
 }
-module.exports = {interpreterHost, observeInterpreterHost};
+module.exports = {interpreterHost, observeInterpreterHost, setObservationOnly};

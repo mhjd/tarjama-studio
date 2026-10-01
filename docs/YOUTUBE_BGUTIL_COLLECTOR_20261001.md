@@ -1,5 +1,11 @@
 # Candidate BgUtils avec collecteur — passation du 1 octobre 2026
 
+Suite : la collecte via le véritable courtier a été qualifiée en simulation
+par l'administrateur sur cette image. Une candidate suivante ajoute une commande
+d'observation sans téléchargement :
+[passation observation BotGuard](YOUTUBE_BGUTIL_OBSERVATION_20261001.md).
+Les statuts « non qualifiés » ci-dessous décrivent l'état initial de cette page.
+
 ## État
 
 Suite de la revue administrateur :

@@ -71,5 +71,31 @@ utilisent des jobs simulés ; les tests serveur utilisent PostgreSQL isolé et
 les contrôles de rendu existants utilisent des médias synthétiques réels.
 Aucun crédit IA consommé.
 
-Aucun déploiement effectué pour ces retours. La version publique demeure
-`ca9549d24112a828` jusqu’à une instruction de déploiement de cette correction.
+## Déploiement autorisé — 1er octobre
+
+Le propriétaire autorise la livraison et accepte de laisser la vérification
+particulière du découpage « 45 000 euros » en dehors de ce correctif.
+
+- Code testé : `e7d22a8`.
+- Recette : `web/deploy/preview/active-export-flow-20261001.yml`, validée et
+  planifiée avant activation ; aucune migration ni changement de protections.
+- Image API/frontend :
+  `preview.local/atelier/web@sha256:3429fbd3df71e0934a9c3b49a32430e59f7615208c660335dae88d425fa8d91d`.
+- Worker, egress, Keycloak et qualification : images précédentes vérifiées
+  dans Docker et réimportées aux mêmes digests. Le worker n’a pas besoin du
+  nouveau garde-fou HTTP ; ses prompts et son modèle restent inchangés.
+- Sauvegarde des deux bases avant livraison : `pv-job-backup-ff22d289`, réussie.
+- Révision : `0fa38772176fd118`, six services prêts, application publique
+  `https://tarjama.runagen.com`.
+- Qualification : `pv-job-preview-check-38144af8`, réussie (statut succeeded=1,
+  failed=0). Le job configuré contrôle notamment les SHA256 des assets servis,
+  le regroupement partagé et la provenance de recherche. Les journaux du
+  courtier sont bornés ; la réussite du job est attestée par son statut.
+- Retour applicatif possible : `vps-preview rollback atelier --revision
+  ca9549d24112a828`, compatible avec cette livraison sans migration. Pas de
+  restauration des données implicite ; retour non exécuté.
+
+Preuves complémentaires dans le même dossier : `build-deploy.log`,
+`import-*.json`, `backup-run.json`, `status-backup.json`, `validate-deploy.json`,
+`plan-deploy.json`, `deploy.json`, `check-run.json`, `status-after-deploy.json`.
+Aucun nouveau traitement IA ou projet utilisateur exécuté pour ce déploiement.

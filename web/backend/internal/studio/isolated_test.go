@@ -731,3 +731,22 @@ func TestDownloadDiagnosticPreservesSafeFactsFromSensitiveLines(t *testing.T) {
 		t.Fatal("unbounded diagnostic")
 	}
 }
+
+func TestDownloadHTTPTraceIsStrictlyFilteredAndBounded(t *testing.T) {
+	event := `{"event":"redirect","host":"www.youtube.com","target":"www.google.com","code":302,"class":"anti_bot","client":"secret-client","status":"secret-status","category":"secret-category","url":"secret-url"}`
+	raw := "TARJAMA_HTTP_TRACE=" + `{"network":[` + strings.TrimSuffix(strings.Repeat(event+",", 100), ",") + `],"redirects":[` + event + `],"players":[{"event":"player","client":"web","status":"LOGIN_REQUIRED","category":"youtube_bot_check"}]}`
+	output := safeDownloadDiagnostic(raw)
+	for _, secret := range []string{"secret-client", "secret-status", "secret-category", "secret-url"} {
+		if strings.Contains(output, secret) {
+			t.Fatal("unfiltered trace", secret)
+		}
+	}
+	for _, fact := range []string{"www.google.com", "302", "anti_bot", "LOGIN_REQUIRED", "youtube_bot_check"} {
+		if !strings.Contains(output, fact) {
+			t.Fatal("trace fact missing", fact)
+		}
+	}
+	if len(output) > 4096 || !json.Valid([]byte(output)) {
+		t.Fatal("invalid or unbounded trace")
+	}
+}

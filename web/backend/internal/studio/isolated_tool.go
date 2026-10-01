@@ -174,12 +174,12 @@ func isolatedToolCommand(args []string, in, out string) (program string, argv []
 		} else if args[2] != "video" {
 			return
 		}
-		program = "yt-dlp"
+		program = "/usr/local/yt-dlp/bin/python3"
 		timeout = 30 * time.Minute
 		result = filepath.Join(out, "media")
 		// Fixed loopback relay endpoint, administered per profile. No environment
 		// proxy, external downloader, FFmpeg fixup/merge or direct fallback.
-		argv = []string{"--ignore-config", "--verbose", "--no-playlist", "--no-cache-dir", "--no-progress", "--no-warnings", "--no-exec", "--socket-timeout", "20", "--retries", "2", "--fragment-retries", "2", "--max-filesize", "1G", "--match-filters", "duration <= 10800 & !is_live", "--proxy", "http://127.0.0.1:18080", "--js-runtimes", "node", "--downloader", "native", "--fixup", "never", "--ffmpeg-location", "/nonexistent", "--format", format, "--output", result, "--", u}
+		argv = []string{"/app/download-diagnostic/main.py", "--ignore-config", "--no-playlist", "--no-cache-dir", "--no-progress", "--no-warnings", "--no-exec", "--socket-timeout", "20", "--retries", "2", "--fragment-retries", "2", "--max-filesize", "1G", "--match-filters", "duration <= 10800 & !is_live", "--proxy", "http://127.0.0.1:18080", "--js-runtimes", "node", "--downloader", "native", "--fixup", "never", "--ffmpeg-location", "/nonexistent", "--format", format, "--output", result, "--", u}
 	default:
 		return
 	}
@@ -225,6 +225,9 @@ func safeDownloadDiagnostic(raw string) string {
 	}
 	var events []event
 	for _, line := range strings.Split(raw, "\n") {
+		if strings.HasPrefix(line, "TARJAMA_HTTP_TRACE=") {
+			continue
+		}
 		lower := strings.ToLower(line)
 		e := event{}
 		for _, stage := range []struct{ text, name string }{
@@ -275,15 +278,16 @@ func safeDownloadDiagnostic(raw string) string {
 			if len(events) == 0 || events[len(events)-1] != e {
 				events = append(events, e)
 			}
-			if len(events) > 16 {
+			if len(events) > 8 {
 				events = events[1:]
 			}
 		}
 	}
 	b, _ := json.Marshal(struct {
-		Version  int     `json:"diagnostic_version"`
-		Category string  `json:"category"`
-		Events   []event `json:"events"`
-	}{1, isolatedFailureReason(raw), events})
+		Version  int               `json:"diagnostic_version"`
+		Category string            `json:"category"`
+		Events   []event           `json:"events"`
+		HTTP     downloadHTTPTrace `json:"http"`
+	}{2, isolatedFailureReason(raw), events, safeDownloadHTTPTrace(raw)})
 	return string(b)
 }

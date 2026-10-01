@@ -42,6 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 RUN python3 -m venv /usr/local/yt-dlp && /usr/local/yt-dlp/bin/pip install --no-cache-dir "yt-dlp[default]==2026.8.19" && ln -s /usr/local/yt-dlp/bin/yt-dlp /usr/local/bin/yt-dlp
 COPY --from=backend /tarjama /usr/local/bin/tarjama
 COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
+COPY --chmod=755 backend/internal/downloaddiagnostic/ /app/download-diagnostic/
 COPY --chmod=755 backend/internal/subtitlelayout/ /app/subtitle-layout/
 USER 10002:10002
 ENTRYPOINT ["/usr/local/bin/tarjama"]

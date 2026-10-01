@@ -1,5 +1,42 @@
 # Échec de récupération YouTube — 1 octobre 2026
 
+## Résultat confirmé après qualification HTTP (09:41 UTC)
+
+Passation administrateur lue :
+`/home/codex/.tarjama-youtube-admin-20261001/HTTP_OBSERVER_RESULT.md`.
+L’unique essai vidéo instrumenté `091d4edeeda2cf61b6b1b3afc0de950f`
+échoue avec exit1, sans média, sans traitement IA ni modification des textes.
+
+Le client reçoit réellement quatre redirections HTTPS HTTP302 de www.youtube.com
+vers www.google.com, classe anti_bot (/sorry ou /sorry/*). Les connexions vers
+YouTube via egress puis WARP sont acceptées200. Les tunnels vers Google sont
+ensuite refusés403 par notre filtre avant TLS vers Google. Ces403 ne sont donc
+pas des réponses de Google ou d’un serveur média. La redirection YouTube précède
+le refus local ; ouvrir Google ne corrigerait pas à lui seul le contrôle anti-robot.
+
+Des réponses API player HTTP200 coexistent avec un statut LOGIN_REQUIRED et
+motif youtube_bot_check pour un client normalisé other, et OK pour web. Cela
+ne prouve pas l’existence de formats vidéo exploitables. Les listes bornées ne
+permettent pas de reconstruire une chronologie globale de chaque client.
+
+La cause de la demande Google est démontrée pour cet essai. Le déclencheur du
+contrôle YouTube (IP/session/client/autre) reste inconnu, et cette preuve ne
+doit pas être extrapolée aux anciennes opérations sans diagnostics. WARP n’a
+pas empêché le contrôle anti-robot dans cet essai ; aucune panne de WARP n’y
+est démontrée. Le téléchargement vidéo reste bloqué, sans réparation qualifiée.
+
+L’administrateur a restauré octet pour octet la configuration du courtier et
+l’image download originale `76c8571d…`, active0/draining=false. La candidate
+observatrice n’est pas active. Aucun domaine supplémentaire autorisé et aucun
+déploiement applicatif effectué. Les preuves restent dans le répertoire privé
+administré mentionné par sa passation, conservées avant ACK.
+
+Suite produit possible : proposer la réimportation de la même vidéo dans le
+projet existant, sans perdre les textes ni relancer l’IA. Cette possibilité
+n’équivaut pas à une résolution du téléchargement YouTube. Toute autre stratégie
+de téléchargement nécessite une revue et un essai séparés ; pas de reprises
+automatiques en boucle ni d’ouverture de domaine sans justification.
+
 ## Constat réel
 
 L’utilisateur signale des reprises échouant pour Sirat un nabi. Le worker

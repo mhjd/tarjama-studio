@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 class CollectorTests(unittest.TestCase):
     def trace(self,**overrides):
-        d={'category':'success',**{k:True for k in collector.BOOLS}};d.update(overrides)
+        d={'category':'success',**{k:True for k in collector.BOOLS},'yt_dlp_exit_code':0,'terminal_stage':'completed','http_status':'unknown','host_family':'unknown','redirection':'unknown'};d.update(overrides)
         return collector.PREFIX+json.dumps(d).encode()
     def test_success_and_bounded_artifact(self):
         with tempfile.TemporaryDirectory() as d:
@@ -58,7 +58,7 @@ from yt_dlp.extractor.youtube import YoutubeIE
 load_all_plugins()
 from yt_dlp_plugins.extractor.getpot_tarjama import state
 def fake(args):
-    state.update(provider_available=True,provider_invoked=True,token_nonempty=True)
+    state.update(provider_availability_checked=True,provider_available=True,provider_invoked=True,token_nonempty=True)
     assert YoutubeIE._fetch_po_token(None,'mweb',context='gvs') == 'SYNTHETIC_SECRET'
     print('SYNTHETIC_SECRET')
     print('https://example.invalid/?SYNTHETIC_SECRET',file=sys.stderr)
@@ -81,7 +81,7 @@ with patch.object(YoutubeIE,'_fetch_po_token',return_value='SYNTHETIC_SECRET'):
         output=io.StringIO()
         with contextlib.redirect_stderr(output):
             self.assertEqual(collector.finish(code,raw,None),1)
-        self.assertIn('diagnostic_invalid',output.getvalue()) # missing provider booleans
+        self.assertIn('arguments_invalid',output.getvalue()) # malformed arguments cannot succeed
         self.assertNotIn('SYNTHETIC_SECRET',output.getvalue())
 
     def test_collector_limit_timeout_and_nested_cancellation(self):

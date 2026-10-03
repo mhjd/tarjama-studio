@@ -98,7 +98,7 @@ console.error('SYNTHETIC_SECRET');process.exit(3);'''
         from yt_dlp_plugins.extractor.getpot_tarjama import state
         output = io.StringIO()
         def download(args):
-            state.update(provider_available=True, provider_invoked=True, token_nonempty=True)
+            state.update(provider_availability_checked=True,provider_available=True, provider_invoked=True, token_nonempty=True)
             self.assertEqual(YoutubeIE._fetch_po_token(None, "mweb", context="gvs"), "synthetic-secret-token")
         with patch.object(sys, "argv", ["candidate", *self.valid_args()]):
             with patch.object(YoutubeIE, "_fetch_po_token", return_value="synthetic-secret-token"):

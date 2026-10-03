@@ -8,13 +8,14 @@ import signal
 import sys
 
 sys.path.insert(0, "/app/bgutil-candidate")
+import download_diagnostics as diagnostics
 from runner import CACHE, PROXY, ProviderFailure, environment, interpreter_hosts, interpreter_fetches
 
 CATEGORIES = {"cache_invalid", "provider_start_failed", "provider_timeout",
               "provider_output_limit", "provider_failed", "proxy_invalid",
               "transport_invalid", "provider_context_invalid", "binding_missing",
               "provider_input_limit", "provider_invalid_response", "arguments_invalid",
-              "provider_required"}
+              "provider_required", "provider_version_mismatch", *diagnostics.ERRORS}
 
 
 class Discard:
@@ -47,19 +48,16 @@ def arguments(argv):
 
 
 def main():
-    def cancel(signum, frame):
-        raise KeyboardInterrupt()
-
-    signal.signal(signal.SIGTERM, cancel)
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    diagnostics.reset()
     report = {"category": "candidate_failed"}
     state = None
-    original = None
-    code = 1
+    originals = []
+    code, download_code = 1, None
     try:
         interpreter_hosts.clear()
         interpreter_fetches.clear()
         args = arguments(sys.argv[1:])
-        # No inherited secrets or proxy/TLS overrides in the Python/Node process.
         clean = environment()
         os.environ.clear()
         os.environ.update(clean)
@@ -70,44 +68,97 @@ def main():
             load_all_plugins()
         from yt_dlp_plugins.extractor.getpot_tarjama import state
         state.update({key: False for key in state})
-        original = YoutubeIE._fetch_po_token
+        def replace(cls, name, method):
+            old = getattr(cls, name)
+            originals.append((cls, name, old))
+            setattr(cls, name, method(old))
 
-        def require_token(self, client, **kwargs):
-            # mweb requires GVS tokens; don't ask our provider for optional contexts.
-            if kwargs.get("context") != "gvs":
-                return None
-            token = original(self, client, **kwargs)
-            if not token or not state["provider_invoked"]:
-                raise ProviderFailure("provider_required")
-            state["token_supplied"] = True
-            return token
+        def require_token(original):
+            def wrapped(self, client, **kwargs):
+                if kwargs.get("context") != "gvs":
+                    return None
+                token = original(self, client, **kwargs)
+                if not token or not state["provider_invoked"]:
+                    diagnostics.note('provider_required')
+                    raise ProviderFailure("provider_required")
+                state["token_supplied"] = True
+                return token
+            return wrapped
 
-        YoutubeIE._fetch_po_token = require_token
+        def extract(original):
+            def wrapped(self, *args, **kwargs):
+                diagnostics.enter('extraction')
+                try:
+                    return original(self, *args, **kwargs)
+                except ProviderFailure:
+                    raise
+                except Exception as error:
+                    diagnostics.capture(error)
+                    raise
+            return wrapped
+
+        def process(original):
+            def wrapped(self, *args, **kwargs):
+                diagnostics.enter('download')
+                return original(self, *args, **kwargs)
+            return wrapped
+
+        def trouble(original):
+            def wrapped(self, *args, **kwargs):
+                if kwargs.get('is_error', True):
+                    error = sys.exc_info()[1]
+                    if isinstance(error, ProviderFailure):
+                        diagnostics.note(error.args[0] if error.args and error.args[0] in CATEGORIES else 'provider_failed')
+                    else:
+                        diagnostics.capture(error)
+                return original(self, *args, **kwargs)
+            return wrapped
+
+        replace(YoutubeIE, '_fetch_po_token', require_token)
+        replace(YoutubeIE, '_real_extract', extract)
+        replace(yt_dlp.YoutubeDL, 'process_info', process)
+        replace(yt_dlp.YoutubeDL, 'trouble', trouble)
+        diagnostics.enter('downloader')
         with contextlib.redirect_stdout(Discard()), contextlib.redirect_stderr(Discard()):
             try:
                 yt_dlp.main(args)
-                code = 0
+                download_code, code = 0, 0
             except SystemExit as error:
-                code = 0 if error.code is None else int(error.code)
-        if not state["token_supplied"]:
+                if error.code is None:
+                    download_code = 0
+                elif type(error.code) is int and 0 <= error.code <= 255:
+                    download_code = error.code
+                code = 0 if download_code == 0 else 1
+        if code != 0:
+            diagnostics.note('downloader_failed')
+        elif not state["token_supplied"]:
+            # Keep the mandatory provider guard, without overwriting an earlier failure.
+            diagnostics.note('provider_required')
             code = 1
-            report["category"] = "provider_required"
-        else:
-            report["category"] = "success" if code == 0 else "candidate_failed"
+        report["category"] = "success" if code == 0 else diagnostics.failure['category']
     except ProviderFailure as error:
-        report["category"] = error.args[0] if error.args and error.args[0] in CATEGORIES else "candidate_failed"
-    except BaseException:
-        report["category"] = "candidate_failed"
+        diagnostics.note(error.args[0] if error.args and error.args[0] in CATEGORIES else 'candidate_failed')
+    except BaseException as error:
+        diagnostics.capture(error)
     finally:
-        if original is not None:
-            YoutubeIE._fetch_po_token = original
+        for cls, name, original in reversed(originals):
+            setattr(cls, name, original)
+        if code != 0:
+            failure = diagnostics.failure or {'category': 'candidate_failed', 'terminal_stage': diagnostics.stage,
+                       'http_status': 'unknown', 'host_family': 'unknown', 'redirection': 'unknown'}
+            report.update(failure)
+        else:
+            report.update(terminal_stage='completed', http_status='unknown', host_family='unknown', redirection='unknown')
+        report['yt_dlp_exit_code'] = download_code
         if state is not None:
             report.update(state)
+        else:
+            report.update(provider_availability_checked=False, provider_available=False, provider_invoked=False,
+                          token_nonempty=False, token_supplied=False)
         if interpreter_hosts:
             report["interpreter_hosts"] = list(interpreter_hosts)
         if interpreter_fetches:
             report['interpreter_fetches'] = list(interpreter_fetches)
-        # Cache is operation-local and is not exported, even after failure.
         shutil.rmtree(CACHE, ignore_errors=True)
         print("TARJAMA_BGUTIL_TRACE=" + json.dumps(report, separators=(",", ":")), file=sys.stderr)
     return code

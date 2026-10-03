@@ -160,7 +160,7 @@ from yt_dlp.plugins import load_all_plugins
 load_all_plugins()
 from yt_dlp_plugins.extractor.getpot_tarjama import state
 def fake(args):
- state.update(provider_available=True,provider_invoked=True)
+ state.update(provider_availability_checked=True,provider_available=True,provider_invoked=True)
  runner.run_child(['/usr/local/bin/node','-e',"require('/app/bgutil/server/interpreter-client.cjs').fetchInterpreter('https://www.google.com/js/th/SYNTHETIC.js').catch(()=>process.exitCode=1)"])
 with patch.object(yt_dlp,'main',side_effect=fake):sys.exit(wrapper.main())
 """
@@ -169,7 +169,7 @@ with patch.object(yt_dlp,'main',side_effect=fake):sys.exit(wrapper.main())
             with contextlib.redirect_stderr(output):self.assertEqual(collector.finish(code,raw,None),1)
             report=json.loads(output.getvalue())
             self.assertEqual(report['category'],'provider_failed')
-            self.assertEqual(report['diagnostic_version'],3)
+            self.assertEqual(report['diagnostic_version'],4)
             self.assertEqual(report['interpreter_fetches'],[{'outcome':'failed','category':'quota'}])
             self.assertNotIn('SYNTHETIC',output.getvalue())
             with socket.create_connection(('127.0.0.1',18080),1) as sock:
@@ -207,11 +207,12 @@ for(const source of ['upstream changed',fs.readFileSync('/app/bgutil/server/buil
         runner.observe_stderr(b'TARJAMA_INTERPRETER_FETCH='+json.dumps(event).encode())
         self.assertEqual(runner.interpreter_fetches,[event])
         trace=collector.PREFIX+json.dumps({'category':'provider_required',**{k:False for k in collector.BOOLS},
-                                         'interpreter_fetches':[event]}).encode()
+                                         'interpreter_fetches':[event],'yt_dlp_exit_code':None,'terminal_stage':'provider_invocation',
+                                         'http_status':'unknown','host_family':'unknown','redirection':'unknown'}).encode()
         output=io.StringIO()
         with contextlib.redirect_stderr(output):self.assertEqual(collector.finish(1,trace,None),1)
         report=json.loads(output.getvalue())
-        self.assertEqual(report['diagnostic_version'],3)
+        self.assertEqual(report['diagnostic_version'],4)
         self.assertEqual(report['interpreter_fetches'],[event])
         self.assertEqual(report['outcome'],'failed')
         with self.assertRaises(ValueError):collector.sanitize(trace.replace(b'channel_unavailable',b'SYNTHETIC_SECRET'))

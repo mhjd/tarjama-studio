@@ -12,13 +12,14 @@ import time
 from pathlib import Path
 sys.path.insert(0, '/app/bgutil-candidate')
 from runner import safe_interpreter_host, valid_fetch_event
+import download_diagnostics as diagnostics
 
-BOOLS = ('provider_available', 'provider_invoked', 'token_nonempty', 'token_supplied')
+BOOLS = ('provider_availability_checked', 'provider_available', 'provider_invoked', 'token_nonempty', 'token_supplied')
 CATEGORIES = {'success', 'candidate_failed', 'cache_invalid', 'provider_start_failed',
               'provider_timeout', 'provider_output_limit', 'provider_failed', 'proxy_invalid',
               'transport_invalid', 'provider_context_invalid', 'binding_missing',
               'provider_input_limit', 'provider_invalid_response', 'arguments_invalid',
-              'provider_required'}
+              'provider_required', 'provider_version_mismatch', *diagnostics.ERRORS}
 PREFIX = b'TARJAMA_BGUTIL_TRACE='
 
 def unique_object(pairs):
@@ -36,11 +37,21 @@ def sanitize(raw):
     if len(records) != 1 or len(records[0]) > 2048:
         raise ValueError('diagnostic count/size')
     obj = json.loads(records[0], object_pairs_hook=unique_object)
-    if set(obj) - (set(BOOLS) | {'category', 'interpreter_hosts', 'interpreter_fetches'}) or obj.get('category') not in CATEGORIES:
+    if set(obj) - (set(BOOLS) | {'category', 'interpreter_hosts', 'interpreter_fetches', 'yt_dlp_exit_code', 'terminal_stage', 'http_status', 'host_family', 'redirection'}) or obj.get('category') not in CATEGORIES:
         raise ValueError('diagnostic schema')
     if any(type(obj.get(k)) is not bool for k in BOOLS):
         raise ValueError('diagnostic booleans')
-    result = {'diagnostic_version': 2, 'category': obj['category'], **{k: obj[k] for k in BOOLS}}
+    if obj['provider_available'] and not obj['provider_availability_checked']:
+        raise ValueError('availability not checked')
+    value = obj.get('yt_dlp_exit_code')
+    if 'yt_dlp_exit_code' not in obj or not (value is None or type(value) is int and 0 <= value <= 255):
+        raise ValueError('exit code schema')
+    fields = {'terminal_stage': diagnostics.STAGES, 'http_status': diagnostics.HTTP_STATUSES,
+              'host_family': diagnostics.HOSTS, 'redirection': diagnostics.REDIRECTIONS}
+    if any(not isinstance(obj.get(k), str) or obj[k] not in allowed for k, allowed in fields.items()):
+        raise ValueError('terminal schema')
+    result = {'diagnostic_version': 4, 'category': obj['category'], **{k: obj[k] for k in BOOLS},
+              'yt_dlp_exit_code': value, **{k: obj[k] for k in fields}}
     if 'interpreter_hosts' in obj:
         hosts = obj['interpreter_hosts']
         if not isinstance(hosts, list) or not 1 <= len(hosts) <= 4 or any(not safe_interpreter_host(h) for h in hosts):
@@ -50,7 +61,6 @@ def sanitize(raw):
         events = obj['interpreter_fetches']
         if not isinstance(events, list) or not 1 <= len(events) <= 4 or any(not valid_fetch_event(e) for e in events):
             raise ValueError('diagnostic fetch schema')
-        result['diagnostic_version'] = 3
         result['interpreter_fetches'] = events
     return result
 
@@ -87,17 +97,18 @@ def collect(argv, timeout=1790):
 def finish(code, raw, output):
     try:
         report = sanitize(raw)
-        valid = code == 0 and report['category'] == 'success' and all(report[k] for k in BOOLS)
+        valid = (code == 0 and report['category'] == 'success' and all(report[k] for k in BOOLS)
+                 and report['yt_dlp_exit_code'] == 0 and report['terminal_stage'] == 'completed')
         report['outcome'] = 'success' if valid else 'failed'
     except Exception:
         valid = False
-        report = {'diagnostic_version': 2, 'category': 'diagnostic_invalid', 'outcome': 'failed'}
+        report = {'diagnostic_version': 4, 'category': 'diagnostic_invalid', 'outcome': 'failed'}
     encoded = json.dumps(report, sort_keys=True)
     # Only normalized data crosses the collector boundary.
     if valid:
         info = (Path(output).parent / 'media').lstat()
         if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 1073741824:
-            print('{"diagnostic_version":2,"category":"media_invalid","outcome":"failed"}', file=sys.stderr)
+            print('{"diagnostic_version":4,"category":"media_invalid","outcome":"failed"}', file=sys.stderr)
             return 1
         fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'w') as f: f.write(encoded+'\n')
@@ -120,7 +131,7 @@ def main():
         code, raw = collect(command)
         return finish(code, raw, '/outputs/diagnostic.json')
     except BaseException:
-        print('{"diagnostic_version":2,"category":"collector_failed","outcome":"failed"}', file=sys.stderr)
+        print('{"diagnostic_version":4,"category":"collector_failed","outcome":"failed"}', file=sys.stderr)
         return 1
 
 if __name__ == '__main__':

@@ -13,7 +13,7 @@ RUN node /tmp/patch-interpreter.cjs && rm /tmp/patch-interpreter.cjs
 RUN ./node_modules/.bin/tsc && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 # Verify local base Docker ID b4351ef96ffcdfd3a20f5efda2506c76e313aa6ced72d3a020e0a360fc834d31.
-FROM tarjama-media:ytdlp-nightly-20261001@sha256:b4351ef96ffcdfd3a20f5efda2506c76e313aa6ced72d3a020e0a360fc834d31
+FROM tarjama-media:ytdlp-nightly-20261001@sha256:b4351ef96ffcdfd3a20f5efda2506c76e313aa6ced72d3a020e0a360fc834d31 AS bgutil-candidate
 USER root
 COPY --from=bgutil-build /app/server/build /app/bgutil/server/build
 COPY --from=bgutil-build /app/server/node_modules /app/bgutil/server/node_modules
@@ -30,3 +30,9 @@ COPY --chmod=755 backend/internal/bgutilcandidate/main.py /app/download-diagnost
 COPY --chmod=755 backend/internal/bgutilcandidate/collector.py /app/admin/bgutil-collector.py
 COPY --chmod=755 backend/internal/bgutilcandidate/observe.py /app/admin/bgutil-observe.py
 USER 10002:10002
+
+# Separate observation image: no arguments, no default media/download command.
+# Base utilities remain for the pinned-source offline regression tests.
+FROM bgutil-candidate AS bgutil-observation
+ENTRYPOINT ["/usr/local/yt-dlp/bin/python3", "/app/admin/bgutil-observe.py"]
+CMD []

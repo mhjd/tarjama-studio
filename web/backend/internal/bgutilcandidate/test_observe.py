@@ -41,7 +41,7 @@ console.log(JSON.stringify({calls}));'''
         script = '''import {observeChallenge} from '/app/bgutil/server/observe-host.mjs';
 let calls=0;
 const challenge={program:'SYNTHETIC_SECRET',globalName:'synthetic',interpreterHash:'synthetic',
- interpreterUrl:{privateDoNotAccessOrElseTrustedResourceUrlWrappedValue:'//EXAMPLE.invalid/script?SYNTHETIC_SECRET'}};
+ interpreterUrl:{privateDoNotAccessOrElseTrustedResourceUrlWrappedValue:'//www.google.com/js/bg/SYNTHETIC_SECRET.js'}};
 await observeChallenge(async (url) => {
  calls++;
  if(url!=='https://www.youtube.com') throw new Error('Unexpected request');
@@ -54,7 +54,13 @@ console.log(JSON.stringify({calls}));'''
         self.assertEqual(json.loads(child.stdout), {'calls': 1})
         self.assertNotIn(b'SYNTHETIC_SECRET', child.stdout + child.stderr)
         self.assertEqual(child.stderr.count(b'TARJAMA_INTERPRETER_HOST='), 1)
-        self.assertIn(b'"host":"example.invalid"', child.stderr)
+        self.assertIn(b'"host":"www.google.com"', child.stderr)
+        self.assertIn(b'"path_class":"interpreter_script_candidate"', child.stderr)
+        self.assertIn(b'"grammar_id":"google_bg_js_v1"', child.stderr)
+        runner.interpreter_observations.clear()
+        runner.observe_stderr(child.stderr)
+        self.assertEqual(len(runner.interpreter_observations),1)
+        self.assertFalse(runner.interpreter_observations[0]['query_present'])
 
     def test_real_compiled_normal_provider_observation_is_esm_compatible(self):
         script = '''import {SessionManager} from '/app/bgutil/server/build/session_manager.js';
@@ -80,6 +86,8 @@ console.log(JSON.stringify({calls}));'''
         def fake_child(*args, **kwargs):
             self.assertEqual(args[0][:5],['/usr/bin/prlimit','--fsize=1073741824','--cpu=14400','--nofile=128','--'])
             runner.interpreter_hosts.append('example.invalid')
+            runner.interpreter_observations.append({'stage':'interpreter_host','schema_version':2,'host':'example.invalid',
+                'path_class':'other','grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False})
             return b''
         try:
             with patch.object(sys,'argv',['observe']):
@@ -88,6 +96,9 @@ console.log(JSON.stringify({calls}));'''
             data=json.loads(output.read_text())
             self.assertEqual(data['outcome'],'observed')
             self.assertEqual(data['interpreter_host'],'example.invalid')
+            self.assertEqual(data['diagnostic_version'],2)
+            self.assertEqual(data['path_class'],'other')
+            self.assertEqual(data['grammar_id'],'google_bg_js_v1')
             self.assertEqual(output.stat().st_mode & 0o777,0o600)
             self.assertLess(output.stat().st_size,4096)
             output.unlink()
@@ -106,6 +117,57 @@ console.log(JSON.stringify({calls}));'''
             self.assertEqual(observe.main(),1)
         child.assert_not_called()
         self.assertNotIn('SYNTHETIC_SECRET',error.getvalue())
+
+    def test_raw_path_classification_matrix(self):
+        cases=[
+            ('https://www.google.com/js/bg/a.js','interpreter_script_candidate',False,False),
+            ('https://www.google.com/js/bg/'+'a'*256+'.js','interpreter_script_candidate',False,False),
+            ('https://www.google.com/js/bg/'+'a'*257+'.js','other',False,False),
+            ('https://www.google.com/js/bg/_.js','interpreter_script_candidate',False,False),
+            ('https://www.google.com/js/bg/.js','other',False,False),
+            ('https://www.google.com/js/bg/a.js/more','other',False,False),
+            ('https://www.google.com/sorry','anti_bot',False,False),
+            ('https://www.google.com/sorry/index','anti_bot',False,False),
+            ('https://www.google.com/sorryish','other',False,False),
+            ('https://www.google.com/js/bg/a.js?','other',True,False),
+            ('https://www.google.com/js/bg/a.js#','other',False,True),
+            ('https://www.google.com/js/bg/a.js?SYNTHETIC_SECRET#SYNTHETIC_SECRET','other',True,True),
+            ('https://www.google.com/js/bg/a.js#?SYNTHETIC_SECRET','other',False,True),
+        ]
+        invalid=[
+            'http://www.google.com/js/bg/a.js','https://WWW.google.com/js/bg/a.js',
+            'https://www.google.com.evil.invalid/js/bg/a.js','https://evil.invalid/js/bg/a.js',
+            'https://user@www.google.com/js/bg/a.js','https://www.google.com:443/js/bg/a.js',
+            'https://127.0.0.1/js/bg/a.js','https://[::1]/js/bg/a.js',
+            'https://www.google.com//js/bg/a.js','https://www.google.com/js//bg/a.js',
+            'https://www.google.com/js/bg/../bg/a.js','https://www.google.com/js/bg/./a.js',
+            'https://www.google.com/js/bg/%61.js','https://www.google.com/js/bg/%2561.js',
+            'https://www.google.com/js/bg/a\\.js','https://www.google.com/js/bg/é.js',
+            'https://www.google.com/js/bg/a.js\n','https://www.google.com/js/bg/a .js',
+            ' https://www.google.com/js/bg/a.js',
+        ]
+        cases.extend((url,'other',False,False) for url in invalid)
+        script="const p=require('/app/bgutil/server/interpreter-host.cjs');const cases="+json.dumps(cases)+";console.log(JSON.stringify(cases.map(([url])=>p.interpreterPathClass(url))));"
+        raw=runner.run_child(['/usr/local/bin/node','-e',script])
+        results=json.loads(raw)
+        for (_,expected,query,fragment),result in zip(cases,results):
+            self.assertEqual(result,{'path_class':expected,'grammar_id':'google_bg_js_v1','query_present':query,'fragment_present':fragment})
+        self.assertNotIn(b'SYNTHETIC_SECRET',raw)
+
+    def test_schema_parser_rejects_extra_wrong_and_duplicate_fields(self):
+        base={'stage':'interpreter_host','schema_version':2,'host':'www.google.com','path_class':'interpreter_script_candidate',
+              'grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False}
+        invalid=[dict(base,path='SYNTHETIC_SECRET'),dict(base,schema_version=True),dict(base,grammar_id='SYNTHETIC_SECRET'),
+                 dict(base,path_class='SYNTHETIC_SECRET'),dict(base,query_present='false'),dict(base,fragment_present=0),
+                 dict(base,query_present=True),dict(base,host='example.invalid')]
+        runner.interpreter_observations.clear()
+        for record in invalid:
+            runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+json.dumps(record).encode())
+        raw=json.dumps(base).encode()
+        runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+raw[:-1]+b',"host":"www.google.com"}')
+        self.assertEqual(runner.interpreter_observations,[])
+        runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+raw)
+        self.assertEqual(runner.interpreter_observations,[base])
 
 
 if __name__ == '__main__':

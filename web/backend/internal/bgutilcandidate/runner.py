@@ -12,6 +12,16 @@ PROXY = "http://127.0.0.1:18080"
 SCRIPT = "/app/bgutil/server/build/generate_once.js"
 CACHE = "/tmp/bgutil-cache"
 interpreter_hosts = []
+interpreter_observations = []
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError()
+        result[key] = value
+    return result
 
 
 def safe_interpreter_host(value):
@@ -28,11 +38,19 @@ def observe_stderr(raw):
         if not line.startswith(b"TARJAMA_INTERPRETER_HOST=") or len(line) > 1024:
             continue
         try:
-            obj = json.loads(line.split(b"=", 1)[1])
+            obj = json.loads(line.split(b"=", 1)[1], object_pairs_hook=unique_object)
             host = safe_interpreter_host(obj.get("host"))
-            if set(obj) == {"stage", "host"} and obj["stage"] == "interpreter_host" and host:
+            if (set(obj) == {"stage", "schema_version", "host", "path_class", "grammar_id", "query_present", "fragment_present"}
+                    and obj["stage"] == "interpreter_host" and type(obj["schema_version"]) is int and obj["schema_version"] == 2 and host
+                    and obj["path_class"] in {"interpreter_script_candidate", "anti_bot", "other"}
+                    and obj["grammar_id"] == "google_bg_js_v1"
+                    and (obj["path_class"] == "other" or host == "www.google.com")
+                    and type(obj["query_present"]) is bool and type(obj["fragment_present"]) is bool
+                    and not (obj["path_class"] != "other" and (obj["query_present"] or obj["fragment_present"]))):
                 if host not in interpreter_hosts and len(interpreter_hosts) < 4:
                     interpreter_hosts.append(host)
+                if obj not in interpreter_observations and len(interpreter_observations) < 4:
+                    interpreter_observations.append(obj)
         except Exception:
             pass
 

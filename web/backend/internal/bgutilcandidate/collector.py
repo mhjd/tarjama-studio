@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 sys.path.insert(0, '/app/bgutil-candidate')
-from runner import safe_interpreter_host
+from runner import safe_interpreter_host, valid_fetch_event
 
 BOOLS = ('provider_available', 'provider_invoked', 'token_nonempty', 'token_supplied')
 CATEGORIES = {'success', 'candidate_failed', 'cache_invalid', 'provider_start_failed',
@@ -36,7 +36,7 @@ def sanitize(raw):
     if len(records) != 1 or len(records[0]) > 2048:
         raise ValueError('diagnostic count/size')
     obj = json.loads(records[0], object_pairs_hook=unique_object)
-    if set(obj) - (set(BOOLS) | {'category', 'interpreter_hosts'}) or obj.get('category') not in CATEGORIES:
+    if set(obj) - (set(BOOLS) | {'category', 'interpreter_hosts', 'interpreter_fetches'}) or obj.get('category') not in CATEGORIES:
         raise ValueError('diagnostic schema')
     if any(type(obj.get(k)) is not bool for k in BOOLS):
         raise ValueError('diagnostic booleans')
@@ -46,6 +46,12 @@ def sanitize(raw):
         if not isinstance(hosts, list) or not 1 <= len(hosts) <= 4 or any(not safe_interpreter_host(h) for h in hosts):
             raise ValueError('diagnostic host schema')
         result['interpreter_hosts'] = hosts
+    if 'interpreter_fetches' in obj:
+        events = obj['interpreter_fetches']
+        if not isinstance(events, list) or not 1 <= len(events) <= 4 or any(not valid_fetch_event(e) for e in events):
+            raise ValueError('diagnostic fetch schema')
+        result['diagnostic_version'] = 3
+        result['interpreter_fetches'] = events
     return result
 
 def collect(argv, timeout=1790):

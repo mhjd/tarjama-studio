@@ -45,7 +45,7 @@ console.error('SYNTHETIC_SECRET');process.exit(3);'''
         self.assertEqual(runner.interpreter_hosts,['example.invalid'])
         self.assertEqual(output.getvalue(),'')
         source=Path('/app/bgutil/server/build/session_manager.js').read_text()
-        self.assertLess(source.index('observeInterpreterHost'),source.index('const interpreterJSResponse'))
+        self.assertLess(source.index('observeInterpreterHost'),source.index('fetchInterpreter') if 'fetchInterpreter' in source else source.index('const interpreterJSResponse'))
 
     def test_observer_rejects_free_fields_and_malformed_hosts(self):
         runner.interpreter_hosts.clear()

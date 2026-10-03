@@ -14,6 +14,18 @@ SCRIPT = "/app/bgutil/server/build/generate_once.js"
 CACHE = "/tmp/bgutil-cache"
 interpreter_hosts = []
 interpreter_observations = []
+interpreter_fetches = []
+FETCH_CATEGORIES = {'success', 'client_timeout', 'denied', 'invalid_request', 'busy', 'quota', 'timeout',
+                    'dns_failed', 'dns_denied', 'invalid_response', 'warp_failed', 'upstream_status',
+                    'mime_denied', 'encoding_denied', 'framing_denied', 'too_large', 'tls_failed',
+                    'transport_failed', 'request_denied', 'channel_unavailable'}
+
+
+def valid_fetch_event(obj):
+    return (isinstance(obj, dict) and set(obj) == {'outcome', 'category'}
+            and isinstance(obj['category'], str) and obj['category'] in FETCH_CATEGORIES
+            and obj['outcome'] == ('success' if obj['category'] == 'success' else 'failed'))
+
 
 
 def unique_object(pairs):
@@ -36,6 +48,14 @@ def safe_interpreter_host(value):
 
 def observe_stderr(raw):
     for line in raw.splitlines():
+        if line.startswith(b'TARJAMA_INTERPRETER_FETCH=') and len(line) <= 256:
+            try:
+                event = json.loads(line.split(b'=', 1)[1], object_pairs_hook=unique_object)
+                if valid_fetch_event(event) and len(interpreter_fetches) < 4:
+                    interpreter_fetches.append(event)
+            except Exception:
+                pass
+            continue
         if not line.startswith(b"TARJAMA_INTERPRETER_HOST=") or len(line) > 2048:
             continue
         try:

@@ -12,7 +12,7 @@ from runner import CACHE, ProviderFailure, interpreter_hosts, interpreter_observ
 def main():
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     code = 1
-    report = {'diagnostic_version': 2, 'operation': 'interpreter_host_observation', 'outcome': 'failed'}
+    report = {'diagnostic_version': 3, 'operation': 'interpreter_host_observation', 'outcome': 'failed'}
     try:
         if len(sys.argv) != 1:
             raise ProviderFailure('arguments_invalid')
@@ -24,14 +24,14 @@ def main():
             raise ProviderFailure('observation_host_missing')
         observation = interpreter_observations[0]
         report.update(outcome='observed', interpreter_host=observation['host'],
-                      **{key: observation[key] for key in ('path_class', 'grammar_id', 'query_present', 'fragment_present')})
+                      **{key: observation[key] for key in ('path_class', 'grammar_id', 'query_present', 'fragment_present', 'path_shape')})
         os.umask(0o077)
         fd = os.open('/outputs/observation.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'w') as output:
             output.write(json.dumps(report, separators=(',', ':')) + '\n')
         code = 0
     except BaseException:
-        print('{"diagnostic_version":2,"operation":"interpreter_host_observation","outcome":"failed"}', file=sys.stderr)
+        print('{"diagnostic_version":3,"operation":"interpreter_host_observation","outcome":"failed"}', file=sys.stderr)
     finally:
         shutil.rmtree(CACHE, ignore_errors=True)
     return code

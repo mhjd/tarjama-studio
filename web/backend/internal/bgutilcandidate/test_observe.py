@@ -10,6 +10,9 @@ from unittest.mock import patch
 import observe
 import runner
 
+VALID_SHAPE = {'canonicality':'canonical','authority_exact':True,'prefix_expected':True,'suffix_js':True,
+               'segment_count':'three','variable_length':'1_64','variable_charset':'allowed','rejection_reason':'none'}
+
 
 class ObservationTest(unittest.TestCase):
     def test_observation_transport_scope_with_synthetic_adapter(self):
@@ -86,8 +89,10 @@ console.log(JSON.stringify({calls}));'''
         def fake_child(*args, **kwargs):
             self.assertEqual(args[0][:5],['/usr/bin/prlimit','--fsize=1073741824','--cpu=14400','--nofile=128','--'])
             runner.interpreter_hosts.append('example.invalid')
-            runner.interpreter_observations.append({'stage':'interpreter_host','schema_version':2,'host':'example.invalid',
-                'path_class':'other','grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False})
+            runner.interpreter_observations.append({'stage':'interpreter_host','schema_version':3,'host':'example.invalid',
+                'path_class':'other','grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False,
+                'path_shape':dict(VALID_SHAPE,canonicality='authority_mismatch',authority_exact=False,prefix_expected=False,
+                                  suffix_js=False,segment_count='unavailable',variable_length='unavailable',variable_charset='unavailable',rejection_reason='noncanonical')})
             return b''
         try:
             with patch.object(sys,'argv',['observe']):
@@ -96,7 +101,8 @@ console.log(JSON.stringify({calls}));'''
             data=json.loads(output.read_text())
             self.assertEqual(data['outcome'],'observed')
             self.assertEqual(data['interpreter_host'],'example.invalid')
-            self.assertEqual(data['diagnostic_version'],2)
+            self.assertEqual(data['diagnostic_version'],3)
+            self.assertEqual(data['path_shape']['canonicality'],'authority_mismatch')
             self.assertEqual(data['path_class'],'other')
             self.assertEqual(data['grammar_id'],'google_bg_js_v1')
             self.assertEqual(output.stat().st_mode & 0o777,0o600)
@@ -155,11 +161,12 @@ console.log(JSON.stringify({calls}));'''
         self.assertNotIn(b'SYNTHETIC_SECRET',raw)
 
     def test_schema_parser_rejects_extra_wrong_and_duplicate_fields(self):
-        base={'stage':'interpreter_host','schema_version':2,'host':'www.google.com','path_class':'interpreter_script_candidate',
-              'grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False}
+        base={'stage':'interpreter_host','schema_version':3,'host':'www.google.com','path_class':'interpreter_script_candidate',
+              'grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False,'path_shape':VALID_SHAPE}
         invalid=[dict(base,path='SYNTHETIC_SECRET'),dict(base,schema_version=True),dict(base,grammar_id='SYNTHETIC_SECRET'),
                  dict(base,path_class='SYNTHETIC_SECRET'),dict(base,query_present='false'),dict(base,fragment_present=0),
-                 dict(base,query_present=True),dict(base,host='example.invalid')]
+                 dict(base,query_present=True),dict(base,host='example.invalid'),
+                 dict(base,path_shape=dict(VALID_SHAPE,rejection_reason='variable_charset'))]
         runner.interpreter_observations.clear()
         for record in invalid:
             runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+json.dumps(record).encode())
@@ -168,6 +175,43 @@ console.log(JSON.stringify({calls}));'''
         self.assertEqual(runner.interpreter_observations,[])
         runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+raw)
         self.assertEqual(runner.interpreter_observations,[base])
+
+    def test_structural_reasons_without_variable_path(self):
+        cases=[
+            ('https://www.google.com/js/bg/SYNTHETIC_SECRET.js','none','canonical','three','1_64','allowed'),
+            ('https://www.google.com/other/SYNTHETIC_SECRET.js','prefix_mismatch','canonical','two','unavailable','unavailable'),
+            ('https://www.google.com/js/bg/SYNTHETIC_SECRET','suffix_mismatch','canonical','three','1_64','allowed'),
+            ('https://www.google.com/js/bg/a.b.js','variable_charset','canonical','three','1_64','disallowed'),
+            ('https://www.google.com/js/bg/'+'a'*257+'.js','variable_too_long','canonical','three','257_1024','allowed'),
+            ('https://www.google.com/js/bg/'+'a'*1025+'.js','variable_too_long','canonical','three','over_1024','allowed'),
+            ('https://www.google.com/js/bg/.js','variable_empty','canonical','three','empty','empty'),
+            ('https://www.google.com/js/bg/a/more.js','segment_count','canonical','four','unavailable','unavailable'),
+            ('https://www.google.com/js/bg/a/b/c.js','segment_count','canonical','five_or_more','unavailable','unavailable'),
+            ('https://www.google.com/js/bg/../bg/a.js','noncanonical','dot_segment','five_or_more','unavailable','unavailable'),
+            ('https://www.google.com/js//bg/a.js','noncanonical','repeated_slash','three','unavailable','unavailable'),
+            ('https://www.google.com/js/bg/%61.js','noncanonical','encoded','three','1_64','disallowed'),
+            ('https://www.google.com/js/bg/a.js?','noncanonical','query_or_fragment','three','1_64','allowed'),
+            ('https://www.google.com/js/bg/a.js#','noncanonical','query_or_fragment','three','1_64','allowed'),
+            ('https://www.google.com/js/bg/a\\.js','noncanonical','backslash','three','1_64','disallowed'),
+            ('https://www.google.com/js/bg/a\n.js','noncanonical','non_ascii_or_space','three','1_64','disallowed'),
+            ('https://www.google.com:443/js/bg/a.js','noncanonical','authority_mismatch','unavailable','unavailable','unavailable'),
+            ('https://www.google.com/sorry/index','anti_bot','canonical','two','unavailable','unavailable'),
+        ]
+        script="const p=require('/app/bgutil/server/interpreter-host.cjs');const cases="+json.dumps(cases)+";console.log(JSON.stringify(cases.map(([url])=>p.describePath(url))));"
+        raw=runner.run_child(['/usr/local/bin/node','-e',script])
+        from path_shape import valid_path_shape
+        for (_,reason,canonicality,count,length,charset),result in zip(cases,json.loads(raw)):
+            self.assertTrue(valid_path_shape(result))
+            self.assertEqual((result['rejection_reason'],result['canonicality'],result['segment_count'],result['variable_length'],result['variable_charset']),
+                             (reason,canonicality,count,length,charset))
+        self.assertNotIn(b'SYNTHETIC_SECRET',raw)
+
+    def test_shape_schema_refuses_free_values_and_nested_fields(self):
+        from path_shape import valid_path_shape
+        self.assertTrue(valid_path_shape(VALID_SHAPE))
+        for invalid in (dict(VALID_SHAPE,path='SYNTHETIC_SECRET'),dict(VALID_SHAPE,canonicality='SYNTHETIC_SECRET'),
+                        dict(VALID_SHAPE,variable_length=100),dict(VALID_SHAPE,suffix_js='true'),dict(VALID_SHAPE,segment_count=['three'])):
+            self.assertFalse(valid_path_shape(invalid))
 
 
 if __name__ == '__main__':

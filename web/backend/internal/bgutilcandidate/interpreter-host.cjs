@@ -34,8 +34,45 @@ function interpreterPathClass(value) {
 function observeInterpreterHost(value) {
     const host = interpreterHost(value);
     if (host) process.stderr.write("TARJAMA_INTERPRETER_HOST=" + JSON.stringify({
-        stage: "interpreter_host", schema_version: 2, host, ...interpreterPathClass(value),
+        stage: "interpreter_host", schema_version: 3, host, ...interpreterPathClass(value), path_shape: describePath(value),
     }) + "\n");
     if (observationOnly) throw new Error("Observation complete");
 }
-module.exports = {interpreterHost, interpreterPathClass, observeInterpreterHost, setObservationOnly};
+function describePath(value) {
+    const text = typeof value === "string" ? value : "";
+    const exact = /^https:\/\/www\.google\.com(?=\/|$|\?|#)/.test(text);
+    const path = exact ? text.slice("https://www.google.com".length).split(/[?#]/, 1)[0] || "/" : "";
+    const parts = path.split("/").filter(Boolean);
+    const prefix = exact && path.startsWith("/js/bg/");
+    const suffix = exact && path.endsWith(".js");
+    let canonicality = "canonical";
+    if (text.length > 8192) canonicality = "too_long";
+    else if (!/^[\x21-\x7e]+$/.test(text)) canonicality = "non_ascii_or_space";
+    else if (text.includes("%")) canonicality = "encoded";
+    else if (text.includes("\\")) canonicality = "backslash";
+    else if (text.includes("?") || text.includes("#")) canonicality = "query_or_fragment";
+    else if (!exact) canonicality = "authority_mismatch";
+    else if (path.includes("//")) canonicality = "repeated_slash";
+    else if (path.split("/").some(part => part === "." || part === "..")) canonicality = "dot_segment";
+    let length = "unavailable", charset = "unavailable";
+    if (prefix && path.slice("/js/bg/".length).indexOf("/") === -1) {
+        const segment = path.slice("/js/bg/".length);
+        const variable = suffix ? segment.slice(0, -3) : segment;
+        length = !variable.length ? "empty" : variable.length <= 64 ? "1_64" : variable.length <= 256 ? "65_256" : variable.length <= 1024 ? "257_1024" : "over_1024";
+        charset = !variable.length ? "empty" : /^[A-Za-z0-9_-]+$/.test(variable) ? "allowed" : "disallowed";
+    }
+    let reason = canonicality !== "canonical" ? "noncanonical" : "none";
+    if (reason === "none") {
+        if (path === "/sorry" || path.startsWith("/sorry/")) reason = "anti_bot";
+        else if (!prefix) reason = "prefix_mismatch";
+        else if (parts.length !== 3) reason = "segment_count";
+        else if (!suffix) reason = "suffix_mismatch";
+        else if (length === "empty") reason = "variable_empty";
+        else if (length === "257_1024" || length === "over_1024") reason = "variable_too_long";
+        else if (charset !== "allowed") reason = "variable_charset";
+    }
+    return {canonicality, authority_exact: exact, prefix_expected: prefix, suffix_js: suffix,
+        segment_count: !exact ? "unavailable" : ["zero", "one", "two", "three", "four"][parts.length] || "five_or_more",
+        variable_length: length, variable_charset: charset, rejection_reason: reason};
+}
+module.exports = {interpreterHost, interpreterPathClass, describePath, observeInterpreterHost, setObservationOnly};

@@ -79,3 +79,11 @@ La mise en production nécessite une revue distincte : intégrer le canal avec
 cycle de vie/quota par opération, plutôt que transformer ce service de test
 mono-opération en service partagé permanent. L'import d'image seul ne suffit pas.
 
+
+## Nettoyage vérifié
+
+Ansible a retiré unité, code et sockets temporaires. Vérification finale :
+`vps-jobs` et `vps-jobs-relay` actifs, `active=0`, `draining=false` ; seul
+`vps-warp` reste dans Docker. Le pilote a vérifié l'identité octet par octet de
+la configuration de production avant/après. Dépôt application propre après les
+commits ; commits locaux sur `web-vps`, non poussés par cette intervention.

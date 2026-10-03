@@ -7,7 +7,7 @@ import signal
 import subprocess
 import time
 from pathlib import Path
-from path_shape import valid_path_shape
+from path_shape import valid_observation_shape
 
 PROXY = "http://127.0.0.1:18080"
 SCRIPT = "/app/bgutil/server/build/generate_once.js"
@@ -41,14 +41,14 @@ def observe_stderr(raw):
         try:
             obj = json.loads(line.split(b"=", 1)[1], object_pairs_hook=unique_object)
             host = safe_interpreter_host(obj.get("host"))
-            if (set(obj) == {"stage", "schema_version", "host", "path_class", "grammar_id", "query_present", "fragment_present", "path_shape"}
-                    and obj["stage"] == "interpreter_host" and type(obj["schema_version"]) is int and obj["schema_version"] == 3 and host
+            if (set(obj) == {"stage", "schema_version", "host", "path_class", "grammar_id", "query_present", "fragment_present", "prefix_family", "path_shape"}
+                    and obj["stage"] == "interpreter_host" and type(obj["schema_version"]) is int and obj["schema_version"] == 4 and host
                     and obj["path_class"] in {"interpreter_script_candidate", "anti_bot", "other"}
                     and obj["grammar_id"] == "google_bg_js_v1"
                     and (obj["path_class"] == "other" or host == "www.google.com")
                     and type(obj["query_present"]) is bool and type(obj["fragment_present"]) is bool
                     and not (obj["path_class"] != "other" and (obj["query_present"] or obj["fragment_present"]))
-                    and valid_path_shape(obj["path_shape"], obj["path_class"])):
+                    and valid_observation_shape(obj)):
                 if host not in interpreter_hosts and len(interpreter_hosts) < 4:
                     interpreter_hosts.append(host)
                 if obj not in interpreter_observations and len(interpreter_observations) < 4:

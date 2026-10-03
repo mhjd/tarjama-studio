@@ -34,7 +34,7 @@ function interpreterPathClass(value) {
 function observeInterpreterHost(value) {
     const host = interpreterHost(value);
     if (host) process.stderr.write("TARJAMA_INTERPRETER_HOST=" + JSON.stringify({
-        stage: "interpreter_host", schema_version: 3, host, ...interpreterPathClass(value), path_shape: describePath(value),
+        stage: "interpreter_host", schema_version: 4, host, ...interpreterPathClass(value), prefix_family: prefixFamily(value), path_shape: describePath(value),
     }) + "\n");
     if (observationOnly) throw new Error("Observation complete");
 }
@@ -55,8 +55,9 @@ function describePath(value) {
     else if (path.includes("//")) canonicality = "repeated_slash";
     else if (path.split("/").some(part => part === "." || part === "..")) canonicality = "dot_segment";
     let length = "unavailable", charset = "unavailable";
-    if (prefix && path.slice("/js/bg/".length).indexOf("/") === -1) {
-        const segment = path.slice("/js/bg/".length);
+    const variablePrefix = prefix ? "/js/bg/" : exact && path.startsWith("/js/th/") ? "/js/th/" : null;
+    if (variablePrefix && path.slice(variablePrefix.length).indexOf("/") === -1) {
+        const segment = path.slice(variablePrefix.length);
         const variable = suffix ? segment.slice(0, -3) : segment;
         length = !variable.length ? "empty" : variable.length <= 64 ? "1_64" : variable.length <= 256 ? "65_256" : variable.length <= 1024 ? "257_1024" : "over_1024";
         charset = !variable.length ? "empty" : /^[A-Za-z0-9_-]+$/.test(variable) ? "allowed" : "disallowed";
@@ -75,4 +76,13 @@ function describePath(value) {
         segment_count: !exact ? "unavailable" : ["zero", "one", "two", "three", "four"][parts.length] || "five_or_more",
         variable_length: length, variable_charset: charset, rejection_reason: reason};
 }
-module.exports = {interpreterHost, interpreterPathClass, describePath, observeInterpreterHost, setObservationOnly};
+function prefixFamily(value) {
+    const shape = describePath(value);
+    if (shape.canonicality !== "canonical") return "noncanonical";
+    const path = value.slice("https://www.google.com".length) || "/";
+    if (path === "/sorry" || path.startsWith("/sorry/")) return "anti_bot";
+    if (path.startsWith("/js/bg/")) return "google_js_bg";
+    if (path.startsWith("/js/th/")) return "google_js_th";
+    return "other";
+}
+module.exports = {prefixFamily, interpreterHost, interpreterPathClass, describePath, observeInterpreterHost, setObservationOnly};

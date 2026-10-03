@@ -65,6 +65,32 @@ console.log(JSON.stringify({calls}));'''
         self.assertEqual(len(runner.interpreter_observations),1)
         self.assertFalse(runner.interpreter_observations[0]['query_present'])
 
+    def test_th_compiled_challenge_stops_before_interpreter_request(self):
+        script = '''import {observeChallenge} from '/app/bgutil/server/observe-host.mjs';
+let calls=0;
+const challenge={program:'SYNTHETIC_SECRET',globalName:'synthetic',interpreterHash:'synthetic',
+ interpreterUrl:{privateDoNotAccessOrElseTrustedResourceUrlWrappedValue:'//www.google.com/js/th/SYNTHETIC_SECRET.js'}};
+await observeChallenge(async (url) => {
+ calls++;
+ if(url!=='https://www.youtube.com') throw new Error('Unexpected request');
+ return {text:async()=> 'ytcfg.set({"EVENT_ID":"SYNTHETIC_SECRET"}); window.ytAtN('+JSON.stringify({R:{bgChallenge:challenge}})+');'};
+});
+console.log(JSON.stringify({calls}));'''
+        child = subprocess.run(['/usr/local/bin/node', '--input-type=module', '-e', script],
+                               capture_output=True, timeout=10, env=runner.environment())
+        self.assertEqual(child.returncode, 0)
+        self.assertEqual(json.loads(child.stdout), {'calls': 1})
+        self.assertNotIn(b'SYNTHETIC_SECRET', child.stdout + child.stderr)
+        self.assertEqual(child.stderr.count(b'TARJAMA_INTERPRETER_HOST='), 1)
+        self.assertIn(b'"host":"www.google.com"', child.stderr)
+        self.assertIn(b'"path_class":"other"', child.stderr)
+        self.assertIn(b'"grammar_id":"google_bg_js_v1"', child.stderr)
+        self.assertIn(b'"prefix_family":"google_js_th"', child.stderr)
+        runner.interpreter_observations.clear()
+        runner.observe_stderr(child.stderr)
+        self.assertEqual(len(runner.interpreter_observations),1)
+        self.assertFalse(runner.interpreter_observations[0]['query_present'])
+
     def test_real_compiled_normal_provider_observation_is_esm_compatible(self):
         script = '''import {SessionManager} from '/app/bgutil/server/build/session_manager.js';
 let calls=0;
@@ -89,9 +115,9 @@ console.log(JSON.stringify({calls}));'''
         def fake_child(*args, **kwargs):
             self.assertEqual(args[0][:5],['/usr/bin/prlimit','--fsize=1073741824','--cpu=14400','--nofile=128','--'])
             runner.interpreter_hosts.append('example.invalid')
-            runner.interpreter_observations.append({'stage':'interpreter_host','schema_version':3,'host':'example.invalid',
+            runner.interpreter_observations.append({'stage':'interpreter_host','schema_version':4,'host':'example.invalid',
                 'path_class':'other','grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False,
-                'path_shape':dict(VALID_SHAPE,canonicality='authority_mismatch',authority_exact=False,prefix_expected=False,
+                'prefix_family':'noncanonical', 'path_shape':dict(VALID_SHAPE,canonicality='authority_mismatch',authority_exact=False,prefix_expected=False,
                                   suffix_js=False,segment_count='unavailable',variable_length='unavailable',variable_charset='unavailable',rejection_reason='noncanonical')})
             return b''
         try:
@@ -101,7 +127,7 @@ console.log(JSON.stringify({calls}));'''
             data=json.loads(output.read_text())
             self.assertEqual(data['outcome'],'observed')
             self.assertEqual(data['interpreter_host'],'example.invalid')
-            self.assertEqual(data['diagnostic_version'],3)
+            self.assertEqual(data['diagnostic_version'],4)
             self.assertEqual(data['path_shape']['canonicality'],'authority_mismatch')
             self.assertEqual(data['path_class'],'other')
             self.assertEqual(data['grammar_id'],'google_bg_js_v1')
@@ -161,8 +187,8 @@ console.log(JSON.stringify({calls}));'''
         self.assertNotIn(b'SYNTHETIC_SECRET',raw)
 
     def test_schema_parser_rejects_extra_wrong_and_duplicate_fields(self):
-        base={'stage':'interpreter_host','schema_version':3,'host':'www.google.com','path_class':'interpreter_script_candidate',
-              'grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False,'path_shape':VALID_SHAPE}
+        base={'stage':'interpreter_host','schema_version':4,'host':'www.google.com','path_class':'interpreter_script_candidate',
+              'grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False,'prefix_family':'google_js_bg','path_shape':VALID_SHAPE}
         invalid=[dict(base,path='SYNTHETIC_SECRET'),dict(base,schema_version=True),dict(base,grammar_id='SYNTHETIC_SECRET'),
                  dict(base,path_class='SYNTHETIC_SECRET'),dict(base,query_present='false'),dict(base,fragment_present=0),
                  dict(base,query_present=True),dict(base,host='example.invalid'),
@@ -212,6 +238,96 @@ console.log(JSON.stringify({calls}));'''
         for invalid in (dict(VALID_SHAPE,path='SYNTHETIC_SECRET'),dict(VALID_SHAPE,canonicality='SYNTHETIC_SECRET'),
                         dict(VALID_SHAPE,variable_length=100),dict(VALID_SHAPE,suffix_js='true'),dict(VALID_SHAPE,segment_count=['three'])):
             self.assertFalse(valid_path_shape(invalid))
+
+
+    def test_v4_family_and_shape_matrix(self):
+        cases=[
+            ('/js/th/SYNTHETIC_SECRET.js','google_js_th','1_64','allowed'),
+            ('/js/th/a.js','google_js_th','1_64','allowed'),
+            ('/js/th/'+'a'*256+'.js','google_js_th','65_256','allowed'),
+            ('/js/th/'+'a'*257+'.js','google_js_th','257_1024','allowed'),
+            ('/js/th/.js','google_js_th','empty','empty'),
+            ('/js/th/a.b.js','google_js_th','1_64','disallowed'),
+            ('/js/th/a/more.js','google_js_th','unavailable','unavailable'),
+            ('/js/th/','google_js_th','empty','empty'),
+            ('/js/bg/a.js','google_js_bg','1_64','allowed'),
+            ('/js/threat/a.js','other','unavailable','unavailable'),
+            ('/js/th','other','unavailable','unavailable'),
+            ('/js/other/a.js','other','unavailable','unavailable'),
+            ('/sorry/index','anti_bot','unavailable','unavailable'),
+            ('/js/th/a.js?','noncanonical','1_64','allowed'),
+            ('/js/th/a.js#','noncanonical','1_64','allowed'),
+            ('/js/th/%61.js','noncanonical','1_64','disallowed'),
+            ('/js/th/../a.js','noncanonical','unavailable','unavailable'),
+            ('/js//th/a.js','noncanonical','unavailable','unavailable'),
+            ('/js/th/é.js','noncanonical','1_64','disallowed'),
+        ]
+        urls=['https://www.google.com'+case[0] for case in cases]
+        script="const p=require('/app/bgutil/server/interpreter-host.cjs');const urls="+json.dumps(urls)+";for(const url of urls)p.observeInterpreterHost(url);"
+        raw=runner.run_child(['/usr/local/bin/node','-e',script])
+        self.assertEqual(raw,b'')
+        # Re-run captured events without the runner's four-record cap.
+        child=subprocess.run(['/usr/local/bin/node','-e',script],capture_output=True,timeout=10,env=runner.environment())
+        self.assertEqual(child.returncode,0)
+        from path_shape import valid_observation_shape
+        lines=child.stderr.splitlines()
+        self.assertEqual(len(lines),len(cases))
+        for case,line in zip(cases,lines):
+            obj=json.loads(line.split(b'=',1)[1])
+            self.assertEqual(obj['schema_version'],4)
+            self.assertEqual(obj['prefix_family'],case[1])
+            self.assertEqual(obj['path_shape']['variable_length'],case[2])
+            self.assertEqual(obj['path_shape']['variable_charset'],case[3])
+            self.assertTrue(valid_observation_shape(obj),case[0])
+            if case[1]=='google_js_th':
+                self.assertEqual(obj['path_class'],'other')
+                self.assertEqual(obj['path_shape']['rejection_reason'],'prefix_mismatch')
+                self.assertFalse(obj['path_shape']['prefix_expected'])
+        self.assertNotIn(b'SYNTHETIC_SECRET',child.stdout+child.stderr)
+
+    def test_v4_raw_authority_and_canonicality(self):
+        urls=[
+            'https://www.google.com:443/js/th/a.js',
+            'https://WWW.google.com/js/th/a.js',
+            'https://www.google.com.invalid/js/th/a.js',
+            'https://user@www.google.com/js/th/a.js',
+            'http://www.google.com/js/th/a.js',
+            'https://www.google.com/js/th/a\\.js',
+            'https://www.google.com/js/th/a .js',
+            'https://www.google.com/js/th/a.js\n',
+        ]
+        script="const p=require('/app/bgutil/server/interpreter-host.cjs');const urls="+json.dumps(urls)+";console.log(JSON.stringify(urls.map(url=>({family:p.prefixFamily(url),shape:p.describePath(url),...p.interpreterPathClass(url)}))));"
+        raw=runner.run_child(['/usr/local/bin/node','-e',script])
+        for result in json.loads(raw):
+            self.assertEqual(result['family'],'noncanonical')
+            self.assertEqual(result['path_class'],'other')
+            self.assertNotEqual(result['shape']['canonicality'],'canonical')
+            self.assertEqual(result['shape']['rejection_reason'],'noncanonical')
+
+    def test_v4_parser_rejects_family_inconsistencies(self):
+        base={'stage':'interpreter_host','schema_version':4,'host':'www.google.com','path_class':'other',
+              'grammar_id':'google_bg_js_v1','query_present':False,'fragment_present':False,'prefix_family':'google_js_th',
+              'path_shape':dict(VALID_SHAPE,prefix_expected=False,rejection_reason='prefix_mismatch')}
+        invalid=[dict(base,prefix_family='SYNTHETIC_SECRET'),dict(base,prefix_family=True),dict(base,schema_version=3),
+                 dict(base,prefix_family='google_js_bg'),dict(base,prefix_family='anti_bot'),dict(base,prefix_family='noncanonical'),
+                 dict(base,query_present=True),dict(base,fragment_present=True),dict(base,host='example.invalid'),
+                 dict(base,path_shape=dict(base['path_shape'],prefix_expected=True)),
+                 dict(base,path_shape=dict(base['path_shape'],rejection_reason='none')),
+                 dict(base,path_shape=dict(base['path_shape'],segment_count='four')),
+                 dict(base,path_shape=dict(base['path_shape'],variable_length='unavailable')),
+                 dict(base,path_shape=dict(base['path_shape'],canonicality='encoded')),
+                 dict(base,path_shape=dict(base['path_shape'],path='SYNTHETIC_SECRET'))]
+        runner.interpreter_observations.clear()
+        for obj in invalid:
+            runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+json.dumps(obj).encode())
+        raw=json.dumps(base).encode()
+        runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+raw[:-1]+b',"prefix_family":"google_js_th"}')
+        nested=raw.replace(b'"prefix_expected": false',b'"prefix_expected": false, "prefix_expected": false')
+        self.assertNotEqual(raw,nested)
+        runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+nested)
+        self.assertEqual(runner.interpreter_observations,[])
+        runner.observe_stderr(b'TARJAMA_INTERPRETER_HOST='+raw)
+        self.assertEqual(runner.interpreter_observations,[base])
 
 
 if __name__ == '__main__':

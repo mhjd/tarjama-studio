@@ -1,5 +1,13 @@
 # Passation complète — Tarjama Studio web sur VPS
 
+> **7 octobre — correctif Groq réintégré et qualifié sur `web-vps` :**
+> le bornage déjà déployé (`2725543`) et les régressions (`9ea7524`) sont
+> intégrés sans candidates expérimentales. Suite studio : 252 résultats PASS
+> sur PostgreSQL isolé, dont reprise des 20 réponses conservées dans le worker.
+> Aucun nouvel appel Groq ni déploiement. Les prochains builds doivent préserver
+> ce correctif et le canal YouTube permanent administré.
+> [Revue, tests et limites](GROQ_WHISPER_INTEGRATION_20261007.md).
+
 > **28 septembre, 16:45 UTC — Tarjama est public :**
 > ouverture administrateur confirmée dans `PUBLIC_HANDOFF.md`, sans changement
 > de la révision `00305da3b4b44e06`. Conserver le routage public, l’administration

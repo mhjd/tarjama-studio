@@ -418,3 +418,7 @@ web-bgutil-client-image:
 
 web-bgutil-client-test:
 	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1536m --memory-swap 1536m --cpus 2 --pids-limit 128 --ulimit nofile=128:128 --ulimit core=0 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --tmpfs /job:rw,nosuid,nodev,noexec,size=16m --tmpfs /outputs:rw,nosuid,nodev,noexec,size=1152m --entrypoint /usr/local/yt-dlp/bin/python3 tarjama-media:bgutil-client-20261003 -m unittest discover -s /app/bgutil-candidate -p 'test_*.py'
+
+.PHONY: web-test-asr-isolated
+web-test-asr-isolated:
+	web/scripts/asr-isolated-test.sh

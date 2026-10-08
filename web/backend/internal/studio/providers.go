@@ -128,7 +128,12 @@ func (p *HTTPProviders) Text(ctx context.Context, key, kind string, s, contextSe
 
 // Standalone evaluations use the same tools and validation as the application.
 func (p *HTTPProviders) EvaluateOpenRouter(ctx context.Context, key, model string, s []Segment) (TextResult, error) {
-	return p.textWithResearch(ctx, key, "translate", s, nil, "https://openrouter.ai/api/v1/chat/completions", model)
+	return p.EvaluateOpenRouterWithContext(ctx, key, model, s, nil)
+}
+
+// Evaluation preserves the production chunk's neighboring context as well.
+func (p *HTTPProviders) EvaluateOpenRouterWithContext(ctx context.Context, key, model string, s, contextSegments []Segment) (TextResult, error) {
+	return p.textWithResearch(ctx, key, "translate", s, contextSegments, "https://openrouter.ai/api/v1/chat/completions", model)
 }
 func (p *HTTPProviders) textWithResearch(ctx context.Context, key, kind string, s, contextSegments []Segment, endpoint, model string) (TextResult, error) {
 	var result TextResult

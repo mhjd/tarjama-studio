@@ -1,0 +1,59 @@
+[
+  {
+    "source": "corpus",
+    "id": "1",
+    "arabic": "حجّر واسعًا وضيّق كبيرًا.",
+    "luna": "C’est réduire considérablement le champ.",
+    "haiku_default": "C'est élargir ce qui est étroit et rétrécir ce qui est large.",
+    "haiku_medium": "Vous mettez de côté l’essentiel et vous resserrez beaucoup en un espace restreint.",
+    "assessment": "Inversion dans Haiku default. Medium supprime cette inversion mais ajoute la mise de côté de l’essentiel, absente de ce fragment."
+  },
+  {
+    "source": "corpus",
+    "id": "101",
+    "arabic": "هي العقل الذي شرفه به على سائر",
+    "haiku_default": "l’intellect, par lequel Allah l’a honni au-dessus des autres",
+    "assessment": "شرفه exprime l’honneur ou la distinction ; honni signifie détesté/méprisé. Les deux autres configurations rendent la distinction."
+  },
+  {
+    "source": "corpus",
+    "id": "332",
+    "arabic": "بدل أن تحيل الإنسان إلى علمك،",
+    "luna": "Au lieu de renvoyer la personne à son propre savoir,",
+    "haiku_default": "Au lieu de le renvoyer à ta science,",
+    "haiku_medium": "Au lieu de le renvoyer à ta science,",
+    "assessment": "علمك est ton savoir. Erreur Luna, les deux Haiku sont corrects sur ce point."
+  },
+  {
+    "source": "corpus",
+    "id": "365",
+    "arabic": "لكن هنا تنبيه فقط إلى كلام الشيخ،",
+    "luna": "Je veux simplement signaler ici une remarque du cheikh.",
+    "haiku_default": "Mais ici, une remarque concernant la parole du Shaykh,",
+    "assessment": "Remarque sur la parole du cheikh et non remarque attribuée au cheikh. Haiku default préserve mieux cette attribution."
+  },
+  {
+    "source": "corpus",
+    "id": "193–259",
+    "assessment": "Haiku medium comprime 193/194 puis décale les textes suivants : ID195 contient ce qui appartient à196, ID249 traduit250, etc. Les IDs eux-mêmes restent attendus ; ce n’est pas une série d’erreurs lexicales indépendantes. La fin inclut du contexte non ciblé."
+  },
+  {
+    "source": "corpus",
+    "id": "335",
+    "luna": "Au lieu de lui dire : « Le sens de l’établissement sur le Trône est connu »,},{",
+    "assessment": "Artefact technique dans un champ text, malgré enveloppe JSON acceptée."
+  },
+  {
+    "source": "corpus",
+    "id": "378–379",
+    "assessment": "Les trois configurations omettent à Lui dans آتيه. Ne pas annoncer une traduction parfaite pour Luna ou Haiku."
+  },
+  {
+    "source": "sirat",
+    "position": 111,
+    "arabic": "فيعضلها",
+    "luna": "et les empêcher de se remarier,",
+    "haiku_default": "et les frustrer,",
+    "assessment": "Dans ce contexte, le maintien sous contrainte et l’empêchement de se remarier sont perdus par Haiku default."
+  }
+]

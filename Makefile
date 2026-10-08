@@ -422,3 +422,11 @@ web-bgutil-client-test:
 .PHONY: web-test-asr-isolated
 web-test-asr-isolated:
 	web/scripts/asr-isolated-test.sh
+
+# Paid, standalone model comparison; new immutable COMPARISON_OUTPUT required on repeat.
+HAIKU_GO_BIN ?= /opt/vps-go/1.27.1/go/bin/go
+.PHONY: web-haiku-compare
+web-haiku-compare:
+	mkdir -p web/.cache
+	GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOCACHE="$(CURDIR)/web/.cache/build" GOMODCACHE="$(CURDIR)/web/.cache/go" $(HAIKU_GO_BIN) -C web/backend build -o ../.cache/haiku-benchmark ./cmd/text-benchmark
+	COMPARISON_OUTPUT="$(COMPARISON_OUTPUT)" python3 web/review/haiku-production-luna/run.py

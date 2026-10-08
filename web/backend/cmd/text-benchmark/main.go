@@ -21,9 +21,10 @@ import (
 )
 
 type auditTransport struct {
-	dir      string
-	base     http.RoundTripper
-	sequence int
+	dir       string
+	reasoning string
+	base      http.RoundTripper
+	sequence  int
 }
 
 func write(path string, data []byte) error {
@@ -42,6 +43,18 @@ func (t *auditTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, errors.New("request read failed")
 	}
+	if t.reasoning != "" {
+		var payload map[string]any
+		if json.Unmarshal(request, &payload) != nil {
+			return nil, errors.New("invalid evaluation request")
+		}
+		payload["reasoning"] = map[string]string{"effort": t.reasoning}
+		request, err = json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+	}
+	r.ContentLength = int64(len(request))
 	r.Body = io.NopCloser(bytes.NewReader(request))
 	if err = write(filepath.Join(t.dir, fmt.Sprintf("request-%02d.json", t.sequence)), request); err != nil {
 		return nil, err
@@ -97,6 +110,8 @@ func main() {
 }
 func run() error {
 	input := flag.String("input", "", "public JSON segments fixture")
+	model := flag.String("model", studio.TextModel, "OpenRouter model; defaults to production model and reasoning")
+	reasoning := flag.String("reasoning", "", "evaluation-only reasoning override: none, low, medium or high")
 	chunkIndex := flag.Int("chunk-index", -1, "select an actual application chunk with neighboring context")
 	output := flag.String("output", "", "new immutable result directory")
 	printResult := flag.Bool("print-result", false, "print a bounded public-fixture result for qualification")
@@ -107,6 +122,9 @@ func run() error {
 	}
 	if *read {
 		return readNext(*output)
+	}
+	if *reasoning != "" && *reasoning != "none" && *reasoning != "low" && *reasoning != "medium" && *reasoning != "high" {
+		return errors.New("invalid reasoning effort")
 	}
 	if *input == "" {
 		return errors.New("input required")
@@ -155,7 +173,7 @@ func run() error {
 		}
 		p.References = corpus
 	}
-	p.Client.Transport = &auditTransport{dir: *output, base: http.DefaultTransport}
+	p.Client.Transport = &auditTransport{dir: *output, base: http.DefaultTransport, reasoning: *reasoning}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	// Bounded readiness check without spending a model call or logging credentials.
@@ -179,7 +197,7 @@ func run() error {
 		return errors.New("provider network unavailable after bounded wait")
 	}
 	start := time.Now()
-	result, err := p.Text(ctx, strings.TrimSpace(string(key)), "translate", s, contextSegments)
+	result, err := p.EvaluateOpenRouterWithContext(ctx, strings.TrimSpace(string(key)), *model, s, contextSegments)
 	if err != nil {
 		return err
 	} // One generation attempt, no hidden quota-spending retry.
@@ -188,7 +206,14 @@ func run() error {
 		return err
 	}
 	hash := sha256.Sum256(b)
-	summary := map[string]any{"model": studio.TextModel, "segments": len(s), "duration_ms": s[len(s)-1].End - s[0].Start, "elapsed_seconds": time.Since(start).Seconds(), "translation_sha256": hex.EncodeToString(hash[:]), "output_tokens_budget": studio.TextMaxOutputTokens, "timestamp": time.Now().UTC().Format(time.RFC3339)}
+	summary := map[string]any{"model": *model, "segments": len(s), "duration_ms": s[len(s)-1].End - s[0].Start, "elapsed_seconds": time.Since(start).Seconds(), "translation_sha256": hex.EncodeToString(hash[:]), "output_tokens_budget": studio.TextMaxOutputTokens, "timestamp": time.Now().UTC().Format(time.RFC3339)}
+	summary["reasoning"] = "provider default (not explicitly requested)"
+	if *model == studio.TextModel {
+		summary["reasoning"] = "medium"
+	}
+	if *reasoning != "" {
+		summary["reasoning"] = *reasoning
+	}
 	summary["chunk_index"] = *chunkIndex
 	summary["context_segments"] = len(contextSegments)
 	summary["start_ms"] = s[0].Start

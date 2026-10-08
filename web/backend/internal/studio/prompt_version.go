@@ -7,7 +7,7 @@ func PromptVersion(kind string) string {
 		return "translation-parallel-v5-quran-only"
 	}
 	if kind == "cleanup" {
-		return "cleanup-v2"
+		return "cleanup-v3"
 	}
 	return kind + "-v1"
 }

@@ -3,8 +3,9 @@
 > **8 octobre — outils web retirés des agents, pas encore déployé :**
 > correction et traduction ne déclarent plus de recherche/fetch Internet, avec
 > conservation de `quran_fr`, de Luna medium et des bornes existantes.
-> Le prompt de correction reste inchangé à la demande du propriétaire ; il ne
-> mentionne pas explicitement les confusions phonétiques dialectales.
+> Le prompt de correction passe ensuite à `cleanup-v3` : préservation du dialecte
+> et correction lexicale fondée sur la plausibilité phonétique et le contexte.
+> Seules ces deux règles sont ajoutées, sans changement du prompt de traduction.
 > [Décision, qualification et état du déploiement](AGENT_WEB_DISABLED_20261008.md).
 
 

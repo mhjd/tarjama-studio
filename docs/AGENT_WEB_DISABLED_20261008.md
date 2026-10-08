@@ -32,7 +32,7 @@ réseau du service : OpenRouter, Groq, Keycloak et les téléchargements média
 restent nécessaires. Aucune permission, protection, clé, recette ou données
 utilisateur modifiées.
 
-## Prompt de correction : constat, sans modification
+## Prompt de correction : constat initial, puis ajout autorisé
 
 Le prompt effectivement utilisé est
 `web/backend/internal/studio/prompts/cleanup.txt` (`cleanup-v2`), pas le vieux
@@ -49,6 +49,18 @@ Ses anciennes mentions des outils web et hadith restent donc présentes dans le
 texte, mais ne confèrent aucun accès à ces outils. Le prompt de traduction
 reste également inchangé ; une révision des consignes est distincte du retrait
 technique et pourra suivre l'accord sur le prompt de correction.
+
+Le propriétaire autorise ensuite deux ajouts ciblés, désormais dans `cleanup-v3` :
+préserver les formes dialectales et orales, et exiger une confusion phonétique
+plausible ainsi qu’un contexte cohérent pour une correction lexicale. Aucune
+substitution systématique de lettres, aucune règle supplémentaire des quatre
+proposées. La version auditée des nouveaux morceaux devient `cleanup-v3` ;
+les checkpoints déjà terminés gardent leur version historique. Les autres
+consignes et le prompt de traduction restent inchangés. Ce changement est
+préparé sans déploiement ni appel IA ; son gain linguistique reste à mesurer.
+Les tests simulés `TestCorrectionAndTranslationKeepLocalToolsWithoutInternet`
+et `TestTranslationResearchAndProvenance` passent après cet ajout, ainsi que
+`git diff --check`. Ils ne mesurent pas la qualité linguistique.
 
 ## Qualification
 

@@ -40,7 +40,14 @@ export function projectPath(
   return `/projets/${encodeURIComponent(project.id)}/${step}`;
 }
 export function parseRoute(path: string): {
-  view: "projects" | "archives" | "create" | "keys" | "project" | "missing";
+  view:
+    | "projects"
+    | "archives"
+    | "create"
+    | "keys"
+    | "personalization"
+    | "project"
+    | "missing";
   id?: string;
   step?: string;
 } {
@@ -48,6 +55,7 @@ export function parseRoute(path: string): {
   if (path === "/projets/nouveau") return { view: "create" };
   if (path === "/projets/archives") return { view: "archives" };
   if (path === "/compte/cles") return { view: "keys" };
+  if (path === "/compte/personnalisation") return { view: "personalization" };
   const match = /^\/projets\/([a-zA-Z0-9_-]+)(?:\/([a-z-]+))?$/.exec(path);
   return match
     ? { view: "project", id: match[1], step: match[2] }

@@ -92,7 +92,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 }
 func (s *Store) Ready(ctx context.Context) error {
 	var applied bool
-	e := s.DB.QueryRow(ctx, "SELECT count(*)=2 FROM schema_migrations WHERE name IN ('004_text_attempts.sql','005_oidc_sessions.sql')").Scan(&applied)
+	e := s.DB.QueryRow(ctx, "SELECT count(*)=3 FROM schema_migrations WHERE name IN ('004_text_attempts.sql','005_oidc_sessions.sql','006_personalization.sql')").Scan(&applied)
 	if e != nil {
 		return e
 	}
@@ -179,8 +179,25 @@ func (s *Store) Mutate(ctx context.Context, owner, pid string, fn func(*Project,
 	}
 	return p, tx.Commit(ctx)
 }
+
+// Preserve the original project payload when no instructions are configured.
+// The optional extra field stays in the private job input, not the project/API.
 func enqueue(ctx context.Context, tx pgx.Tx, owner string, p Project, kind string) error {
-	b, e := json.Marshal(p)
+	var input any = p
+	if kind == "cleanup" || kind == "translate" {
+		var settings Instructions
+		err := tx.QueryRow(ctx, "SELECT cleanup,translate FROM user_instructions WHERE owner_id=$1", owner).Scan(&settings.Cleanup, &settings.Translate)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if text := settings.forKind(kind); text != "" {
+			input = struct {
+				Project
+				Instructions string `json:"text_instructions"`
+			}{p, text}
+		}
+	}
+	b, e := json.Marshal(input)
 	if e != nil {
 		return e
 	}

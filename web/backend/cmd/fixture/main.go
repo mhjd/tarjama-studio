@@ -30,6 +30,10 @@ func (mock) Text(ctx context.Context, key, kind string, s, c []studio.Segment) (
 	}
 	return result, nil
 }
+func (m mock) TextWithInstructions(ctx context.Context, key, kind string, s, c []studio.Segment, instructions string) (studio.TextResult, error) {
+	// UI fixture only: no provider calls. Prompt composition is tested independently.
+	return m.Text(ctx, key, kind, s, c)
+}
 func (mock) Audio(context.Context, string, string) (studio.ASRResponse, json.RawMessage, error) {
 	return studio.ASRResponse{Segments: []studio.ASRSegment{{Start: 0, End: 2, Text: "السلام عليكم"}}}, json.RawMessage(`{"fixture":true}`), nil
 }

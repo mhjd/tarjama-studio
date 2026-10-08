@@ -1,0 +1,11 @@
+
+Running 6 tests using 1 worker
+
+  ✓  1 tests/keys.spec.ts:2:1 › personal keys expose OpenRouter and Groq only (1.0s)
+  ✓  2 tests/routes.spec.ts:21:1 › project deep links reload, preserve login destination, and support back/forward (1.4s)
+  ✓  3 tests/routes.spec.ts:70:1 › URL edits cannot skip preparation, correction or review; polling updates canonical route (9.6s)
+  ✓  4 tests/routes.spec.ts:104:1 › browser back refuses to lose an unsaved draft (602ms)
+  ✓  5 tests/routes.spec.ts:123:1 › foreign and missing project routes do not reveal a project (929ms)
+  ✓  6 tests/routes.spec.ts:145:1 › browser back saves a title even without a blur (772ms)
+
+  6 passed (15.8s)

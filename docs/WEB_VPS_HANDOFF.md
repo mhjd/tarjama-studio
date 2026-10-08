@@ -1,5 +1,12 @@
 # Passation complète — Tarjama Studio web sur VPS
 
+> **8 octobre — personnalisation préparée, pas encore déployée :**
+> Compte → Personnalisation, compléments séparés correction/traduction par
+> identité, sauvegarde sur blur et consignes figées par traitement. Champs vides :
+> requête fournisseur identique au défaut. Cette demande remplace la décision
+> historique interdisant toute personnalisation. Migration additive 006 requise.
+> [Contrat, tests, aperçu et activation](PERSONALIZATION_20261008.md).
+
 > **8 octobre — outils web retirés des agents, pas encore déployé :**
 > correction et traduction ne déclarent plus de recherche/fetch Internet, avec
 > conservation de `quran_fr`, de Luna medium et des bornes existantes.

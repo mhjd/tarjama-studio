@@ -52,6 +52,7 @@ type Job struct {
 	SourceVersion int64   `json:"source_version"`
 	Generation    int64   `json:"generation"`
 	Input         Project `json:"-"`
+	Instructions  string  `json:"-"`
 	State         string  `json:"state"`
 	Lease         string  `json:"-"`
 	Progress      int     `json:"progress"`

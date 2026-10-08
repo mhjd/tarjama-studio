@@ -30,6 +30,13 @@ func (s *Store) Claim(ctx context.Context) (Job, error) {
 	if e = json.Unmarshal(b, &j.Input); e != nil {
 		return j, e
 	}
+	var extra struct {
+		Instructions string `json:"text_instructions"`
+	}
+	if e = json.Unmarshal(b, &extra); e != nil {
+		return j, e
+	}
+	j.Instructions = extra.Instructions
 	j.Lease = id()
 	// A previous wait/failure message no longer describes the current attempt.
 	_, e = tx.Exec(ctx, "UPDATE jobs SET state='running',message='',lease=$2,lease_until=now()+interval '2 minutes',updated_at=now() WHERE id=$1", j.ID, j.Lease)

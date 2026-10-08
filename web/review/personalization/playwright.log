@@ -1,0 +1,8 @@
+
+Running 3 tests using 1 worker
+
+  ✓  1 tests/personalization.spec.ts:22:5 › desktop › personalization saves, survives navigation, and resets each field (5.9s)
+  ✓  2 tests/personalization.spec.ts:22:5 › pixel › personalization saves, survives navigation, and resets each field (4.9s)
+  ✓  3 tests/personalization.spec.ts:96:1 › failed save retains instructions and blocks navigation until retry (1.2s)
+
+  3 passed (13.3s)

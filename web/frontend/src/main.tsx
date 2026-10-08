@@ -5,6 +5,7 @@ import { purgeDrafts } from "./drafts";
 import { Create } from "./Create";
 import { Editor } from "./Editor";
 import { Keys } from "./Keys";
+import { Personalization } from "./Personalization";
 import { ActionMenu } from "./ActionMenu";
 import { canVisitStep, currentStep, parseRoute, projectPath } from "./routes";
 import "./styles.css";
@@ -297,11 +298,25 @@ function App() {
                   onClick={() => {
                     close();
                     keysReturn.current =
-                      view === "keys" ? keysReturn.current : path.current;
+                      view === "keys" || view === "personalization"
+                        ? keysReturn.current
+                        : path.current;
                     void go("/compte/cles");
                   }}
                 >
                   Clés API (facultatif)
+                </button>
+                <button
+                  onClick={() => {
+                    close();
+                    keysReturn.current =
+                      view === "keys" || view === "personalization"
+                        ? keysReturn.current
+                        : path.current;
+                    void go("/compte/personnalisation");
+                  }}
+                >
+                  Personnalisation
                 </button>
                 <button
                   onClick={() => {
@@ -326,6 +341,13 @@ function App() {
           <p role="status">Chargement…</p>
         ) : view === "keys" ? (
           <Keys close={() => void go(keysReturn.current)} />
+        ) : view === "personalization" ? (
+          <Personalization
+            close={() => void go(keysReturn.current)}
+            register={(fn) => {
+              flush.current = fn;
+            }}
+          />
         ) : view === "project" && selected ? (
           <Editor
             key={selected.id}

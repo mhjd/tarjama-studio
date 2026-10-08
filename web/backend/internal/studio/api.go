@@ -133,6 +133,8 @@ func (a *API) Routes() http.Handler {
 	protected.HandleFunc("POST /api/projects/{id}/jobs/{job}/cancel", a.cancel)
 	protected.HandleFunc("POST /api/projects/{id}/jobs/{job}/retry", a.retry)
 	protected.HandleFunc("DELETE /api/projects/{id}", a.delete)
+	protected.HandleFunc("GET /api/personalization", a.getInstructions)
+	protected.HandleFunc("PUT /api/personalization", a.setInstructions)
 	protected.HandleFunc("GET /api/credentials", a.keyStatus)
 	protected.HandleFunc("PUT /api/credentials/{provider}", func(w http.ResponseWriter, r *http.Request) {
 		var b struct {
@@ -160,7 +162,7 @@ func (a *API) Routes() http.Handler {
 	appShell := func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(a.Config.Frontend, "index.html"))
 	}
-	for _, pattern := range []string{"GET /projets", "GET /projets/{id}", "GET /projets/{id}/{step}", "GET /compte/cles"} {
+	for _, pattern := range []string{"GET /projets", "GET /projets/{id}", "GET /projets/{id}/{step}", "GET /compte/cles", "GET /compte/personnalisation"} {
 		m.HandleFunc(pattern, appShell)
 	}
 	m.Handle("/", http.FileServer(http.Dir(a.Config.Frontend)))

@@ -577,7 +577,16 @@ func (w *Worker) text(ctx context.Context, j Job) error {
 		return e
 	}
 	started := time.Now()
-	result, e := w.Providers.Text(ctx, key, j.Kind, chunks[i], contextSegments)
+	var result TextResult
+	if j.Instructions == "" {
+		result, e = w.Providers.Text(ctx, key, j.Kind, chunks[i], contextSegments)
+	} else if custom, ok := w.Providers.(interface {
+		TextWithInstructions(context.Context, string, string, []Segment, []Segment, string) (TextResult, error)
+	}); ok {
+		result, e = custom.TextWithInstructions(ctx, key, j.Kind, chunks[i], contextSegments, j.Instructions)
+	} else {
+		e = errors.New("Personnalisation indisponible pour ce service")
+	}
 	if e == nil {
 		e = ValidateText(result, chunks[i])
 	}
@@ -595,7 +604,11 @@ func (w *Worker) text(ctx context.Context, j Job) error {
 	for _, chunk := range chunks[:i+1] {
 		completed += len(chunk)
 	}
-	return w.Store.Chunk(ctx, j, i, result, TextModel, PromptVersion(j.Kind), completed*99/len(j.Input.Segments))
+	version := PromptVersion(j.Kind)
+	if j.Instructions != "" {
+		version += "+personalized-v1"
+	}
+	return w.Store.Chunk(ctx, j, i, result, TextModel, version, completed*99/len(j.Input.Segments))
 }
 
 // Saved results define immutable completed boundaries, including those written by

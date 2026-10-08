@@ -1297,3 +1297,23 @@ textarea.project-title {
     gap: 0;
   }
 }
+
+.personalization {
+  max-width: 850px;
+  margin: auto;
+}
+.personalization-fields {
+  display: grid;
+  gap: 1.5rem;
+  margin: 1.5rem 0;
+}
+.personalization-fields h2 {
+  margin: 0 0 0.5rem;
+}
+.personalization-fields textarea {
+  min-height: 8rem;
+  resize: vertical;
+}
+.personalization-fields button {
+  margin-top: 0.5rem;
+}

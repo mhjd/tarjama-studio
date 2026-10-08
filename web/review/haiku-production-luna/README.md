@@ -1,5 +1,12 @@
 # Haiku 4.5 face à Luna en production
 
+> Après la campagne du 8 octobre, le propriétaire a retiré les outils Internet
+> du runner partagé. Les résultats conservés ci-dessous sont historiques et
+> incluent encore Parallel. Réexécuter la commande utilise maintenant seulement
+> les outils locaux, sans reproduire cette ancienne condition web.
+> Voir `docs/AGENT_WEB_DISABLED_20261008.md`.
+
+
 Comparaison opt-in, sans base applicative, sans worker, sans media et sans
 modification des projets. Appels OpenRouter payants, clé gérée lue depuis un
 fichier, jamais journalisée.

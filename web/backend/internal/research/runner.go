@@ -40,11 +40,11 @@ type Output struct {
 	Audit Audit
 }
 type Runner struct {
-	LocalTools                    LocalTools
-	Client                        *http.Client
-	Endpoint, Model               string
-	ReasoningEffort               string
-	MaxOutputTokens, MaxToolCalls int
+	LocalTools      LocalTools
+	Client          *http.Client
+	Endpoint, Model string
+	ReasoningEffort string
+	MaxOutputTokens int
 }
 type ModelHTTPError struct {
 	Status     int
@@ -59,16 +59,8 @@ func (e *ConnectionError) Error() string { return "Connexion " + e.Service + " i
 
 var ErrTruncated = errors.New("Réponse IA tronquée")
 
-// OpenRouter executes both tools with Parallel, billed to the same OpenRouter key.
-// Explicit engines prevent the auto/native selection and its Exa fallback.
-func ServerTools() []any {
-	return []any{
-		map[string]any{"type": "openrouter:web_search", "parameters": map[string]any{"engine": "parallel", "mode": "advanced", "max_results": 20, "max_uses": 6, "max_total_results": 120, "search_context_size": "medium"}},
-		map[string]any{"type": "openrouter:web_fetch", "parameters": map[string]any{"engine": "parallel", "max_uses": 10, "max_content_tokens": 12000}},
-	}
-}
 func (r *Runner) Run(ctx context.Context, key, prompt string, input, schema any) (Output, error) {
-	out := Output{Audit: Audit{Engine: "parallel", ModelUsage: []json.RawMessage{}}}
+	out := Output{Audit: Audit{Engine: "local-only", ModelUsage: []json.RawMessage{}}}
 	if strings.Contains(strings.ToLower(r.Model), "gemini") {
 		return out, errors.New("Gemini a été retiré des modèles autorisés")
 	}
@@ -85,11 +77,7 @@ func (r *Runner) Run(ctx context.Context, key, prompt string, input, schema any)
 	if maxTokens <= 0 || maxTokens > 32768 {
 		maxTokens = 32768
 	}
-	maxTools := r.MaxToolCalls
-	if maxTools <= 0 || maxTools > 16 {
-		maxTools = 16
-	}
-	// Server-tool continuations may not preserve the provider's schema constraint.
+	// Tool continuations may not preserve the provider's schema constraint.
 	// Repeat the application-owned contract in instructions and still validate locally.
 	contract, e := json.Marshal(schema)
 	if e != nil {
@@ -98,35 +86,24 @@ func (r *Runner) Run(ctx context.Context, key, prompt string, input, schema any)
 	prompt += "\nRetourne uniquement du JSON brut, sans balises Markdown ni texte autour, conforme à ce schéma : " + string(contract)
 	payload := map[string]any{"model": r.Model, "messages": []any{
 		map[string]string{"role": "system", "content": prompt}, map[string]string{"role": "user", "content": string(user)},
-	}, "tools": ServerTools(), "tool_choice": "auto", "max_tool_calls": min(4, maxTools), "max_tokens": maxTokens,
+	}, "tools": []any{}, "tool_choice": "none", "max_tokens": maxTokens,
 		"response_format": map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "translation", "strict": true, "schema": schema}},
 		"provider":        map[string]any{"require_parameters": true}}
 	if r.ReasoningEffort != "" {
 		payload["reasoning"] = map[string]string{"effort": r.ReasoningEffort}
 	}
 	if r.LocalTools != nil {
-		payload["tools"] = append(ServerTools(), r.LocalTools.Tools()...)
+		payload["tools"] = r.LocalTools.Tools()
+		if len(payload["tools"].([]any)) > 0 {
+			payload["tool_choice"] = "auto"
+		}
 	}
-	localCalls, serverCalls := 0, 0
+	localCalls := 0
 	for round := 0; round < 6; round++ {
 		deadline, _ := ctx.Deadline()
 		finalize := round == 5 || localCalls >= 8 || (round > 0 && time.Until(deadline) < 90*time.Second)
 		if err := ctx.Err(); err != nil {
 			return out, &ConnectionError{Service: "modèle"}
-		}
-		if round > 0 {
-			remaining := maxTools - serverCalls
-			available := []any{}
-			if remaining > 0 {
-				available = append(available, ServerTools()...)
-				payload["max_tool_calls"] = min(4, remaining)
-			} else {
-				delete(payload, "max_tool_calls")
-			}
-			if localCalls < 8 && r.LocalTools != nil {
-				available = append(available, r.LocalTools.Tools()...)
-			}
-			payload["tools"] = available
 		}
 		if finalize {
 			// Keep the schemas and tool results in the conversation, but force a
@@ -136,7 +113,6 @@ func (r *Runner) Run(ctx context.Context, key, prompt string, input, schema any)
 			if r.LocalTools != nil {
 				payload["tools"] = r.LocalTools.Tools()
 			}
-			delete(payload, "max_tool_calls")
 		}
 		b, e := json.Marshal(payload)
 		if e != nil {
@@ -148,10 +124,6 @@ func (r *Runner) Run(ctx context.Context, key, prompt string, input, schema any)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+key)
-		// Reserve a bounded slice before the HTTP call. Incomplete usage may
-		// not refund it; it cannot renew the full allowance on continuation.
-		allowance, _ := payload["max_tool_calls"].(int)
-		serverCalls += allowance
 		out.Audit.ModelCalls++
 		response, e := r.Client.Do(req)
 		if e != nil {
@@ -187,17 +159,12 @@ func (r *Runner) Run(ctx context.Context, key, prompt string, input, schema any)
 		if len(failure.Usage) > 0 && string(failure.Usage) != "null" {
 			out.Audit.ModelUsage = append(out.Audit.ModelUsage, failure.Usage)
 		}
-		if allowance > 0 {
-			used, complete := serverToolCalls(failure.Usage)
-			out.Audit.WebCalls += used
-			if complete && used <= allowance {
-				serverCalls -= allowance - used
-			} else {
-				if used > allowance {
-					serverCalls += used - allowance
-				}
-				out.Audit.WebUsageUnknown = true
-			}
+		// Preserve evidence of unexpected provider-side web activity. No web tool
+		// is ever declared or executed by this runner.
+		used, _ := serverToolCalls(failure.Usage)
+		out.Audit.WebCalls += used
+		if used > 0 {
+			return out, &ProtocolError{Code: "web_disabled"}
 		}
 		if len(failure.Error) > 0 && string(failure.Error) != "null" {
 			var detail struct {

@@ -173,7 +173,7 @@ func TestReliabilityAudit(t *testing.T) {
 		}
 		t.Log("runner retains 1 reference and 1 usage; provider adapter preserves audit on failure")
 	})
-	t.Run("documented_usage_shape_preserves_remaining_web_budget", func(t *testing.T) {
+	t.Run("documented_usage_shape_does_not_enable_web", func(t *testing.T) {
 		local := &auditReferenceTools{}
 		requests := 0
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -187,8 +187,8 @@ func TestReliabilityAudit(t *testing.T) {
 				t.Error("invalid request")
 				return
 			}
-			if body["max_tool_calls"] != float64(4) || len(body["tools"].([]any)) != 3 {
-				t.Error("remaining web budget lost", body["max_tool_calls"])
+			if body["max_tool_calls"] != nil || len(body["tools"].([]any)) != 1 {
+				t.Error("web capability introduced", body["max_tool_calls"])
 			}
 			fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}]}`)
 		}))
@@ -197,7 +197,7 @@ func TestReliabilityAudit(t *testing.T) {
 		if _, err := runner.Run(context.Background(), "fixture", "", nil, nil); err != nil {
 			t.Fatal(err)
 		}
-		t.Log("partial usage keeps a bounded web continuation without refunding uncertain spend")
+		t.Log("partial usage preserves local continuation without any web capability")
 	})
 	t.Run("transport_timeouts_stop_at_total_attempt_cap", func(t *testing.T) {
 		s, owner, p := auditQueued(t)

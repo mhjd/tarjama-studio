@@ -14,7 +14,7 @@ import (
 type fixtureTools struct{ calls int }
 
 func TestHadithToolCallsAreRejected(t *testing.T) {
-	for _, name := range []string{"sahih_ar", "hadith_ar"} {
+	for _, name := range []string{"sahih_ar", "hadith_ar", "web_search", "web_fetch", "openrouter:web_search", "openrouter:web_fetch"} {
 		t.Run(name, func(t *testing.T) {
 			local := &fixtureTools{}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +42,7 @@ func (f *fixtureTools) Call(n string, a json.RawMessage) (any, error) {
 	return map[string]any{"status": "found", "version": "fixture", "entries": []string{"Arabic/French fixture"}}, nil
 }
 
-func TestMalformedLocalArgumentsCanBeCorrectedWithoutResettingWebBudget(t *testing.T) {
+func TestMalformedLocalArgumentsCanBeCorrectedWithoutWeb(t *testing.T) {
 	local := &fixtureTools{}
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,8 +53,8 @@ func TestMalformedLocalArgumentsCanBeCorrectedWithoutResettingWebBudget(t *testi
 		}
 		var payload map[string]any
 		json.NewDecoder(r.Body).Decode(&payload)
-		if payload["max_tool_calls"] != float64(4) || len(payload["tools"].([]any)) != 3 {
-			t.Error("continuation lost its bounded web allowance")
+		if payload["max_tool_calls"] != nil || len(payload["tools"].([]any)) != 1 {
+			t.Error("continuation introduced Internet tools")
 		}
 		messages := payload["messages"].([]any)
 		if !strings.Contains(messages[3].(map[string]any)["content"].(string), "invalid_query") {
@@ -81,11 +81,11 @@ func TestLocalToolContinuationAndAudit(t *testing.T) {
 		var p map[string]any
 		json.NewDecoder(r.Body).Decode(&p)
 		if calls == 1 {
-			fmt.Fprint(w, `{"id":"one","choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"reasoning_details":[{"type":"reasoning.text","text":"fixture"}],"tool_calls":[{"id":"c1","type":"function","function":{"name":"quran_fr","arguments":"{\"surah\":1,\"verse\":1}"}}]}}],"usage":{"server_tool_use_details":{"tool_calls_executed":2}}}`)
+			fmt.Fprint(w, `{"id":"one","choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"reasoning_details":[{"type":"reasoning.text","text":"fixture"}],"tool_calls":[{"id":"c1","type":"function","function":{"name":"quran_fr","arguments":"{\"surah\":1,\"verse\":1}"}}]}}],"usage":{"server_tool_use_details":{"tool_calls_executed":0}}}`)
 			return
 		}
-		if p["max_tool_calls"] != float64(4) {
-			t.Error("web budget reset")
+		if p["max_tool_calls"] != nil || len(p["tools"].([]any)) != 1 {
+			t.Error("unexpected web tools")
 		}
 		m := p["messages"].([]any)
 		if len(m) != 4 || m[2].(map[string]any)["reasoning_details"] == nil || m[3].(map[string]any)["tool_call_id"] != "c1" {
@@ -151,7 +151,7 @@ func TestUsageAndIDSurviveHTTP200Error(t *testing.T) {
 	}
 }
 
-func TestMissingOrPartialUsageNeverRenewsWebBudget(t *testing.T) {
+func TestMissingOrPartialUsageNeverEnablesWebTools(t *testing.T) {
 	for _, usage := range []string{`null`, `{"server_tool_use":{"web_search_requests":0}}`} {
 		t.Run(usage, func(t *testing.T) {
 			reserved, calls := 0, 0
@@ -171,7 +171,7 @@ func TestMissingOrPartialUsageNeverRenewsWebBudget(t *testing.T) {
 			defer server.Close()
 			runner := Runner{Client: server.Client(), Endpoint: server.URL, Model: "allowed", LocalTools: &fixtureTools{}}
 			out, err := runner.Run(context.Background(), "fixture", "", nil, nil)
-			if err != nil || calls != 6 || reserved != 16 || !out.Audit.WebUsageUnknown {
+			if err != nil || calls != 6 || reserved != 0 || out.Audit.WebUsageUnknown {
 				t.Fatal(err, calls, reserved, out.Audit)
 			}
 		})

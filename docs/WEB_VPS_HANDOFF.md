@@ -1,5 +1,13 @@
 # Passation complète — Tarjama Studio web sur VPS
 
+> **8 octobre — outils web retirés des agents, pas encore déployé :**
+> correction et traduction ne déclarent plus de recherche/fetch Internet, avec
+> conservation de `quran_fr`, de Luna medium et des bornes existantes.
+> Le prompt de correction reste inchangé à la demande du propriétaire ; il ne
+> mentionne pas explicitement les confusions phonétiques dialectales.
+> [Décision, qualification et état du déploiement](AGENT_WEB_DISABLED_20261008.md).
+
+
 > **7 octobre — correctif Groq réintégré et qualifié sur `web-vps` :**
 > le bornage déjà déployé (`2725543`) et les régressions (`9ea7524`) sont
 > intégrés sans candidates expérimentales. Suite studio : 252 résultats PASS

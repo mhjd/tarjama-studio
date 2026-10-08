@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-func TestOpenRouterServerToolsSingleCredential(t *testing.T) {
-	for _, model := range []string{"deepseek/deepseek-v4.1-flash", "future/model-with-native-search"} {
+func TestNoWebToolsForAnyModel(t *testing.T) {
+	for _, model := range []string{"openai/gpt-6-luna", "future/model-with-native-search"} {
 		t.Run(model, func(t *testing.T) {
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,44 +25,37 @@ func TestOpenRouterServerToolsSingleCredential(t *testing.T) {
 				if json.NewDecoder(r.Body).Decode(&body) != nil {
 					t.Fatal("body")
 				}
-				if body["model"] != model || body["max_tool_calls"] != float64(4) || body["max_tokens"] != float64(32768) {
-					t.Error("limits/model", body)
+				if body["model"] != model || body["max_tokens"] != float64(32768) {
+					t.Error("limits/model")
 				}
-				messages := body["messages"].([]any)
-				if !strings.Contains(messages[0].(map[string]any)["content"].(string), `{"type":"object"}`) {
-					t.Error("schema missing from server-tool continuation instructions")
+				if body["plugins"] != nil || body["max_tool_calls"] != nil || body["tool_choice"] != "none" || len(body["tools"].([]any)) != 0 {
+					t.Error("Internet capability sent to provider")
 				}
-				if body["plugins"] != nil {
-					t.Error("unexpected legacy plugin")
-				}
-				tools := body["tools"].([]any)
-				if len(tools) != 2 {
-					t.Fatal("tool count")
-				}
-				for i, kind := range []string{"openrouter:web_search", "openrouter:web_fetch"} {
-					tool := tools[i].(map[string]any)
-					p := tool["parameters"].(map[string]any)
-					if tool["type"] != kind || p["engine"] != "parallel" {
-						t.Error("engine fallback", tool)
-					}
-					if i == 0 && (p["max_results"] != float64(20) || p["max_uses"] != float64(6) || p["max_total_results"] != float64(120)) {
-						t.Error("search limits")
-					}
-					if i == 1 && (p["max_uses"] != float64(10) || p["max_content_tokens"] != float64(12000)) {
-						t.Error("fetch limits")
-					}
-				}
-				fmt.Fprint(w, `{"id":"provider-id","choices":[{"finish_reason":"stop","message":{"content":"{}","annotations":[{"type":"url_citation"}]}}],"usage":{"server_tool_use_details":{"web_search_requests":1,"tool_calls_executed":2}}}`)
+				fmt.Fprint(w, `{"id":"provider-id","choices":[{"finish_reason":"stop","message":{"content":"{}"}}],"usage":{"cost":0.001}}`)
 			}))
 			defer server.Close()
 			runner := Runner{Client: server.Client(), Endpoint: server.URL, Model: model}
-			out, e := runner.Run(context.Background(), "openrouter-fixture", "prompt", map[string]string{}, map[string]string{"type": "object"})
-			if e != nil || calls != 1 || out.Audit.ModelCalls != 1 || out.Audit.RequestID != "provider-id" || !strings.Contains(string(out.Audit.ModelUsage[0]), "web_search_requests") || len(out.Audit.Annotations) == 0 {
-				t.Fatal(out, e, calls)
+			out, err := runner.Run(context.Background(), "openrouter-fixture", "prompt", nil, map[string]string{"type": "object"})
+			if err != nil || calls != 1 || out.Audit.Engine != "local-only" || out.Audit.WebCalls != 0 || out.Audit.WebUsageUnknown || len(out.Audit.ModelUsage) != 1 {
+				t.Fatal(out, err, calls)
 			}
 		})
 	}
 }
+
+func TestUnexpectedProviderWebUsageIsRejectedAndAudited(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"id":"unexpected-web","choices":[{"finish_reason":"stop","message":{"content":"{}"}}],"usage":{"cost":0.01,"server_tool_use":{"web_search_requests":1,"web_fetch_requests":0}}}`)
+	}))
+	defer server.Close()
+	runner := Runner{Client: server.Client(), Endpoint: server.URL, Model: "fixture"}
+	out, err := runner.Run(context.Background(), "fixture", "", nil, nil)
+	var protocol *ProtocolError
+	if !errors.As(err, &protocol) || protocol.Code != "web_disabled" || out.Text != "" || out.Audit.WebCalls != 1 || len(out.Audit.ModelUsage) != 1 {
+		t.Fatal(out, err)
+	}
+}
+
 func TestErrorsDoNotLeakOrRetry(t *testing.T) {
 	for _, status := range []int{400, 401, 403, 429, 502} {
 		calls := 0
@@ -88,7 +81,7 @@ func TestMissingKeyAndRetiredModelNeverCall(t *testing.T) {
 		}
 	}
 }
-func TestServerToolsFailClosed(t *testing.T) {
+func TestForbiddenToolsFailClosed(t *testing.T) {
 	for _, response := range []string{
 		`{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"function":{"name":"web_fetch"}}]}}]}`,
 		`{"choices":[{"finish_reason":"stop","message":{"content":"{}","tool_calls":[{}]}}]}`,

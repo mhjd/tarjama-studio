@@ -17,12 +17,12 @@ func TestTranslationResearchAndProvenance(t *testing.T) {
 				t.Fatal(err)
 			}
 			tools, ok := body["tools"].([]any)
-			if !ok || len(tools) != 2 {
-				t.Error("research declarations unavailable")
+			if !ok || len(tools) != 0 {
+				t.Error("unexpected network tool declarations")
 			}
 			encoded, _ := json.Marshal(tools)
-			if !strings.Contains(string(encoded), "web_search") || !strings.Contains(string(encoded), "web_fetch") || strings.Contains(string(encoded), "google_search") || strings.Contains(string(encoded), "url_context") {
-				t.Error("Parallel tools contract")
+			if strings.Contains(string(encoded), "web_search") || strings.Contains(string(encoded), "web_fetch") || body["plugins"] != nil {
+				t.Error("Internet tools enabled")
 			}
 			instruction, _ := json.Marshal(body["messages"])
 			for _, rule := range []string{"quran_fr", "Les outils de hadith sont désactivés", "Parallel"} {
@@ -54,7 +54,7 @@ func TestTranslationResearchAndProvenance(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !strings.Contains(string(result.Grounding), `"engine":"parallel"`) || strings.Contains(string(result.Grounding), "site:quran.com") {
+		if err != nil || !strings.Contains(string(result.Grounding), `"engine":"local-only"`) || strings.Contains(string(result.Grounding), "site:quran.com") {
 			t.Fatal("native metadata was trusted or application audit lost", err)
 		}
 	}
@@ -88,5 +88,42 @@ func TestGeminiCredentialRemainsHistoricalOnly(t *testing.T) {
 	var retained bool
 	if e = s.DB.QueryRow(context.Background(), "SELECT EXISTS(SELECT 1 FROM credentials WHERE owner_id=$1 AND provider='gemini')", owner).Scan(&retained); e != nil || !retained {
 		t.Fatal("legacy key deleted", e)
+	}
+}
+
+func TestCorrectionAndTranslationKeepLocalToolsWithoutInternet(t *testing.T) {
+	for _, kind := range []string{"cleanup", "translate"} {
+		t.Run(kind, func(t *testing.T) {
+			local := &auditReferenceTools{}
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var body map[string]any
+				if json.NewDecoder(r.Body).Decode(&body) != nil {
+					t.Fatal("invalid request")
+				}
+				tools := body["tools"].([]any)
+				if len(tools) != 1 || body["plugins"] != nil || body["max_tool_calls"] != nil {
+					t.Fatal("Internet capability present")
+				}
+				tool := tools[0].(map[string]any)
+				if tool["type"] != "function" || tool["function"].(map[string]any)["name"] != "quran_fr" {
+					t.Error("unexpected tool")
+				}
+				if calls == 1 {
+					auditToolResponse(w, 1)
+					return
+				}
+				json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]string{"content": `{"segments":[{"id":"a","text":"نص"}]}`}}}})
+			}))
+			defer server.Close()
+			provider := NewProviders()
+			provider.TextURL = server.URL
+			provider.References = local
+			result, err := provider.Text(context.Background(), "fixture", kind, []Segment{{ID: "a", Arabic: "نص"}}, nil)
+			if err != nil || calls != 2 || local.calls != 1 || len(result.Segments) != 1 || !strings.Contains(string(result.Grounding), `"engine":"local-only"`) {
+				t.Fatal(result, err, calls, local.calls)
+			}
+		})
 	}
 }

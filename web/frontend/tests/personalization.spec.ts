@@ -118,3 +118,35 @@ test("failed save retains instructions and blocks navigation until retry", async
   await translation.blur();
   await expect(page.getByRole("status")).toHaveText("Enregistré");
 });
+
+test("saving keeps both instruction fields visible after save and reload", async ({
+  page,
+}) => {
+  await page.goto("/compte/personnalisation");
+  await page.getByRole("button", { name: "Compte test alice" }).click();
+  const correction = page.getByLabel("Vos consignes de correction");
+  const translation = page.getByLabel("Vos consignes de traduction");
+  await expect(correction).toBeEnabled();
+  const arabicInstruction =
+    "Le conférencier s’appelle عبد الرحمن. Conserve cette orthographe.";
+  const frenchInstruction =
+    "Utilise un français simple. Traduis التقوى par « piété ».";
+  await correction.fill(arabicInstruction);
+  await correction.blur();
+  await expect(page.getByRole("status")).toHaveText("Enregistré");
+  await expect(correction).toHaveValue(arabicInstruction);
+  await page.waitForTimeout(2000);
+  await translation.fill(frenchInstruction);
+  await translation.blur();
+  await expect(page.getByRole("status")).toHaveText("Enregistré");
+  await expect(correction).toHaveValue(arabicInstruction);
+  await expect(translation).toHaveValue(frenchInstruction);
+  await page.waitForTimeout(2000);
+  await page.reload();
+  await expect(correction).toHaveValue(arabicInstruction);
+  await expect(translation).toHaveValue(frenchInstruction);
+  await correction.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(2000);
+  await translation.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(2000);
+});

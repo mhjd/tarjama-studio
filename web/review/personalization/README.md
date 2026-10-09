@@ -19,3 +19,12 @@ issus des tests automatiques, sans son.
 Tests navigateur : `playwright.log`, captures `desktop-instructions.png` et
 `pixel-instructions.png`. Rapport technique : `docs/PERSONALIZATION_20261008.md`.
 Fonctionnalité préparée, pas encore déployée.
+
+## Vérification du 9 octobre
+
+Les deux vidéos initiales incluent volontairement un clic sur « Effacer ces
+consignes » en fin de parcours. Cet effacement ne vient pas de la sauvegarde.
+Le test `saving keeps both instruction fields visible after save and reload`
+vérifie explicitement que les deux textes restent dans les champs après chaque
+sauvegarde et après rechargement : PASS. Vidéo sans clic d’effacement :
+`videos/sauvegarde-sans-effacement.mp4`, viewport Pixel. Aucun appel IA.

@@ -119,6 +119,8 @@ func (a *API) Routes() http.Handler {
 		}
 		jsonOut(w, map[string]any{"project": p, "jobs": jobs})
 	})
+	protected.HandleFunc("GET /api/projects/{id}/review-groups", a.reviewGroups)
+	protected.HandleFunc("POST /api/projects/{id}/prepare-review", a.prepareReview)
 	protected.HandleFunc("PATCH /api/projects/{id}/segments/{segment}", a.edit)
 	protected.HandleFunc("PATCH /api/projects/{id}", a.rename)
 	protected.HandleFunc("PATCH /api/projects/{id}/archive", a.archive)
@@ -133,6 +135,8 @@ func (a *API) Routes() http.Handler {
 	protected.HandleFunc("POST /api/projects/{id}/jobs/{job}/cancel", a.cancel)
 	protected.HandleFunc("POST /api/projects/{id}/jobs/{job}/retry", a.retry)
 	protected.HandleFunc("DELETE /api/projects/{id}", a.delete)
+	protected.HandleFunc("GET /api/voice", a.getVoice)
+	protected.HandleFunc("PUT /api/voice", a.setVoice)
 	protected.HandleFunc("GET /api/personalization", a.getInstructions)
 	protected.HandleFunc("PUT /api/personalization", a.setInstructions)
 	protected.HandleFunc("GET /api/credentials", a.keyStatus)
@@ -162,7 +166,7 @@ func (a *API) Routes() http.Handler {
 	appShell := func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(a.Config.Frontend, "index.html"))
 	}
-	for _, pattern := range []string{"GET /projets", "GET /projets/{id}", "GET /projets/{id}/{step}", "GET /compte/cles", "GET /compte/personnalisation"} {
+	for _, pattern := range []string{"GET /projets", "GET /projets/{id}", "GET /projets/{id}/{step}", "GET /compte/cles", "GET /compte/personnalisation", "GET /compte/voix"} {
 		m.HandleFunc(pattern, appShell)
 	}
 	m.Handle("/", http.FileServer(http.Dir(a.Config.Frontend)))
@@ -441,9 +445,14 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		Version int64  `json:"version"`
 		Track   string `json:"track"`
 		Quality string `json:"quality"`
+		Dub     bool   `json:"dub"`
 	}
 	if e := decode(w, r, &b); e != nil {
 		apiError(w, e)
+		return
+	}
+	if b.Dub {
+		apiError(w, errors.New("Le doublage n’est pas encore qualifié sur ce serveur. Vous pouvez créer la vidéo avec l’audio original."))
 		return
 	}
 	if (b.Track != "ar" && b.Track != "fr") || (b.Quality != "low" && b.Quality != "high") {

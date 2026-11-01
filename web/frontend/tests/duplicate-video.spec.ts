@@ -4,7 +4,7 @@ for (const viewport of [
   { width: 390, height: 844 },
   { width: 1440, height: 900 },
 ]) {
-  test(`duplicate link opens the existing project without starting work (${viewport.width}px)`, async ({
+  test(`duplicate link opens the existing project without creating a second project (${viewport.width}px)`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport);
@@ -58,10 +58,10 @@ for (const viewport of [
       .click();
     await page.getByRole("button", { name: "Commencer", exact: true }).click();
     await open.click();
-    await expect(page).toHaveURL(/\/projets\/fixture\/corriger$/);
+    await expect(page).toHaveURL(/\/projets\/fixture$/);
     await expect(
-      page.getByRole("textbox", { name: "Arabe one", exact: true }),
-    ).toBeEditable();
+      page.getByRole("heading", { name: "Exporter la vidéo", exact: true }),
+    ).toBeVisible();
     expect(creates).toBe(3);
     expect(advances).toBe(0);
     expect(

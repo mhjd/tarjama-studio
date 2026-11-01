@@ -67,7 +67,7 @@ for (const [device, viewport] of Object.entries({
     await page.getByRole("button", { name: "Compte test alice" }).click();
 
     const locked = async () => {
-      await expect(page).toHaveURL(/\/preparer$/);
+      await expect(page).toHaveURL(/\/projets\/fixture$/);
       await expect(
         page.getByText(/Vous pourrez relire et modifier l’arabe/),
       ).toBeVisible();
@@ -81,8 +81,7 @@ for (const [device, viewport] of Object.entries({
       await expect(
         page.getByText("تصحيح جزئي لا تعدله", { exact: true }),
       ).toHaveCount(0);
-      for (const n of [1, 2, 3])
-        await expect(page.locator(".steps button").nth(n)).toBeDisabled();
+      await expect(page.locator(".steps")).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Valider et traduire", exact: true }),
       ).toHaveCount(0);
@@ -121,20 +120,19 @@ for (const [device, viewport] of Object.entries({
     await expect(page.locator(".job")).toContainText("Traitement en cours");
     await locked();
 
-    project.stage = "arabic";
+    project.stage = "translating";
     project.segments[0].arabic = "النص المصحح جاهز للمراجعة";
     job.state = "succeeded";
-    await expect(page).toHaveURL(/\/corriger$/);
+    await expect(page).toHaveURL(/\/projets\/fixture$/);
     await expect(
-      page.getByRole("textbox", { name: "Arabe one", exact: true }),
-    ).toBeEditable();
+      page.getByText("النص المصحح جاهز للمراجعة", { exact: true }),
+    ).toBeVisible();
     await expect(
-      page.getByRole("textbox", { name: "Arabe one", exact: true }),
-    ).toHaveValue("النص المصحح جاهز للمراجعة");
+      page.getByRole("textbox", { name: /^(Arabe|Français) / }),
+    ).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "Valider et traduire", exact: true }),
-    ).toBeEnabled();
-    await expect(page.locator(".steps button").nth(2)).toBeDisabled();
+      page.getByRole("button", { name: "Créer la vidéo", exact: true }),
+    ).toHaveCount(0);
     await page.screenshot({
       path: `test-results/correction-lock-${device}-completed.png`,
       fullPage: true,

@@ -1,5 +1,12 @@
 # Passation complète — Tarjama Studio web sur VPS
 
+> **1er novembre — candidate de page unique, non déployée :**
+> relecture regroupée S1, reprise des anciens projets arabes, exports en bas,
+> formules religieuses et préparation isolée du doublage. La génération doublée
+> reste désactivée dans l’attente de la qualification Qwen/Whisper sur le VPS.
+> Migration additive 007 et reprise des traductions à planifier séparément.
+> [État, décisions et procédure](WEB_REVIEW_DUBBING_20261101.md).
+
 > **8 octobre — personnalisation préparée, pas encore déployée :**
 > Compte → Personnalisation, compléments séparés correction/traduction par
 > identité, sauvegarde sur blur et consignes figées par traitement. Champs vides :

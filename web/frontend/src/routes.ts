@@ -35,9 +35,9 @@ export function canVisitStep(
 }
 export function projectPath(
   project: Project,
-  step: ProjectStep = currentStep(project),
+  _step: ProjectStep = currentStep(project),
 ) {
-  return `/projets/${encodeURIComponent(project.id)}/${step}`;
+  return `/projets/${encodeURIComponent(project.id)}`;
 }
 export function parseRoute(path: string): {
   view:
@@ -46,6 +46,7 @@ export function parseRoute(path: string): {
     | "create"
     | "keys"
     | "personalization"
+    | "voices"
     | "project"
     | "missing";
   id?: string;
@@ -56,6 +57,7 @@ export function parseRoute(path: string): {
   if (path === "/projets/archives") return { view: "archives" };
   if (path === "/compte/cles") return { view: "keys" };
   if (path === "/compte/personnalisation") return { view: "personalization" };
+  if (path === "/compte/voix") return { view: "voices" };
   const match = /^\/projets\/([a-zA-Z0-9_-]+)(?:\/([a-z-]+))?$/.exec(path);
   return match
     ? { view: "project", id: match[1], step: match[2] }

@@ -57,9 +57,7 @@ for (const width of [393, 412, 1440]) {
     await page
       .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
       .click();
-    await page
-      .getByRole("button", { name: "4. Exporter", exact: true })
-      .click();
+
     await expect(quality).toHaveValue("high");
     await expect(
       page.getByRole("button", { name: "Création en cours…", exact: true }),

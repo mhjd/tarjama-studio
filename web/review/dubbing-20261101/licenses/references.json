@@ -1,0 +1,15 @@
+{
+  "repository": "kyutai/tts-voices",
+  "revision": "323332d33f997de8394f24a193e1a76df720e01a",
+  "checked_utc": "2026-11-01",
+  "license": "CC-BY-4.0",
+  "license_source": "https://huggingface.co/kyutai/tts-voices/blob/323332d33f997de8394f24a193e1a76df720e01a/README.md",
+  "references": [
+    "cml-tts/fr/4482_3103_000063-0001_enhanced.wav",
+    "cml-tts/fr/1770_1028_000036-0002_enhanced.wav",
+    "cml-tts/fr/6318_7016_000027-0002_enhanced.wav"
+  ],
+  "files_downloaded": false,
+  "clones_listened": false,
+  "runtime_qualified": false
+}

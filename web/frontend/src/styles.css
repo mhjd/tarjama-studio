@@ -1317,3 +1317,30 @@ textarea.project-title {
 .personalization-fields button {
   margin-top: 0.5rem;
 }
+
+.group-anchor {
+  display: block;
+  scroll-margin-top: 1rem;
+}
+.review-arabic {
+  font-family: "Noto Naskh Arabic", serif;
+  font-size: 1.35rem;
+  margin: 0.5rem 0;
+}
+.review-french {
+  margin: 0.5rem 0;
+  white-space: pre-wrap;
+}
+.voice-choice,
+.dubbing-choice {
+  display: flex;
+  gap: 0.8rem;
+  align-items: flex-start;
+  margin: 1rem 0;
+}
+.voice-choice input,
+.dubbing-choice input {
+  width: auto;
+  min-width: 1.1rem;
+  margin-top: 0.35rem;
+}

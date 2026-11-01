@@ -1,0 +1,648 @@
+=== RUN   TestArchivePreservesContentJobsAndDuplicateIdentity
+--- PASS: TestArchivePreservesContentJobsAndDuplicateIdentity (0.26s)
+=== RUN   TestASRFinalChunkOutOfAudioWords
+2026/11/01 17:00:45 ASR out-of-audio words omitted start=3480 duration=546.056 words=3
+2026/11/01 17:00:45 ASR out-of-audio words omitted start=0 duration=10 words=1
+2026/11/01 17:00:45 ASR out-of-audio words omitted start=0 duration=10 words=1
+--- PASS: TestASRFinalChunkOutOfAudioWords (0.00s)
+=== RUN   TestASRBoundaryKeepsInAudioWords
+--- PASS: TestASRBoundaryKeepsInAudioWords (0.00s)
+=== RUN   TestASRBoundaryRefusesUnaccountedText
+--- PASS: TestASRBoundaryRefusesUnaccountedText (0.00s)
+=== RUN   TestASRBoundaryDoesNotPublishEmptyTranscript
+--- PASS: TestASRBoundaryDoesNotPublishEmptyTranscript (0.00s)
+=== RUN   TestASRBoundaryKeepsOrdinaryOverlap
+--- PASS: TestASRBoundaryKeepsOrdinaryOverlap (0.00s)
+=== RUN   TestASRBoundaryClampsCrossingWordBeforeGrouping
+--- PASS: TestASRBoundaryClampsCrossingWordBeforeGrouping (0.00s)
+=== RUN   TestASRWorkerResumesSavedBoundaryResponseWithoutProvider
+2026/11/01 17:00:45 ASR out-of-audio words omitted start=8 duration=7 words=1
+--- PASS: TestASRWorkerResumesSavedBoundaryResponseWithoutProvider (0.26s)
+=== RUN   TestASRBoundaryRejectsInvalidDuration
+--- PASS: TestASRBoundaryRejectsInvalidDuration (0.00s)
+=== RUN   TestASRNumberOnlySegmentsKeepRicherWordAlignment
+--- PASS: TestASRNumberOnlySegmentsKeepRicherWordAlignment (0.00s)
+=== RUN   TestASRShortPublicCorpusOutOfAudioRecovery
+--- PASS: TestASRShortPublicCorpusOutOfAudioRecovery (0.00s)
+=== RUN   TestASRQualificationSavedResponsesOnWorker
+2026/11/01 17:00:45 ASR out-of-audio words omitted start=0 duration=61.2725 words=3
+=== RUN   TestASRQualificationSavedResponsesOnWorker/KpbUsaXd-mY
+=== RUN   TestASRQualificationSavedResponsesOnWorker/9ohDFsYtc3E
+=== RUN   TestASRQualificationSavedResponsesOnWorker/E_acXxWGmhQ
+=== RUN   TestASRQualificationSavedResponsesOnWorker/H1C5XH6qo9g
+=== RUN   TestASRQualificationSavedResponsesOnWorker/9sTeRQ19Fkk
+2026/11/01 17:00:46 ASR out-of-audio words omitted start=0 duration=61.2725 words=3
+=== RUN   TestASRQualificationSavedResponsesOnWorker/XtgJN0vFp28
+2026/11/01 17:00:46 ASR out-of-audio words omitted start=0 duration=61.2725 words=3
+=== RUN   TestASRQualificationSavedResponsesOnWorker/AuyrEcks0Kk
+=== RUN   TestASRQualificationSavedResponsesOnWorker/YcOxfvsoKA0
+=== RUN   TestASRQualificationSavedResponsesOnWorker/D7nuCv03YjE
+=== RUN   TestASRQualificationSavedResponsesOnWorker/VM45Ee6kfpI
+=== RUN   TestASRQualificationSavedResponsesOnWorker/2bCHODU7lG4
+=== RUN   TestASRQualificationSavedResponsesOnWorker/sGWsV94Or20
+=== RUN   TestASRQualificationSavedResponsesOnWorker/shKtdvNw1eI
+=== RUN   TestASRQualificationSavedResponsesOnWorker/Nu5CPAYeWeo
+=== RUN   TestASRQualificationSavedResponsesOnWorker/PU78dRHik60
+=== RUN   TestASRQualificationSavedResponsesOnWorker/6yb-2O2sa0c
+=== RUN   TestASRQualificationSavedResponsesOnWorker/E2WDSG4zFN8
+=== RUN   TestASRQualificationSavedResponsesOnWorker/AuGt7updqWg
+=== RUN   TestASRQualificationSavedResponsesOnWorker/hdrCOS8jyjY
+=== RUN   TestASRQualificationSavedResponsesOnWorker/oDAAy1XEnbY
+--- PASS: TestASRQualificationSavedResponsesOnWorker (4.65s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/KpbUsaXd-mY (0.24s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/9ohDFsYtc3E (0.23s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/E_acXxWGmhQ (0.24s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/H1C5XH6qo9g (0.21s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/9sTeRQ19Fkk (0.21s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/XtgJN0vFp28 (0.21s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/AuyrEcks0Kk (0.21s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/YcOxfvsoKA0 (0.21s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/D7nuCv03YjE (0.25s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/VM45Ee6kfpI (0.23s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/2bCHODU7lG4 (0.24s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/sGWsV94Or20 (0.24s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/shKtdvNw1eI (0.23s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/Nu5CPAYeWeo (0.22s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/PU78dRHik60 (0.25s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/6yb-2O2sa0c (0.23s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/E2WDSG4zFN8 (0.23s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/AuGt7updqWg (0.23s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/hdrCOS8jyjY (0.29s)
+    --- PASS: TestASRQualificationSavedResponsesOnWorker/oDAAy1XEnbY (0.22s)
+=== RUN   TestASREmptySegmentRecoversBeforeValidation
+--- PASS: TestASREmptySegmentRecoversBeforeValidation (0.00s)
+=== RUN   TestASREmptySegmentRecoversWordText
+--- PASS: TestASREmptySegmentRecoversWordText (0.00s)
+=== RUN   TestASRUnrecoverableTextAndMalformedTimes
+--- PASS: TestASRUnrecoverableTextAndMalformedTimes (0.00s)
+=== RUN   TestOIDCFlowPKCEStateNonceAudienceAndReplay
+--- PASS: TestOIDCFlowPKCEStateNonceAudienceAndReplay (0.26s)
+=== RUN   TestSessionLastsOneDayAndStillExpires
+--- PASS: TestSessionLastsOneDayAndStillExpires (0.20s)
+=== RUN   TestOIDCWorkspaceIdentityIsStableAndIssuerScoped
+--- PASS: TestOIDCWorkspaceIdentityIsStableAndIssuerScoped (0.20s)
+=== RUN   TestDubbingVocalParagraphsKeepSentencesIDsAndLongPauses
+--- PASS: TestDubbingVocalParagraphsKeepSentencesIDsAndLongPauses (0.00s)
+=== RUN   TestDubbingVoicesStayPrivateAndRequireQualification
+--- PASS: TestDubbingVoicesStayPrivateAndRequireQualification (0.20s)
+=== RUN   TestDubbingQueueResumesShortUnitsAndDiscardsStaleResults
+--- PASS: TestDubbingQueueResumesShortUnitsAndDiscardsStaleResults (0.23s)
+=== RUN   TestDubbingQueueRejectsChangedProject
+--- PASS: TestDubbingQueueRejectsChangedProject (0.23s)
+=== RUN   TestDubbingEstimateAbstainsWithoutFullPipelineMeasurements
+--- PASS: TestDubbingEstimateAbstainsWithoutFullPipelineMeasurements (0.00s)
+=== RUN   TestDuplicateVideoConcurrentCreation
+--- PASS: TestDuplicateVideoConcurrentCreation (0.26s)
+=== RUN   TestDuplicateVideoPrivateAndReusableAfterDeletion
+--- PASS: TestDuplicateVideoPrivateAndReusableAfterDeletion (0.25s)
+=== RUN   TestDuplicateVideoAtLimitPrefersExistingMedia
+--- PASS: TestDuplicateVideoAtLimitPrefersExistingMedia (0.23s)
+=== RUN   TestGroupedVideoMatchesJoinedReference
+--- PASS: TestGroupedVideoMatchesJoinedReference (2.25s)
+=== RUN   TestAutomaticExportCuePairs
+=== RUN   TestAutomaticExportCuePairs/flash
+=== RUN   TestAutomaticExportCuePairs/pause
+=== RUN   TestAutomaticExportCuePairs/too_fast
+=== RUN   TestAutomaticExportCuePairs/two_short_sentences
+=== RUN   TestAutomaticExportCuePairs/chain
+=== RUN   TestAutomaticExportCuePairs/hour_offset_and_empty
+--- PASS: TestAutomaticExportCuePairs (0.00s)
+    --- PASS: TestAutomaticExportCuePairs/flash (0.00s)
+    --- PASS: TestAutomaticExportCuePairs/pause (0.00s)
+    --- PASS: TestAutomaticExportCuePairs/too_fast (0.00s)
+    --- PASS: TestAutomaticExportCuePairs/two_short_sentences (0.00s)
+    --- PASS: TestAutomaticExportCuePairs/chain (0.00s)
+    --- PASS: TestAutomaticExportCuePairs/hour_offset_and_empty (0.00s)
+=== RUN   TestExportCueReadingBoundaries
+=== RUN   TestExportCueReadingBoundaries/gap_500ms
+=== RUN   TestExportCueReadingBoundaries/gap_501ms
+=== RUN   TestExportCueReadingBoundaries/overlap_10ms
+=== RUN   TestExportCueReadingBoundaries/overlap_11ms
+=== RUN   TestExportCueReadingBoundaries/duration_7s
+=== RUN   TestExportCueReadingBoundaries/duration_beyond_7s
+=== RUN   TestExportCueReadingBoundaries/84_characters
+=== RUN   TestExportCueReadingBoundaries/85_characters
+=== RUN   TestExportCueReadingBoundaries/NFC_count
+=== RUN   TestExportCueReadingBoundaries/17_characters_per_second
+=== RUN   TestExportCueReadingBoundaries/18_characters_per_second
+--- PASS: TestExportCueReadingBoundaries (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/gap_500ms (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/gap_501ms (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/overlap_10ms (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/overlap_11ms (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/duration_7s (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/duration_beyond_7s (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/84_characters (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/85_characters (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/NFC_count (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/17_characters_per_second (0.00s)
+    --- PASS: TestExportCueReadingBoundaries/18_characters_per_second (0.00s)
+=== RUN   TestGroupedExportsKeepEditingSegments
+--- PASS: TestGroupedExportsKeepEditingSegments (0.00s)
+=== RUN   TestShortPhraseExportGrouping
+--- PASS: TestShortPhraseExportGrouping (0.00s)
+=== RUN   TestExportPairWordLimit
+=== RUN   TestExportPairWordLimit/nine_and_nine
+=== RUN   TestExportPairWordLimit/nine_and_ten
+=== RUN   TestExportPairWordLimit/ten_and_nine
+=== RUN   TestExportPairWordLimit/tiny_followed_by_ten
+=== RUN   TestExportPairWordLimit/ten_followed_by_tiny
+=== RUN   TestExportPairWordLimit/punctuation_is_not_a_word
+=== RUN   TestExportPairWordLimit/arabic
+=== RUN   TestExportPairWordLimit/pause
+=== RUN   TestExportPairWordLimit/too_fast
+=== RUN   TestExportPairWordLimit/long_text_despite_few_words
+=== RUN   TestExportPairWordLimit/too_long_duration
+--- PASS: TestExportPairWordLimit (0.00s)
+    --- PASS: TestExportPairWordLimit/nine_and_nine (0.00s)
+    --- PASS: TestExportPairWordLimit/nine_and_ten (0.00s)
+    --- PASS: TestExportPairWordLimit/ten_and_nine (0.00s)
+    --- PASS: TestExportPairWordLimit/tiny_followed_by_ten (0.00s)
+    --- PASS: TestExportPairWordLimit/ten_followed_by_tiny (0.00s)
+    --- PASS: TestExportPairWordLimit/punctuation_is_not_a_word (0.00s)
+    --- PASS: TestExportPairWordLimit/arabic (0.00s)
+    --- PASS: TestExportPairWordLimit/pause (0.00s)
+    --- PASS: TestExportPairWordLimit/too_fast (0.00s)
+    --- PASS: TestExportPairWordLimit/long_text_despite_few_words (0.00s)
+    --- PASS: TestExportPairWordLimit/too_long_duration (0.00s)
+=== RUN   TestExportFilename
+--- PASS: TestExportFilename (0.00s)
+=== RUN   TestExportDownloadUsesCurrentTitle
+--- PASS: TestExportDownloadUsesCurrentTitle (0.22s)
+=== RUN   TestSSOHeadersRemainBounded
+--- PASS: TestSSOHeadersRemainBounded (0.50s)
+=== RUN   TestIdentityLinkPreservesWorkspaceAndRevokesSessions
+--- PASS: TestIdentityLinkPreservesWorkspaceAndRevokesSessions (0.20s)
+=== RUN   TestYouTubeSourceRefusalIsActionableAndNotAutomaticallyRetried
+--- PASS: TestYouTubeSourceRefusalIsActionableAndNotAutomaticallyRetried (0.00s)
+=== RUN   TestIsolatedRestartDuringCreateUploadAndDownload
+=== RUN   TestIsolatedRestartDuringCreateUploadAndDownload/create
+2026/11/01 17:00:55 isolated operation refused method=POST status=503 reason=unspecified
+=== RUN   TestIsolatedRestartDuringCreateUploadAndDownload/upload
+2026/11/01 17:00:55 isolated operation refused method=PUT status=503 reason=unspecified
+=== RUN   TestIsolatedRestartDuringCreateUploadAndDownload/output
+--- PASS: TestIsolatedRestartDuringCreateUploadAndDownload (0.66s)
+    --- PASS: TestIsolatedRestartDuringCreateUploadAndDownload/create (0.21s)
+    --- PASS: TestIsolatedRestartDuringCreateUploadAndDownload/upload (0.22s)
+    --- PASS: TestIsolatedRestartDuringCreateUploadAndDownload/output (0.23s)
+=== RUN   TestIsolatedRejectsTamperingAndChangedInputs
+--- PASS: TestIsolatedRejectsTamperingAndChangedInputs (0.27s)
+=== RUN   TestIsolatedStaleResultCannotPublish
+--- PASS: TestIsolatedStaleResultCannotPublish (0.23s)
+=== RUN   TestIsolatedLeaseHandoverDoesNotCancelNewOwner
+--- PASS: TestIsolatedLeaseHandoverDoesNotCancelNewOwner (0.24s)
+=== RUN   TestIsolatedExpiredExportRetiresCachedResult
+--- PASS: TestIsolatedExpiredExportRetiresCachedResult (0.22s)
+=== RUN   TestIsolatedExpiredOutputNeedsExplicitRetry
+--- PASS: TestIsolatedExpiredOutputNeedsExplicitRetry (0.24s)
+=== RUN   TestIsolatedDeletionCancelsAndWaitsForTerminal
+--- PASS: TestIsolatedDeletionCancelsAndWaitsForTerminal (0.34s)
+=== RUN   TestIsolatedRetryUsesNewKeyAndCacheLossDoesNotRerun
+--- PASS: TestIsolatedRetryUsesNewKeyAndCacheLossDoesNotRerun (0.30s)
+=== RUN   TestIsolatedTLSAndRedirectRefusal
+2026/11/01 17:00:57 http: TLS handshake error from 127.0.0.1:55814: remote error: tls: bad certificate
+2026/11/01 17:00:57 isolated operation refused method=POST status=307 reason=unspecified
+--- PASS: TestIsolatedTLSAndRedirectRefusal (0.01s)
+=== RUN   TestIsolatedToolContracts
+--- PASS: TestIsolatedToolContracts (0.00s)
+=== RUN   TestMediaStageProgressIsDurableAndLeaseFenced
+--- PASS: TestMediaStageProgressIsDurableAndLeaseFenced (0.23s)
+=== RUN   TestIsolatedRealOfflinePipeline
+--- PASS: TestIsolatedRealOfflinePipeline (3.30s)
+=== RUN   TestBrokerRefusalKeepsPrivateDetailsOutOfLogs
+--- PASS: TestBrokerRefusalKeepsPrivateDetailsOutOfLogs (0.00s)
+=== RUN   TestIsolatedFailureDiagnosticIsBoundedAndPrivate
+--- PASS: TestIsolatedFailureDiagnosticIsBoundedAndPrivate (0.00s)
+=== RUN   TestDownloadDiagnosticRedactsURLsAndCredentials
+--- PASS: TestDownloadDiagnosticRedactsURLsAndCredentials (0.00s)
+=== RUN   TestDownloadDiagnosticPreservesSafeFactsFromSensitiveLines
+--- PASS: TestDownloadDiagnosticPreservesSafeFactsFromSensitiveLines (0.04s)
+=== RUN   TestDownloadHTTPTraceIsStrictlyFilteredAndBounded
+--- PASS: TestDownloadHTTPTraceIsStrictlyFilteredAndBounded (0.00s)
+=== RUN   TestExportWaitsForMediaRecovery
+=== RUN   TestExportWaitsForMediaRecovery/restore_download/queued
+=== RUN   TestExportWaitsForMediaRecovery/restore_download/running
+=== RUN   TestExportWaitsForMediaRecovery/restore_download/waiting_provider
+=== RUN   TestExportWaitsForMediaRecovery/restore_prepare/queued
+=== RUN   TestExportWaitsForMediaRecovery/restore_prepare/running
+=== RUN   TestExportWaitsForMediaRecovery/restore_prepare/waiting_provider
+--- PASS: TestExportWaitsForMediaRecovery (2.10s)
+    --- PASS: TestExportWaitsForMediaRecovery/restore_download/queued (0.36s)
+    --- PASS: TestExportWaitsForMediaRecovery/restore_download/running (0.37s)
+    --- PASS: TestExportWaitsForMediaRecovery/restore_download/waiting_provider (0.36s)
+    --- PASS: TestExportWaitsForMediaRecovery/restore_prepare/queued (0.38s)
+    --- PASS: TestExportWaitsForMediaRecovery/restore_prepare/running (0.33s)
+    --- PASS: TestExportWaitsForMediaRecovery/restore_prepare/waiting_provider (0.30s)
+=== RUN   TestConcurrentExportAndRecoveryDoNotOverlap
+--- PASS: TestConcurrentExportAndRecoveryDoNotOverlap (0.24s)
+=== RUN   TestConcurrentExportQualitiesDoNotOverlap
+--- PASS: TestConcurrentExportQualitiesDoNotOverlap (0.22s)
+=== RUN   TestRemuxCompatibility
+=== RUN   TestRemuxCompatibility/vp9
+=== RUN   TestRemuxCompatibility/av1
+=== RUN   TestRemuxCompatibility/10bit
+=== RUN   TestRemuxCompatibility/444
+=== RUN   TestRemuxCompatibility/profile
+=== RUN   TestRemuxCompatibility/level
+=== RUN   TestRemuxCompatibility/interlaced
+=== RUN   TestRemuxCompatibility/unknown_interlace
+=== RUN   TestRemuxCompatibility/sar
+=== RUN   TestRemuxCompatibility/missing_sar
+=== RUN   TestRemuxCompatibility/hdr
+=== RUN   TestRemuxCompatibility/rotation
+=== RUN   TestRemuxCompatibility/tag_rotation
+=== RUN   TestRemuxCompatibility/attached
+=== RUN   TestRemuxCompatibility/resize
+=== RUN   TestRemuxCompatibility/odd
+=== RUN   TestRemuxCompatibility/fps
+=== RUN   TestRemuxCompatibility/nan_fps
+=== RUN   TestRemuxCompatibility/unknown_fps
+=== RUN   TestRemuxCompatibility/offset
+=== RUN   TestRemuxCompatibility/nan_start
+=== RUN   TestRemuxCompatibility/opus
+=== RUN   TestRemuxCompatibility/he_aac
+=== RUN   TestRemuxCompatibility/surround
+=== RUN   TestRemuxCompatibility/sample_rate
+=== RUN   TestRemuxCompatibility/missing_audio
+--- PASS: TestRemuxCompatibility (0.00s)
+    --- PASS: TestRemuxCompatibility/vp9 (0.00s)
+    --- PASS: TestRemuxCompatibility/av1 (0.00s)
+    --- PASS: TestRemuxCompatibility/10bit (0.00s)
+    --- PASS: TestRemuxCompatibility/444 (0.00s)
+    --- PASS: TestRemuxCompatibility/profile (0.00s)
+    --- PASS: TestRemuxCompatibility/level (0.00s)
+    --- PASS: TestRemuxCompatibility/interlaced (0.00s)
+    --- PASS: TestRemuxCompatibility/unknown_interlace (0.00s)
+    --- PASS: TestRemuxCompatibility/sar (0.00s)
+    --- PASS: TestRemuxCompatibility/missing_sar (0.00s)
+    --- PASS: TestRemuxCompatibility/hdr (0.00s)
+    --- PASS: TestRemuxCompatibility/rotation (0.00s)
+    --- PASS: TestRemuxCompatibility/tag_rotation (0.00s)
+    --- PASS: TestRemuxCompatibility/attached (0.00s)
+    --- PASS: TestRemuxCompatibility/resize (0.00s)
+    --- PASS: TestRemuxCompatibility/odd (0.00s)
+    --- PASS: TestRemuxCompatibility/fps (0.00s)
+    --- PASS: TestRemuxCompatibility/nan_fps (0.00s)
+    --- PASS: TestRemuxCompatibility/unknown_fps (0.00s)
+    --- PASS: TestRemuxCompatibility/offset (0.00s)
+    --- PASS: TestRemuxCompatibility/nan_start (0.00s)
+    --- PASS: TestRemuxCompatibility/opus (0.00s)
+    --- PASS: TestRemuxCompatibility/he_aac (0.00s)
+    --- PASS: TestRemuxCompatibility/surround (0.00s)
+    --- PASS: TestRemuxCompatibility/sample_rate (0.00s)
+    --- PASS: TestRemuxCompatibility/missing_audio (0.00s)
+=== RUN   TestIsolatedRemuxRealMedia
+--- PASS: TestIsolatedRemuxRealMedia (3.53s)
+=== RUN   TestRenderAudioAndAdminThreadLimit
+--- PASS: TestRenderAudioAndAdminThreadLimit (0.00s)
+=== RUN   TestVideoRetentionPreservesTextBackupAndActiveWork
+--- PASS: TestVideoRetentionPreservesTextBackupAndActiveWork (0.27s)
+=== RUN   TestExistingMediaDeadlinesUpgradeOnceToOneWeek
+--- PASS: TestExistingMediaDeadlinesUpgradeOnceToOneWeek (0.23s)
+=== RUN   TestExpiredExportRedownloadsWithoutTouchingTexts
+--- PASS: TestExpiredExportRedownloadsWithoutTouchingTexts (0.27s)
+=== RUN   TestRetentionGraceAndRestoreRejectsDifferentDuration
+2026/11/01 17:01:08 job failed id=662ab35677ba4c32c3871f1934af7933 kind=export_fr_low reason=provider
+--- PASS: TestRetentionGraceAndRestoreRejectsDifferentDuration (0.22s)
+=== RUN   TestReimportRestoresMediaWithoutAIOrTextLoss
+--- PASS: TestReimportRestoresMediaWithoutAIOrTextLoss (0.24s)
+=== RUN   TestReimportRejectsWrongFileWhenOriginalHashKnown
+--- PASS: TestReimportRejectsWrongFileWhenOriginalHashKnown (0.28s)
+=== RUN   TestExpiredYouTubeCanBeReimportedWithoutChangingTextsOrCallingAI
+--- PASS: TestExpiredYouTubeCanBeReimportedWithoutChangingTextsOrCallingAI (0.26s)
+=== RUN   TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport
+=== RUN   TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/restore_download/queued
+=== RUN   TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/restore_download/running
+=== RUN   TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/restore_download/waiting_provider
+=== RUN   TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/export_fr_low/queued
+=== RUN   TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/export_fr_low/running
+=== RUN   TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/export_fr_low/waiting_provider
+--- PASS: TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport (1.45s)
+    --- PASS: TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/restore_download/queued (0.24s)
+    --- PASS: TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/restore_download/running (0.23s)
+    --- PASS: TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/restore_download/waiting_provider (0.23s)
+    --- PASS: TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/export_fr_low/queued (0.24s)
+    --- PASS: TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/export_fr_low/running (0.25s)
+    --- PASS: TestExpiredYouTubeReimportBlockedDuringRecoveryOrExport/export_fr_low/waiting_provider (0.26s)
+=== RUN   TestYouTubeRecoveryAndExportBlockedWhileFileIsBeingUploaded
+--- PASS: TestYouTubeRecoveryAndExportBlockedWhileFileIsBeingUploaded (0.23s)
+=== RUN   TestRetentionRealMediaRestoreAndExport
+--- PASS: TestRetentionRealMediaRestoreAndExport (1.59s)
+=== RUN   TestKeycloakBackchannelLogout
+--- PASS: TestKeycloakBackchannelLogout (0.28s)
+=== RUN   TestPersonalizationPrivateAndValidated
+--- PASS: TestPersonalizationPrivateAndValidated (0.23s)
+=== RUN   TestPersonalizationExactBaselineAndProviderEnvelope
+=== RUN   TestPersonalizationExactBaselineAndProviderEnvelope/cleanup
+=== RUN   TestPersonalizationExactBaselineAndProviderEnvelope/translate
+--- PASS: TestPersonalizationExactBaselineAndProviderEnvelope (0.01s)
+    --- PASS: TestPersonalizationExactBaselineAndProviderEnvelope/cleanup (0.00s)
+    --- PASS: TestPersonalizationExactBaselineAndProviderEnvelope/translate (0.00s)
+=== RUN   TestPersonalizationWorkerSnapshotAcrossChunks
+=== RUN   TestPersonalizationWorkerSnapshotAcrossChunks/cleanup
+=== RUN   TestPersonalizationWorkerSnapshotAcrossChunks/translate
+--- PASS: TestPersonalizationWorkerSnapshotAcrossChunks (0.48s)
+    --- PASS: TestPersonalizationWorkerSnapshotAcrossChunks/cleanup (0.24s)
+    --- PASS: TestPersonalizationWorkerSnapshotAcrossChunks/translate (0.24s)
+=== RUN   TestProviderRateLimitDoesNotExposeResponse
+=== RUN   TestProviderRateLimitDoesNotExposeResponse/daily
+=== RUN   TestProviderRateLimitDoesNotExposeResponse/minute
+=== RUN   TestProviderRateLimitDoesNotExposeResponse/malformed
+--- PASS: TestProviderRateLimitDoesNotExposeResponse (0.00s)
+    --- PASS: TestProviderRateLimitDoesNotExposeResponse/daily (0.00s)
+    --- PASS: TestProviderRateLimitDoesNotExposeResponse/minute (0.00s)
+    --- PASS: TestProviderRateLimitDoesNotExposeResponse/malformed (0.00s)
+=== RUN   TestReliabilityAudit
+=== RUN   TestReliabilityAudit/local_tool_limits_reserve_a_final_answer
+=== RUN   TestReliabilityAudit/local_tool_limits_reserve_a_final_answer/1
+    reliability_audit_test.go:117: batch=1 HTTP=6 local_executed=5; validated chunk saved after final-answer turn
+=== RUN   TestReliabilityAudit/local_tool_limits_reserve_a_final_answer/9
+    reliability_audit_test.go:117: batch=9 HTTP=2 local_executed=8; validated chunk saved after final-answer turn
+=== RUN   TestReliabilityAudit/cooldown_waits_preserve_malformed_response_retry_allowance
+2026/11/01 17:01:14 job failed id=00f115df92e8dea5b66f5ada3846bce6 kind=translate reason=quota_wait
+2026/11/01 17:01:14 job failed id=00f115df92e8dea5b66f5ada3846bce6 kind=translate reason=quota_wait
+2026/11/01 17:01:14 invalid text response job=00f115df92e8dea5b66f5ada3846bce6 kind=translate attempt=0 reason=text_incomplete
+2026/11/01 17:01:14 job failed id=00f115df92e8dea5b66f5ada3846bce6 kind=translate reason=text_incomplete
+    reliability_audit_test.go:148: 2 passive cooldown waits + first malformed answer => automatic retry remains available
+=== RUN   TestReliabilityAudit/failed_attempt_retains_usage_and_reference_audit
+2026/11/01 17:01:14 model request failed status=502
+    reliability_audit_test.go:174: runner retains 1 reference and 1 usage; provider adapter preserves audit on failure
+=== RUN   TestReliabilityAudit/documented_usage_shape_does_not_enable_web
+    reliability_audit_test.go:200: partial usage preserves local continuation without any web capability
+=== RUN   TestReliabilityAudit/transport_timeouts_stop_at_total_attempt_cap
+2026/11/01 17:01:14 job failed id=d6ec322e1a481aa311b23a26f5ef8434 kind=translate reason=transport
+2026/11/01 17:01:14 job failed id=d6ec322e1a481aa311b23a26f5ef8434 kind=translate reason=transport
+2026/11/01 17:01:14 job failed id=d6ec322e1a481aa311b23a26f5ef8434 kind=translate reason=transport
+2026/11/01 17:01:14 job failed id=d6ec322e1a481aa311b23a26f5ef8434 kind=translate reason=transport
+2026/11/01 17:01:14 job failed id=d6ec322e1a481aa311b23a26f5ef8434 kind=translate reason=text_attempt_budget
+    reliability_audit_test.go:221: 4 transport timeouts => paused for explicit intervention; no fifth provider call
+--- PASS: TestReliabilityAudit (1.03s)
+    --- PASS: TestReliabilityAudit/local_tool_limits_reserve_a_final_answer (0.49s)
+        --- PASS: TestReliabilityAudit/local_tool_limits_reserve_a_final_answer/1 (0.24s)
+        --- PASS: TestReliabilityAudit/local_tool_limits_reserve_a_final_answer/9 (0.25s)
+    --- PASS: TestReliabilityAudit/cooldown_waits_preserve_malformed_response_retry_allowance (0.28s)
+    --- PASS: TestReliabilityAudit/failed_attempt_retains_usage_and_reference_audit (0.00s)
+    --- PASS: TestReliabilityAudit/documented_usage_shape_does_not_enable_web (0.00s)
+    --- PASS: TestReliabilityAudit/transport_timeouts_stop_at_total_attempt_cap (0.26s)
+=== RUN   TestUnifiedReviewRecoversLegacyArabicExactlyOnce
+--- PASS: TestUnifiedReviewRecoversLegacyArabicExactlyOnce (0.23s)
+=== RUN   TestUnifiedReviewDoesNotReplaceFrenchOrCrossIdentities
+--- PASS: TestUnifiedReviewDoesNotReplaceFrenchOrCrossIdentities (0.21s)
+=== RUN   TestUnifiedReviewUsesS1WithoutChangingSource
+--- PASS: TestUnifiedReviewUsesS1WithoutChangingSource (0.30s)
+=== RUN   TestUnifiedReviewBackfillIsExplicitIdempotentAndPreservesFrench
+--- PASS: TestUnifiedReviewBackfillIsExplicitIdempotentAndPreservesFrench (0.22s)
+=== RUN   TestUnifiedBackfillDoesNotHideEligibleProjectsBehindPartialFrench
+--- PASS: TestUnifiedBackfillDoesNotHideEligibleProjectsBehindPartialFrench (0.21s)
+=== RUN   TestApplicationDeepLinksServeOnlyPublicShell
+--- PASS: TestApplicationDeepLinksServeOnlyPublicShell (0.19s)
+=== RUN   TestRoutesCannotBypassWorkflowGuards
+--- PASS: TestRoutesCannotBypassWorkflowGuards (0.24s)
+=== RUN   TestSentenceExportWholePhraseAndSharedFormats
+--- PASS: TestSentenceExportWholePhraseAndSharedFormats (0.40s)
+=== RUN   TestSentenceExportCommaAndBalance
+--- PASS: TestSentenceExportCommaAndBalance (0.16s)
+=== RUN   TestSentenceExportFailureDoesNotSilentlyUsePairs
+--- PASS: TestSentenceExportFailureDoesNotSilentlyUsePairs (0.03s)
+=== RUN   TestSentenceExportCancellationAndEscaping
+--- PASS: TestSentenceExportCancellationAndEscaping (0.07s)
+=== RUN   TestDatabaseStartupIsBoundedAndRedacted
+--- PASS: TestDatabaseStartupIsBoundedAndRedacted (0.10s)
+=== RUN   TestWorkerDoesNotRequireOIDCButAPIDoes
+--- PASS: TestWorkerDoesNotRequireOIDCButAPIDoes (0.00s)
+=== RUN   TestTimeAndChunks
+--- PASS: TestTimeAndChunks (0.00s)
+=== RUN   TestPrivateResourcesAndCSRF
+--- PASS: TestPrivateResourcesAndCSRF (0.24s)
+=== RUN   TestEditsVersioningAndIdempotentAdvance
+--- PASS: TestEditsVersioningAndIdempotentAdvance (0.20s)
+=== RUN   TestKeysAuthenticatedEncryption
+--- PASS: TestKeysAuthenticatedEncryption (0.21s)
+=== RUN   TestLeaseCrashFairnessAndLateResults
+--- PASS: TestLeaseCrashFairnessAndLateResults (0.23s)
+=== RUN   TestUploadRequiresCancellationAndRejectsLateDownload
+--- PASS: TestUploadRequiresCancellationAndRejectsLateDownload (0.24s)
+=== RUN   TestResponseValidation
+--- PASS: TestResponseValidation (0.00s)
+=== RUN   TestProviderStatusesAndSecretPlacement
+=== RUN   TestProviderStatusesAndSecretPlacement/401
+=== RUN   TestProviderStatusesAndSecretPlacement/403
+2026/11/01 17:01:18 model request failed status=401
+2026/11/01 17:01:18 model request failed status=403
+=== RUN   TestProviderStatusesAndSecretPlacement/404
+2026/11/01 17:01:18 model request failed status=404
+=== RUN   TestProviderStatusesAndSecretPlacement/429
+2026/11/01 17:01:18 model request failed status=429
+=== RUN   TestProviderStatusesAndSecretPlacement/503
+2026/11/01 17:01:18 model request failed status=503
+--- PASS: TestProviderStatusesAndSecretPlacement (0.00s)
+    --- PASS: TestProviderStatusesAndSecretPlacement/401 (0.00s)
+    --- PASS: TestProviderStatusesAndSecretPlacement/403 (0.00s)
+    --- PASS: TestProviderStatusesAndSecretPlacement/404 (0.00s)
+    --- PASS: TestProviderStatusesAndSecretPlacement/429 (0.00s)
+    --- PASS: TestProviderStatusesAndSecretPlacement/503 (0.00s)
+=== RUN   TestSSRFAndWARPFailClosed
+--- PASS: TestSSRFAndWARPFailClosed (0.00s)
+=== RUN   TestRealMediaAndExports
+--- PASS: TestRealMediaAndExports (2.94s)
+=== RUN   TestASRHourBoundary
+--- PASS: TestASRHourBoundary (0.00s)
+=== RUN   TestImportCurrentAndSeparateTranslation
+--- PASS: TestImportCurrentAndSeparateTranslation (0.00s)
+=== RUN   TestRotationAndLandscape
+--- PASS: TestRotationAndLandscape (1.19s)
+=== RUN   TestMediaRPCAndDesktopCopyImport
+{"digest":"eb7a43e02d1dd0c80858928ab6ce7d659ba21a39754af1421cb094d673f068e0","dry_run":true,"owner":"143dfc9cf3fc1351c83c588a5c555c81","segments":1,"title":"Copie desktop","warnings":["Revalidation humaine requise ; confirmations desktop non transférées.","Snapshots et sorties desktop laissés intacts.","current.json prioritaire sur transcript.json"]}
+Importé : 9ae2d9cbb7188d28ee8b174e371048ab
+Déjà importé : 9ae2d9cbb7188d28ee8b174e371048ab
+--- PASS: TestMediaRPCAndDesktopCopyImport (1.21s)
+=== RUN   TestMigrationRepeatAndReadiness
+--- PASS: TestMigrationRepeatAndReadiness (0.23s)
+=== RUN   TestUploadChoicesAreExclusive
+=== RUN   TestUploadChoicesAreExclusive/queued
+=== RUN   TestUploadChoicesAreExclusive/waiting_provider
+=== RUN   TestUploadChoicesAreExclusive/failed
+=== RUN   TestUploadChoicesAreExclusive/cancelled
+--- PASS: TestUploadChoicesAreExclusive (1.01s)
+    --- PASS: TestUploadChoicesAreExclusive/queued (0.26s)
+    --- PASS: TestUploadChoicesAreExclusive/waiting_provider (0.25s)
+    --- PASS: TestUploadChoicesAreExclusive/failed (0.25s)
+    --- PASS: TestUploadChoicesAreExclusive/cancelled (0.25s)
+=== RUN   TestCompetingUploadDoesNotInvalidateFirst
+--- PASS: TestCompetingUploadDoesNotInvalidateFirst (0.23s)
+=== RUN   TestASSMatchesDesktopLargeStyle
+=== RUN   TestASSMatchesDesktopLargeStyle/1920x1080-fr
+=== RUN   TestASSMatchesDesktopLargeStyle/1920x1080-ar
+=== RUN   TestASSMatchesDesktopLargeStyle/1280x720-fr
+=== RUN   TestASSMatchesDesktopLargeStyle/1280x720-ar
+=== RUN   TestASSMatchesDesktopLargeStyle/854x480-fr
+=== RUN   TestASSMatchesDesktopLargeStyle/854x480-ar
+=== RUN   TestASSMatchesDesktopLargeStyle/720x1280-fr
+=== RUN   TestASSMatchesDesktopLargeStyle/720x1280-ar
+=== RUN   TestASSMatchesDesktopLargeStyle/1080x1920-fr
+=== RUN   TestASSMatchesDesktopLargeStyle/1080x1920-ar
+=== RUN   TestASSMatchesDesktopLargeStyle/640x640-fr
+=== RUN   TestASSMatchesDesktopLargeStyle/640x640-ar
+=== RUN   TestASSMatchesDesktopLargeStyle/320x240-fr
+=== RUN   TestASSMatchesDesktopLargeStyle/320x240-ar
+--- PASS: TestASSMatchesDesktopLargeStyle (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/1920x1080-fr (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/1920x1080-ar (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/1280x720-fr (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/1280x720-ar (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/854x480-fr (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/854x480-ar (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/720x1280-fr (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/720x1280-ar (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/1080x1920-fr (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/1080x1920-ar (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/640x640-fr (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/640x640-ar (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/320x240-fr (0.00s)
+    --- PASS: TestASSMatchesDesktopLargeStyle/320x240-ar (0.00s)
+=== RUN   TestSubtitlesWithoutMediaAndAfterArabicEdit
+--- PASS: TestSubtitlesWithoutMediaAndAfterArabicEdit (0.36s)
+=== RUN   TestSRTMultiline
+--- PASS: TestSRTMultiline (0.00s)
+=== RUN   TestGroupedSRTDownloadPreservesProject
+--- PASS: TestGroupedSRTDownloadPreservesProject (0.28s)
+=== RUN   TestTextAttemptReservationSurvivesCrashAndManualRetry
+2026/11/01 17:01:25 job failed id=4e6396aa071dd9c82edf0f3cee4044bd kind=translate reason=text_attempt_budget
+--- PASS: TestTextAttemptReservationSurvivesCrashAndManualRetry (0.27s)
+=== RUN   TestTextAttemptJournalIsPrivateAndBoundedMetadata
+--- PASS: TestTextAttemptJournalIsPrivateAndBoundedMetadata (0.22s)
+=== RUN   TestQuotaRefusalsDoNotExhaustActiveBudget
+2026/11/01 17:01:26 model request failed status=429
+2026/11/01 17:01:26 job failed id=a851dd8da6abb3b143762336e31a4d94 kind=translate reason=http_429
+2026/11/01 17:01:26 model request failed status=429
+2026/11/01 17:01:26 job failed id=a851dd8da6abb3b143762336e31a4d94 kind=translate reason=http_429
+2026/11/01 17:01:26 model request failed status=429
+2026/11/01 17:01:26 job failed id=a851dd8da6abb3b143762336e31a4d94 kind=translate reason=http_429
+2026/11/01 17:01:26 model request failed status=429
+2026/11/01 17:01:26 job failed id=a851dd8da6abb3b143762336e31a4d94 kind=translate reason=http_429
+2026/11/01 17:01:26 model request failed status=429
+2026/11/01 17:01:26 job failed id=a851dd8da6abb3b143762336e31a4d94 kind=translate reason=http_429
+2026/11/01 17:01:26 model request failed status=429
+2026/11/01 17:01:26 job failed id=a851dd8da6abb3b143762336e31a4d94 kind=translate reason=http_429
+--- PASS: TestQuotaRefusalsDoNotExhaustActiveBudget (0.24s)
+=== RUN   TestQuotaAfterResearchDoesConsumeActiveBudget
+2026/11/01 17:01:26 model request failed status=429
+2026/11/01 17:01:26 job failed id=e92ffc2d38139eed930c55d0bc648552 kind=translate reason=http_429
+--- PASS: TestQuotaAfterResearchDoesConsumeActiveBudget (0.22s)
+=== RUN   TestProviderTimeoutDoesNotBlockOtherUsers
+2026/11/01 17:01:26 job failed id=16e4539100b70753fcce161da4a766ae kind=translate reason=transport
+--- PASS: TestProviderTimeoutDoesNotBlockOtherUsers (0.22s)
+=== RUN   TestTextWholeJobBudgetCannotBeResetBySplitting
+--- PASS: TestTextWholeJobBudgetCannotBeResetBySplitting (0.22s)
+=== RUN   TestTextContractConstrainsSegmentIDsAndLength
+--- PASS: TestTextContractConstrainsSegmentIDsAndLength (0.00s)
+=== RUN   TestTextAttemptMigrationPreservesExistingProjectsAndJobs
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=tool_protocol
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=tool_protocol
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=tool_protocol
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=tool_call
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=tool_call
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=tool_call
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=tool_round_limit
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=tool_round_limit
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=tool_round_limit
+--- PASS: TestTextAttemptMigrationPreservesExistingProjectsAndJobs (0.23s)
+=== RUN   TestMalformedToolProtocolGetsBoundedSmallerRetry
+--- PASS: TestMalformedToolProtocolGetsBoundedSmallerRetry (0.00s)
+=== RUN   TestTenMinuteTextChunks
+--- PASS: TestTenMinuteTextChunks (0.00s)
+=== RUN   TestResumeOldTextBoundaries
+--- PASS: TestResumeOldTextBoundaries (0.00s)
+=== RUN   TestLunaMediumRequestBudget
+--- PASS: TestLunaMediumRequestBudget (0.00s)
+=== RUN   TestTextChunkContextUsesOnlyTwoNeighbors
+--- PASS: TestTextChunkContextUsesOnlyTwoNeighbors (0.00s)
+=== RUN   TestTextRetriesBoundedAndFailClosed
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=text_invalid_envelope
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=text_invalid_envelope
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=text_invalid_envelope
+2026/11/01 17:01:27 invalid text response job= kind= attempt=3 reason=text_invalid_envelope
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=text_empty
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=text_empty
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=text_empty
+2026/11/01 17:01:27 invalid text response job= kind= attempt=3 reason=text_empty
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=text_incomplete
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=text_incomplete
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=text_incomplete
+2026/11/01 17:01:27 invalid text response job= kind= attempt=3 reason=text_incomplete
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=text_misaligned
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=text_misaligned
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=text_misaligned
+2026/11/01 17:01:27 invalid text response job= kind= attempt=3 reason=text_misaligned
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=text_invalid_json
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=text_invalid_json
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=text_invalid_json
+2026/11/01 17:01:27 invalid text response job= kind= attempt=3 reason=text_invalid_json
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=text_truncated
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=text_truncated
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=text_truncated
+2026/11/01 17:01:27 invalid text response job= kind= attempt=3 reason=text_truncated
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=text_invalid_marker
+2026/11/01 17:01:27 invalid text response job= kind= attempt=1 reason=text_invalid_marker
+2026/11/01 17:01:27 invalid text response job= kind= attempt=2 reason=text_invalid_marker
+2026/11/01 17:01:27 invalid text response job= kind= attempt=3 reason=text_invalid_marker
+--- PASS: TestTextRetriesBoundedAndFailClosed (0.00s)
+=== RUN   TestTextRetryPreservesSavedBoundaries
+--- PASS: TestTextRetryPreservesSavedBoundaries (0.00s)
+=== RUN   TestClaimClearsPreviousAttemptMessage
+--- PASS: TestClaimClearsPreviousAttemptMessage (0.25s)
+=== RUN   TestTextOutputLimitDiffersFromRefusal
+2026/11/01 17:01:27 invalid text response job= kind= attempt=0 reason=text_truncated
+--- PASS: TestTextOutputLimitDiffersFromRefusal (0.00s)
+=== RUN   TestRawTranscriptionCannotBeEdited
+--- PASS: TestRawTranscriptionCannotBeEdited (0.28s)
+=== RUN   TestMalformedTextQueueRecoveryAndAttemptLimit
+=== RUN   TestMalformedTextQueueRecoveryAndAttemptLimit/true
+2026/11/01 17:01:27 invalid text response job=5dfe9d15980272e09dccddc772e46894 kind=cleanup attempt=0 reason=text_incomplete
+2026/11/01 17:01:27 job failed id=5dfe9d15980272e09dccddc772e46894 kind=cleanup reason=text_incomplete
+=== RUN   TestMalformedTextQueueRecoveryAndAttemptLimit/false
+2026/11/01 17:01:28 invalid text response job=e4030d5c8531c68568c209edb68d6857 kind=cleanup attempt=0 reason=text_incomplete
+2026/11/01 17:01:28 job failed id=e4030d5c8531c68568c209edb68d6857 kind=cleanup reason=text_incomplete
+2026/11/01 17:01:28 invalid text response job=e4030d5c8531c68568c209edb68d6857 kind=cleanup attempt=1 reason=text_incomplete
+2026/11/01 17:01:28 job failed id=e4030d5c8531c68568c209edb68d6857 kind=cleanup reason=text_incomplete
+2026/11/01 17:01:28 invalid text response job=e4030d5c8531c68568c209edb68d6857 kind=cleanup attempt=2 reason=text_incomplete
+2026/11/01 17:01:28 job failed id=e4030d5c8531c68568c209edb68d6857 kind=cleanup reason=text_incomplete
+--- PASS: TestMalformedTextQueueRecoveryAndAttemptLimit (0.52s)
+    --- PASS: TestMalformedTextQueueRecoveryAndAttemptLimit/true (0.27s)
+    --- PASS: TestMalformedTextQueueRecoveryAndAttemptLimit/false (0.25s)
+=== RUN   TestHTTP200FailurePreservesCompletedTranslation
+=== RUN   TestHTTP200FailurePreservesCompletedTranslation/{"error":{"code":502,"message":"private_diagnostic"}}
+2026/11/01 17:01:28 model request failed status=502
+2026/11/01 17:01:28 job failed id=5c26ee03f782e316176971b1e55a708e kind=translate reason=http_502
+=== RUN   TestHTTP200FailurePreservesCompletedTranslation/{"choices":[{"finish_reason":"stop","message":{"content":""}}]}
+2026/11/01 17:01:28 invalid text response job=6642c6f4a9d6902d39536ecab831a264 kind=translate attempt=0 reason=text_empty
+2026/11/01 17:01:28 job failed id=6642c6f4a9d6902d39536ecab831a264 kind=translate reason=text_empty
+--- PASS: TestHTTP200FailurePreservesCompletedTranslation (0.57s)
+    --- PASS: TestHTTP200FailurePreservesCompletedTranslation/{"error":{"code":502,"message":"private_diagnostic"}} (0.26s)
+    --- PASS: TestHTTP200FailurePreservesCompletedTranslation/{"choices":[{"finish_reason":"stop","message":{"content":""}}]} (0.30s)
+=== RUN   TestTranslationResearchAndProvenance
+--- PASS: TestTranslationResearchAndProvenance (0.00s)
+=== RUN   TestGeminiCredentialRemainsHistoricalOnly
+--- PASS: TestGeminiCredentialRemainsHistoricalOnly (0.26s)
+=== RUN   TestCorrectionAndTranslationKeepLocalToolsWithoutInternet
+=== RUN   TestCorrectionAndTranslationKeepLocalToolsWithoutInternet/cleanup
+=== RUN   TestCorrectionAndTranslationKeepLocalToolsWithoutInternet/translate
+--- PASS: TestCorrectionAndTranslationKeepLocalToolsWithoutInternet (0.00s)
+    --- PASS: TestCorrectionAndTranslationKeepLocalToolsWithoutInternet/cleanup (0.00s)
+    --- PASS: TestCorrectionAndTranslationKeepLocalToolsWithoutInternet/translate (0.00s)
+=== RUN   TestQuotaWaitPersonalKeyAndRestart
+2026/11/01 17:01:29 job failed id=e52beedb65e4cc02fefeaa93227b40dd kind=translate reason=provider
+--- PASS: TestQuotaWaitPersonalKeyAndRestart (0.25s)
+=== RUN   TestArabicEditPreservesTranslationAndLateTranslationCannotOverwrite
+--- PASS: TestArabicEditPreservesTranslationAndLateTranslationCannotOverwrite (0.22s)
+=== RUN   TestCancelledLeaseAndCooldownIsolation
+--- PASS: TestCancelledLeaseAndCooldownIsolation (0.25s)
+=== RUN   TestProviderStructuredWireValidation
+--- PASS: TestProviderStructuredWireValidation (0.01s)
+=== RUN   TestGroqMultipartContract
+--- PASS: TestGroqMultipartContract (0.00s)
+=== RUN   TestWorkerResumesLegacyTextChunkAfterUpgrade
+--- PASS: TestWorkerResumesLegacyTextChunkAfterUpgrade (0.33s)
+=== RUN   TestVoluntaryRetranslationCanKeepPreviousTextAndRestart
+--- PASS: TestVoluntaryRetranslationCanKeepPreviousTextAndRestart (0.25s)
+PASS

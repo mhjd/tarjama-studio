@@ -1,3 +1,4 @@
+import { openReviewFields } from "./review-helpers";
 import { test, expect } from "@playwright/test";
 
 for (const width of [1440, 393, 412]) {
@@ -99,7 +100,13 @@ for (const width of [1440, 393, 412]) {
           .getByRole("button", { name: "Importer la vidéo", exact: true })
           .click();
       }
-      await page.locator('input[type="file"]').setInputFiles({
+      const input = page.getByLabel(
+        step === "exporter"
+          ? "Sélectionnez la même vidéo originale"
+          : "Réimporter la vidéo originale",
+        { exact: true },
+      );
+      await input.setInputFiles({
         name: "original.mp4",
         mimeType: "video/mp4",
         buffer: Buffer.from("video originale synthétique"),
@@ -117,6 +124,7 @@ for (const width of [1440, 393, 412]) {
         await expect(
           page.getByRole("region", { name: "Lecteur vidéo", exact: true }),
         ).toBeVisible();
+        await openReviewFields(page);
         await expect(
           page.getByRole("textbox", { name: /^Français / }).first(),
         ).toHaveValue("Ma traduction conservée.");

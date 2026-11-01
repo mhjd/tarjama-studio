@@ -430,3 +430,12 @@ web-haiku-compare:
 	mkdir -p web/.cache
 	GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOCACHE="$(CURDIR)/web/.cache/build" GOMODCACHE="$(CURDIR)/web/.cache/go" $(HAIKU_GO_BIN) -C web/backend build -o ../.cache/haiku-benchmark ./cmd/text-benchmark
 	COMPARISON_OUTPUT="$(COMPARISON_OUTPUT)" python3 web/review/haiku-production-luna/run.py
+
+.PHONY: web-dubbing-test web-review-backfill
+web-dubbing-test:
+	python3 -B -m unittest discover -s web/dubbing -p 'test_*.py' -v
+
+# Default: count only. --enqueue is a separate rollout action, never automatic.
+WEB_REVIEW_GO ?= go
+web-review-backfill:
+	$(WEB_REVIEW_GO) -C web/backend run ./cmd/review-backfill $(REVIEW_BACKFILL_ARGS)

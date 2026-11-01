@@ -20,3 +20,15 @@ class DesktopTranslationParity(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ReligiousFormulaContract(unittest.TestCase):
+    def test_familiarity_explanation_and_respect_constraints_reach_server(self):
+        # Structural contract only: not a claim about an LLM's linguistic choices.
+        source=SOURCE.read_text()
+        server=render(source)
+        block=source.split('Formules usuelles en contexte islamique:\n',1)[1].split('\nContraintes impératives:',1)[0]
+        self.assertIn(block,server)
+        for expression in ('السلام عليكم','بارك الله فيك','الصبر','(ra)','ﷺ'):
+            self.assertIn(expression,block)
+        self.assertIn("n'ajoute jamais",block)
+        self.assertIn("Ne translittère pas systématiquement",block)

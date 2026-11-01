@@ -1,3 +1,4 @@
+import { openReviewFields } from "./review-helpers";
 import { test, expect } from "@playwright/test";
 
 for (const width of [320, 393, 412, 1440]) {
@@ -10,8 +11,9 @@ for (const width of [320, 393, 412, 1440]) {
     const page = await context.newPage();
     await page.goto("/");
     await page.getByRole("button", { name: "Compte test alice" }).click();
-    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
-    await page.getByRole("button", { name: "2. Corriger", exact: true }).click();
+    await page
+      .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
+      .click();
     const player = page.getByRole("region", { name: "Lecteur vidéo" });
     const video = page.locator("video");
     const speed = page.getByRole("combobox", { name: "Vitesse" });
@@ -91,6 +93,7 @@ for (const width of [320, 393, 412, 1440]) {
     await expect(speed).toHaveValue("2");
     for (let i = 0; i < 8; i++) await page.keyboard.press("Shift+ArrowDown");
     await expect(speed).toHaveValue("0.5");
+    await openReviewFields(page);
     await page.getByRole("textbox", { name: "Arabe one", exact: true }).focus();
     await page.keyboard.press("Shift+ArrowUp");
     await expect(video).toHaveJSProperty("playbackRate", 0.5);

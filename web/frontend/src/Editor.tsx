@@ -23,11 +23,13 @@ import {
   type Field,
 } from "./api";
 import { Drafts } from "./drafts";
+import type { VoiceSettings } from "./Voices";
+import { GroupedReview } from "./GroupedReview";
 import { SubtitleInput } from "./SubtitleInput";
 import { MediaRecovery } from "./MediaRecovery";
 import { ActionMenu } from "./ActionMenu";
 import { JobProgress, isAutomaticTextRecovery } from "./JobProgress";
-import { canVisitStep, currentStep, steps, type ProjectStep } from "./routes";
+import { canVisitStep, currentStep, type ProjectStep } from "./routes";
 const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const speedLabel = (value: number) => `${value.toLocaleString("fr-FR")}×`;
 
@@ -75,6 +77,15 @@ export function Editor({
       /* The server jobs still provide a default when storage is unavailable. */
     }
   }
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings | null>(
+    null,
+  );
+  const [dub, setDub] = useState(false);
+  useEffect(() => {
+    void request<VoiceSettings>("/api/voice")
+      .then(setVoiceSettings)
+      .catch(() => {});
+  }, []);
   const [jobs, setJobs] = useState<Job[]>([]),
     [jobsLoaded, setJobsLoaded] = useState(false),
     [connectionLost, setConnectionLost] = useState(false),
@@ -223,12 +234,12 @@ export function Editor({
     compositionWaiters = useRef<Array<() => void>>([]),
     mounted = useRef(true);
   useEffect(() => {
-    // A workflow transition opens a new page, rather than leaving the reader
-    // at the bottom of the old text. Pause follow/playback while changing pages.
+    // A newly opened project starts at the top. Background phase changes
+    // stay on this page without moving the reader away from the export.
     media.current?.pause();
     setPlaying(false);
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-  }, [step]);
+  }, []);
   async function refresh() {
     const before = d.project;
     const x = await request<{ project: Project; jobs: Job[] }>(
@@ -317,6 +328,34 @@ export function Editor({
       register(null);
     };
   }, []);
+  const preparingReview = useRef(false);
+  useEffect(() => {
+    if (
+      p.stage !== "arabic" ||
+      p.translation_source > 0 ||
+      preparingReview.current
+    )
+      return;
+    preparingReview.current = true;
+    void (async () => {
+      try {
+        await flush();
+        d.adopt(
+          await request<Project>(
+            `/api/projects/${p.id}/prepare-review`,
+            "POST",
+            { version: d.project.version },
+          ),
+        );
+        await refresh();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        preparingReview.current = false;
+      }
+    })();
+  }, [p.stage]);
+
   async function action(fn: () => Promise<void>) {
     if (busy || uploading) return;
     setBusy(true);
@@ -385,6 +424,7 @@ export function Editor({
         second = requestAnimationFrame(() => {
           document
             .getElementById(`segment-${active}`)
+            ?.closest(".segment")
             ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
         });
       });
@@ -482,20 +522,13 @@ export function Editor({
     return () => window.removeEventListener("keydown", keydown);
   }, [p.duration_ms]);
   const editable = ["arabic", "review", "ready"].includes(p.stage),
-    french =
-      step !== "corriger" && (p.stage === "review" || p.stage === "ready");
+    french = p.stage === "review" || p.stage === "ready";
   const translationPending = p.stage === "translating";
-  const showSegments =
-    step === "corriger" || (step === "traduire" && !translationPending);
-  const showPlayer =
-    Boolean(p.media) &&
-    step !== "exporter" &&
-    !(step === "traduire" && translationPending);
+  const showSegments = canVisitStep(p, "corriger");
+  const showPlayer = Boolean(p.media) && canVisitStep(p, "corriger");
   const showMissingPlayer =
     !p.media && p.media_expired && showSegments && canVisitStep(p, "corriger");
-  const validating =
-    (step === "corriger" && p.stage === "arabic") ||
-    (step === "traduire" && p.stage === "review");
+  const validating = french;
   const selectedExport = [...jobs]
     .reverse()
     .find(
@@ -684,33 +717,6 @@ export function Editor({
             </button>
           </section>
         )}
-        {step === "traduire" && p.stage === "review" && (
-          <section
-            className="next-step"
-            id="validation"
-            data-position="bottom"
-            tabIndex={-1}
-            aria-label="Validation des sous-titres"
-          >
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() =>
-                void action(async () => {
-                  d.adopt(
-                    await request<Project>(
-                      `/api/projects/${p.id}/advance`,
-                      "POST",
-                      { version: d.project.version, stage: "review" },
-                    ),
-                  );
-                })
-              }
-            >
-              Valider et exporter
-            </button>
-          </section>
-        )}
       </>
     );
   }
@@ -835,28 +841,6 @@ export function Editor({
         </div>
         <small role="status">{d.status}</small>
       </div>
-      <ol className="steps" aria-label="Étapes du projet">
-        {steps.map((entry, i) => (
-          <li className={step === entry.slug ? "current" : ""} key={entry.slug}>
-            <button
-              aria-label={`${i + 1}. ${entry.label}`}
-              aria-current={step === entry.slug ? "step" : undefined}
-              disabled={!canVisitStep(p, entry.slug) || busy || uploading}
-              title={
-                !canVisitStep(p, entry.slug)
-                  ? "Terminez et validez l’étape précédente"
-                  : undefined
-              }
-              onClick={() => {
-                if (entry.slug !== step) void navigateStep(entry.slug);
-              }}
-            >
-              <span aria-hidden="true">{i + 1}</span>
-              {entry.label}
-            </button>
-          </li>
-        ))}
-      </ol>
       {(error || d.error) && (
         <section className="error" role="alert">
           <p>{error || d.error}</p>
@@ -1033,15 +1017,15 @@ export function Editor({
       {validating && (
         <div className="validation-shortcut">
           <a
-            href="#validation"
+            href="#exports"
             onClick={(event) => {
               event.preventDefault();
-              const target = document.getElementById("validation");
+              const target = document.getElementById("exports");
               target?.focus({ preventScroll: true });
               target?.scrollIntoView({ block: "end" });
             }}
           >
-            Aller à la validation
+            Aller à l’export
           </a>
         </div>
       )}
@@ -1069,191 +1053,9 @@ export function Editor({
           </button>
         </section>
       )}
-      {step === "exporter" && p.stage === "ready" && (
-        <>
-          <div className="export-review-link">
-            <button
-              disabled={busy || uploading}
-              onClick={() => void navigateStep("traduire")}
-            >
-              Modifier la traduction
-            </button>
-          </div>
-          <div className="export-options">
-            <section
-              className="panel export-panel"
-              aria-labelledby="video-export-title"
-            >
-              <h2 id="video-export-title">Exporter la vidéo</h2>
-              <div className="row">
-                <label>
-                  Qualité
-                  <select
-                    value={quality}
-                    onChange={(e) => {
-                      qualityChosen.current = true;
-                      setQuality(e.target.value);
-                      try {
-                        sessionStorage.setItem(qualityKey, e.target.value);
-                      } catch {
-                        /* Keep the in-memory choice. */
-                      }
-                    }}
-                  >
-                    <option value="low">Fichier léger</option>
-                    <option value="high">Haute qualité</option>
-                  </select>
-                </label>
-              </div>
-              <p>Vidéo disponible 7 jours. Sous-titres conservés.</p>
-              {p.media_expired &&
-                !p.media &&
-                !p.media_uploaded &&
-                !exportReady &&
-                !activeRecovery &&
-                !exportActive &&
-                (selectedExport?.state === "failed" ||
-                  recoveryJob?.state === "failed") && (
-                  <p className="notice" role="status">
-                    La récupération depuis YouTube a échoué. Réessayez ou
-                    importez la vidéo depuis votre appareil.
-                  </p>
-                )}
-              {staleRender && (
-                <p className="notice" role="status">
-                  Les textes ont été modifiés depuis le dernier rendu. Créez une
-                  nouvelle vidéo pour y intégrer vos corrections.
-                </p>
-              )}
-              {exportActive && (
-                <p role="status">
-                  Création en cours ·{" "}
-                  {exportActive.kind.endsWith("high")
-                    ? "Haute qualité"
-                    : "Fichier léger"}
-                </p>
-              )}
-              {activeRecovery && !exportReady && (
-                <p role="status">
-                  {exportActive
-                    ? "La création attend la fin de la récupération de la vidéo."
-                    : "Attendez la fin de la récupération de la vidéo avant de lancer sa création. Les sous-titres SRT restent disponibles."}
-                </p>
-              )}
-              {exportReady && selectedExport ? (
-                <a
-                  className="button primary export-download"
-                  href={`/api/projects/${p.id}/exports/${selectedExport.id}`}
-                  download
-                  aria-disabled={busy || uploading || undefined}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    void action(async () => downloadVideo(selectedExport));
-                  }}
-                >
-                  Télécharger la vidéo
-                </a>
-              ) : (
-                <button
-                  className="primary"
-                  disabled={
-                    busy ||
-                    uploading ||
-                    !jobsLoaded ||
-                    Boolean(exportActive) ||
-                    Boolean(activeRecovery) ||
-                    (!p.media && (!p.url || p.media_uploaded))
-                  }
-                  onClick={() =>
-                    void action(async () => {
-                      if (
-                        selectedExport?.source_version === d.project.version &&
-                        ["cancelled", "failed"].includes(selectedExport.state)
-                      ) {
-                        await request(
-                          `/api/projects/${p.id}/jobs/${selectedExport.id}/retry`,
-                          "POST",
-                        );
-                        return;
-                      }
-                      await request(`/api/projects/${p.id}/exports`, "POST", {
-                        version: d.project.version,
-                        track: "fr",
-                        quality,
-                      });
-                    })
-                  }
-                >
-                  {busy
-                    ? "Envoi de la demande…"
-                    : !jobsLoaded
-                      ? "Chargement des rendus…"
-                      : activeRecovery
-                        ? "En attente de la vidéo"
-                        : exportActive
-                          ? "Création en cours…"
-                          : selectedExport?.state === "cancelled"
-                            ? "Reprendre la création"
-                            : selectedExport?.state === "failed"
-                              ? p.media_expired && !p.media && !p.media_uploaded
-                                ? "Réessayer depuis YouTube"
-                                : "Réessayer la création"
-                              : "Créer la vidéo"}
-                </button>
-              )}
-              {p.media_expired &&
-                !p.media &&
-                !activeRecovery &&
-                !exportActive && (
-                  <details>
-                    <summary>Importer la vidéo depuis mon appareil</summary>
-                    <label>
-                      Sélectionnez la même vidéo originale
-                      <input
-                        type="file"
-                        accept="video/*"
-                        disabled={busy || uploading || !jobsLoaded}
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          if (file) void sendFile(file, true);
-                        }}
-                      />
-                    </label>
-                  </details>
-                )}
-              {otherExports.map((job) => (
-                <a
-                  key={job.id}
-                  className="button"
-                  download
-                  href={`/api/projects/${p.id}/exports/${job.id}`}
-                  aria-disabled={busy || uploading || undefined}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    void action(async () => downloadVideo(job));
-                  }}
-                >
-                  Télécharger ·{" "}
-                  {job.kind.endsWith("high")
-                    ? "Haute qualité"
-                    : "Fichier léger"}
-                </a>
-              ))}
-            </section>
-            <section
-              className="panel subtitle-export-panel"
-              aria-labelledby="subtitle-export-title"
-            >
-              <h2 id="subtitle-export-title">Exporter les sous-titres</h2>
-              <p>Fichier SRT à importer dans votre logiciel de montage.</p>
-              {subtitleDownloads()}
-            </section>
-          </div>
-        </>
-      )}
       {p.media_expired &&
         !p.media &&
-        (step !== "exporter" || p.media_uploaded || activeRecovery) && (
+        (!exportActive || p.media_uploaded || activeRecovery) && (
           <MediaRecovery
             job={recoveryJob}
             uploaded={!p.url || Boolean(p.media_uploaded)}
@@ -1431,8 +1233,8 @@ export function Editor({
       )}
       {step === "traduire" && translationPending && (
         <p className="notice" role="status">
-          La relecture sera disponible une fois la traduction terminée. Vous
-          pouvez relire l’arabe à l’étape 2 ; l’export reste indisponible.
+          Traduction en cours. Vous pouvez relire l’arabe ; les modifications et
+          l’export seront disponibles à la fin du traitement.
         </p>
       )}
       {step === "corriger" && translationPending && (
@@ -1454,8 +1256,8 @@ export function Editor({
         <>
           {staleRender && (
             <p className="notice" role="status">
-              Une vidéo déjà créée n’intègre pas vos nouvelles retouches.
-              Validez puis créez un nouveau rendu à l’étape Exporter.
+              Une vidéo déjà créée n’intègre pas vos nouvelles retouches. Créez
+              une nouvelle vidéo en bas de page pour intégrer vos corrections.
             </p>
           )}
           <div className="editor-toolbar">
@@ -1529,53 +1331,225 @@ export function Editor({
                 </button>
               </details>
             )}
-          <div className="segments">
-            {p.segments.map((s) => (
-              <article
-                id={`segment-${s.id}`}
-                key={s.id}
-                className={`segment ${s.id === active ? "active" : ""}`}
-              >
-                <button
-                  className="timestamp"
-                  onClick={() => {
-                    seekTo(s.start_ms / 1000);
+          <GroupedReview
+            project={p}
+            drafts={d}
+            active={active}
+            french={french}
+            focused={focused}
+            seek={(ms) => seekTo(ms / 1000)}
+            field={field}
+            flush={flush}
+          />
+        </>
+      )}
+      {(p.stage === "review" || p.stage === "ready") && (
+        <>
+          <div className="export-options" id="exports" tabIndex={-1}>
+            <section
+              className="panel export-panel"
+              aria-labelledby="video-export-title"
+            >
+              <h2 id="video-export-title">Exporter la vidéo</h2>
+              <div className="row">
+                <label>
+                  Qualité
+                  <select
+                    value={quality}
+                    onChange={(e) => {
+                      qualityChosen.current = true;
+                      setQuality(e.target.value);
+                      try {
+                        sessionStorage.setItem(qualityKey, e.target.value);
+                      } catch {
+                        /* Keep the in-memory choice. */
+                      }
+                    }}
+                  >
+                    <option value="low">Fichier léger</option>
+                    <option value="high">Haute qualité</option>
+                  </select>
+                </label>
+              </div>
+              <label className="dubbing-choice">
+                <input
+                  type="checkbox"
+                  checked={dub}
+                  disabled={!voiceSettings?.available || busy}
+                  onChange={(e) => setDub(e.target.checked)}
+                />{" "}
+                Ajouter une version doublée
+              </label>
+              {!voiceSettings?.available && (
+                <p className="muted">
+                  Le doublage sera disponible après sa qualification sur le
+                  serveur.
+                </p>
+              )}
+              {dub && (
+                <p className="notice">
+                  Le doublage peut prendre plusieurs heures. La vidéo avec
+                  l’audio original sera disponible en premier. Les mesures sont
+                  encore insuffisantes pour estimer l’attente.
+                </p>
+              )}
+              <p>Vidéo disponible 7 jours. Sous-titres conservés.</p>
+              {p.media_expired &&
+                !p.media &&
+                !p.media_uploaded &&
+                !exportReady &&
+                !activeRecovery &&
+                !exportActive &&
+                (selectedExport?.state === "failed" ||
+                  recoveryJob?.state === "failed") && (
+                  <p className="notice" role="status">
+                    La récupération depuis YouTube a échoué. Réessayez ou
+                    importez la vidéo depuis votre appareil.
+                  </p>
+                )}
+              {staleRender && (
+                <p className="notice" role="status">
+                  Les textes ont été modifiés depuis le dernier rendu. Créez une
+                  nouvelle vidéo pour y intégrer vos corrections.
+                </p>
+              )}
+              {exportActive && (
+                <p role="status">
+                  Création en cours ·{" "}
+                  {exportActive.kind.endsWith("high")
+                    ? "Haute qualité"
+                    : "Fichier léger"}
+                </p>
+              )}
+              {activeRecovery && !exportReady && (
+                <p role="status">
+                  {exportActive
+                    ? "La création attend la fin de la récupération de la vidéo."
+                    : "Attendez la fin de la récupération de la vidéo avant de lancer sa création. Les sous-titres SRT restent disponibles."}
+                </p>
+              )}
+              {exportReady && selectedExport ? (
+                <a
+                  className="button primary export-download"
+                  href={`/api/projects/${p.id}/exports/${selectedExport.id}`}
+                  download
+                  aria-disabled={busy || uploading || undefined}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    void action(async () => downloadVideo(selectedExport));
                   }}
                 >
-                  {time(s.start_ms)} — {time(s.end_ms)}
+                  Télécharger la vidéo
+                </a>
+              ) : (
+                <button
+                  className="primary"
+                  disabled={
+                    busy ||
+                    uploading ||
+                    !jobsLoaded ||
+                    Boolean(exportActive) ||
+                    Boolean(activeRecovery) ||
+                    (!p.media && (!p.url || p.media_uploaded))
+                  }
+                  onClick={() =>
+                    void action(async () => {
+                      if (d.project.stage === "review") {
+                        d.adopt(
+                          await request<Project>(
+                            `/api/projects/${p.id}/advance`,
+                            "POST",
+                            { version: d.project.version, stage: "review" },
+                          ),
+                        );
+                      }
+                      if (
+                        selectedExport?.source_version === d.project.version &&
+                        ["cancelled", "failed"].includes(selectedExport.state)
+                      ) {
+                        await request(
+                          `/api/projects/${p.id}/jobs/${selectedExport.id}/retry`,
+                          "POST",
+                        );
+                        return;
+                      }
+                      await request(`/api/projects/${p.id}/exports`, "POST", {
+                        version: d.project.version,
+                        track: "fr",
+                        quality,
+                        ...(dub ? { dub: true } : {}),
+                      });
+                    })
+                  }
+                >
+                  {busy
+                    ? "Envoi de la demande…"
+                    : !jobsLoaded
+                      ? "Chargement des rendus…"
+                      : activeRecovery
+                        ? "En attente de la vidéo"
+                        : exportActive
+                          ? "Création en cours…"
+                          : selectedExport?.state === "cancelled"
+                            ? "Reprendre la création"
+                            : selectedExport?.state === "failed"
+                              ? p.media_expired && !p.media && !p.media_uploaded
+                                ? "Réessayer depuis YouTube"
+                                : "Réessayer la création"
+                              : "Créer la vidéo"}
                 </button>
-                <div className={french ? "fields bilingual" : "fields"}>
-                  {translationPending ? (
-                    <p className="readonly-arabic" lang="ar" dir="rtl">
-                      {s.arabic}
-                    </p>
-                  ) : (
-                    field(s, "arabic")
-                  )}
-                  {french && field(s, "french")}
-                </div>
-              </article>
-            ))}
+              )}
+              {p.media_expired &&
+                !p.media &&
+                !activeRecovery &&
+                !exportActive && (
+                  <details>
+                    <summary>Importer la vidéo depuis mon appareil</summary>
+                    <label>
+                      Sélectionnez la même vidéo originale
+                      <input
+                        type="file"
+                        accept="video/*"
+                        disabled={busy || uploading || !jobsLoaded}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) void sendFile(file, true);
+                        }}
+                      />
+                    </label>
+                  </details>
+                )}
+              {otherExports.map((job) => (
+                <a
+                  key={job.id}
+                  className="button"
+                  download
+                  href={`/api/projects/${p.id}/exports/${job.id}`}
+                  aria-disabled={busy || uploading || undefined}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    void action(async () => downloadVideo(job));
+                  }}
+                >
+                  Télécharger ·{" "}
+                  {job.kind.endsWith("high")
+                    ? "Haute qualité"
+                    : "Fichier léger"}
+                </a>
+              ))}
+            </section>
+            <section
+              className="panel subtitle-export-panel"
+              aria-labelledby="subtitle-export-title"
+            >
+              <h2 id="subtitle-export-title">Exporter les sous-titres</h2>
+              <p>Fichier SRT à importer dans votre logiciel de montage.</p>
+              {subtitleDownloads()}
+            </section>
           </div>
         </>
       )}
       {nextStep()}
-      {step === "corriger" && canVisitStep(p, "traduire") && (
-        <div className="next-step">
-          <button disabled={busy} onClick={() => void navigateStep("traduire")}>
-            {translationPending
-              ? "Voir la progression de la traduction"
-              : "Relire la traduction"}
-          </button>
-        </div>
-      )}
-      {step === "traduire" && p.stage === "ready" && (
-        <div className="next-step">
-          <button disabled={busy} onClick={() => void navigateStep("exporter")}>
-            Revenir à l’export
-          </button>
-        </div>
-      )}
       <dialog
         ref={deleteDialog}
         className="delete-dialog"

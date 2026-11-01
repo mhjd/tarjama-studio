@@ -11,6 +11,13 @@ function scheduleFit(input: HTMLTextAreaElement) {
     frame = 0;
     const inputs = [...pending].filter((element) => element.isConnected);
     pending.clear();
+    // Keep a visible field at the same viewport position across width changes.
+    // A page with exports below the text cannot rely on bottom scroll clamping.
+    const visible = inputs.find((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.bottom > 0 && rect.top < window.innerHeight;
+    });
+    const anchorTop = visible?.getBoundingClientRect().top;
     // Keep the document tall while measuring. Otherwise collapsing all fields
     // can clamp scrollY and lose the reader's place near the end of a long page.
     const minHeight = document.body.style.minHeight;
@@ -22,6 +29,12 @@ function scheduleFit(input: HTMLTextAreaElement) {
       element.style.height = `${heights[index]}px`;
     });
     document.body.style.minHeight = minHeight;
+    if (visible && anchorTop !== undefined) {
+      window.scrollBy({
+        top: visible.getBoundingClientRect().top - anchorTop,
+        behavior: "instant",
+      });
+    }
   });
 }
 

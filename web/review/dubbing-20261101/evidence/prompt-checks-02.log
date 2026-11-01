@@ -1,0 +1,8 @@
+test_all_business_lines_are_preserved (test_translation_prompt.DesktopTranslationParity.test_all_business_lines_are_preserved) ... ok
+test_changed_format_requires_explicit_review (test_translation_prompt.DesktopTranslationParity.test_changed_format_requires_explicit_review) ... ok
+test_familiarity_explanation_and_respect_constraints_reach_server (test_translation_prompt.ReligiousFormulaContract.test_familiarity_explanation_and_respect_constraints_reach_server) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.001s
+
+OK

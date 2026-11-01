@@ -1,3 +1,4 @@
+import { openReviewFields } from "./review-helpers";
 import { test, expect } from "@playwright/test";
 
 for (const width of [393, 1440]) {
@@ -7,6 +8,9 @@ for (const width of [393, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/projets");
     await page.getByRole("button", { name: "Compte test alice" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Mes projets", exact: true }),
+    ).toBeVisible();
     const session = await (await page.request.get("/api/session")).json();
     const headers = {
       "X-CSRF-Token": session.csrf,
@@ -21,7 +25,12 @@ for (const width of [393, 1440]) {
     try {
       await page.reload();
       const card = page.getByRole("article", { name: p.title, exact: true });
-      await card.getByRole("button", { name: `Actions du projet ${p.title}`, exact: true }).click();
+      await card
+        .getByRole("button", {
+          name: `Actions du projet ${p.title}`,
+          exact: true,
+        })
+        .click();
       await card.getByRole("button", { name: "Archiver le projet" }).click();
       await expect(card).toHaveCount(0);
       await page.getByRole("button", { name: /^Archives/ }).click();
@@ -29,7 +38,12 @@ for (const width of [393, 1440]) {
       await expect(card).toBeVisible();
       await page.reload();
       await expect(card).toBeVisible();
-      await card.getByRole("button", { name: `Ouvrir le projet ${p.title}`, exact: true }).click();
+      await card
+        .getByRole("button", {
+          name: `Ouvrir le projet ${p.title}`,
+          exact: true,
+        })
+        .click();
       await expect(
         page.getByRole("region", { name: "Projet archivé" }),
       ).toBeVisible();
@@ -83,7 +97,9 @@ for (const width of [393, 1440]) {
       }));
       await route.fulfill({ response, json: data });
     });
-    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
+    await page
+      .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
+      .click();
     const player = page.getByRole("region", { name: "Lecteur vidéo" });
     const play = page.getByRole("button", { name: "Lecture", exact: true });
     await expect(play).toBeVisible();
@@ -127,6 +143,7 @@ for (const mode of ["401", "redirect"]) {
   }) => {
     await page.goto("/projets/fixture/corriger");
     await page.getByRole("button", { name: "Compte test alice" }).click();
+    await openReviewFields(page);
     const field = page.getByRole("textbox", { name: "Arabe one", exact: true });
     await field.fill("نص لم يحفظ بعد");
     let requests = 0;

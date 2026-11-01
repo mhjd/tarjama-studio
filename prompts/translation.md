@@ -14,6 +14,11 @@ Exemple de reformulation attendue:
 - Trop littéral: Ne faites pas d'un grain une coupole dans cette question.
 - Mieux: N'exagérons pas l'importance de cette question.
 
+Formules usuelles en contexte islamique:
+- Pour une salutation, un remerciement ou une invocation dont la translittération est couramment reconnue par le public francophone musulman, privilégie une graphie familière, lisible et cohérente plutôt qu'un calque français peu naturel : par exemple « assalamou alaykoum » pour السلام عليكم, ou « barakallahu fik » pour بارك الله فيك. Ces exemples ne constituent pas une liste exhaustive.
+- Ce choix dépend de l'usage et de l'intention : traduis en français les explications, les sens explicitement commentés et les expressions qui seraient obscures en translittération. Par exemple, si le locuteur explique que السلام signifie la paix, conserve cette explication en français ; الصبر dans une explication ordinaire peut devenir « la patience ». Ne translittère pas systématiquement les termes arabes.
+- Préserve les marques de respect effectivement présentes, notamment (ra) et ﷺ, avec une représentation adaptée et cohérente. Une formule prononcée peut être rendue en français si cela est plus clair ; n'ajoute jamais une marque de respect ou une invocation absente de la source. Ne supprime aucune nuance, personne visée, négation ou explication pour reproduire une formule familière.
+
 Contraintes impératives:
 - Réponds uniquement avec le document Markdown final, sans commentaire avant ou après.
 - N'insère aucun marqueur technique de citation généré par ChatGPT ou par ses outils, notamment `cite`, `filecite`, `turn...search...`, `turn...file...`, commentaire HTML ou glyphe privé. Les références utiles doivent apparaître uniquement sous une forme lisible par un humain dans le texte final.

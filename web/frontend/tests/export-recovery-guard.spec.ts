@@ -129,7 +129,7 @@ for (const width of [1440, 393, 412]) {
   });
 }
 
-test("expired YouTube export uses only Create video and keeps automatic recovery progress visible", async ({
+test("workspace export implicitly restores video and preserves readable texts", async ({
   page,
 }) => {
   await page.goto("/projets");
@@ -174,7 +174,7 @@ test("expired YouTube export uses only Create video and keeps automatic recovery
   await page.goto("/projets/fixture/exporter");
   await expect(
     page.getByRole("region", { name: "Lecteur indisponible" }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   await page
     .getByRole("button", { name: "Créer la vidéo", exact: true })
     .click();
@@ -192,10 +192,5 @@ test("expired YouTube export uses only Create video and keeps automatic recovery
   ).toHaveCount(0);
   expect(exports).toBe(1);
   expect(restores).toBe(0);
-  await page
-    .getByRole("button", { name: "Modifier la traduction", exact: true })
-    .click();
-  await expect(
-    page.getByRole("region", { name: "Lecteur indisponible" }),
-  ).toBeVisible();
+  await expect(page.locator(".segments")).toBeVisible();
 });

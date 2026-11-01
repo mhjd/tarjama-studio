@@ -6,7 +6,7 @@ for (const viewport of [
   { width: 393, height: 852 },
   { width: 412, height: 915 },
 ]) {
-  test(`export page offers video and SRT without review fields at ${viewport.width}px`, async ({
+  test(`workspace offers video and SRT below review at ${viewport.width}px`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize(viewport);
@@ -57,12 +57,12 @@ for (const viewport of [
     });
     await expect(video).toBeVisible();
     await expect(subtitles).toBeVisible();
-    await expect(page.locator(".segments, video, .follow-toggle")).toHaveCount(
-      0,
+    await expect(page.locator(".segments")).toBeVisible();
+    await expect(page.locator("video")).toHaveCount(1);
+    const reviewBox = await page.locator(".segments").boundingBox();
+    expect((await video.boundingBox())!.y).toBeGreaterThan(
+      reviewBox!.y + reviewBox!.height - 1,
     );
-    await expect(
-      page.getByRole("textbox", { name: /^(Arabe|Français) / }),
-    ).toHaveCount(0);
     await expect(subtitles.locator("xpath=ancestor::details")).toHaveCount(0);
     const french = subtitles.getByRole("button", {
       name: "Télécharger les sous-titres",
@@ -93,26 +93,12 @@ for (const viewport of [
     expect(file.suggestedFilename()).toBe("fixture_fr.srt");
     expect(await readFile((await file.path())!, "utf8")).toBe(content);
     expect(mutations).toBe(0);
-    expect(mediaRequests).toBe(0);
-    await page
-      .getByRole("button", { name: "Modifier la traduction", exact: true })
-      .click();
-    await expect(page).toHaveURL(/\/traduire$/);
-    await expect(
-      page.getByRole("textbox", { name: "Français one", exact: true }),
-    ).toHaveValue("Traduction relue et conservée.");
-    await expect(page.getByRole("button", { name: "Télécharger les sous-titres", exact: true })).toHaveCount(0);
-    await expect(page.getByText("À propos de la traduction", { exact: true })).toHaveCount(0);
-    await page.goto("/projets/fixture/corriger");
-    await expect(page.getByRole("textbox", { name: "Arabe one", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Télécharger les sous-titres", exact: true })).toHaveCount(0);
-    await expect(page.getByText("À propos de la traduction", { exact: true })).toHaveCount(0);
-    await page.goto("/projets/fixture/traduire");
-    await page
-      .getByRole("button", { name: "Revenir à l’export", exact: true })
-      .click();
-    await expect(page).toHaveURL(/\/exporter$/);
-    await expect(page.locator(".segments, video")).toHaveCount(0);
+    expect(mediaRequests).toBeGreaterThan(0);
+    for (const slug of ["corriger", "traduire", "exporter"]) {
+      await page.goto(`/projets/fixture/${slug}`);
+      await expect(page).toHaveURL(/\/projets\/fixture$/);
+      await expect(subtitles).toBeVisible();
+    }
     expect(mutations).toBe(0);
   });
 }
@@ -122,17 +108,16 @@ test("downloaded SRT groups short subtitles while review keeps separate edits", 
 }) => {
   await page.goto("/projets");
   await page.getByRole("button", { name: "Compte test alice" }).click();
-  const { project } = await (
-    await page.request.get("/api/projects/fixture")
-  ).json();
-  if (project.stage === "arabic") {
-    await page.goto("/projets/fixture/corriger");
-    await page
-      .getByRole("button", { name: "Valider et traduire", exact: true })
-      .click();
-  } else {
-    await page.goto("/projets/fixture/traduire");
-  }
+  await page.goto("/projets/fixture");
+  await expect(
+    page.getByRole("heading", { name: "Exporter la vidéo", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".segments")).toHaveAttribute("aria-busy", "false");
+  const modify = page.getByRole("button", {
+    name: "Modifier les textes",
+    exact: true,
+  });
+  if (await modify.count()) await modify.first().click();
   const first = page.getByRole("textbox", {
     name: "Français one",
     exact: true,
@@ -142,10 +127,8 @@ test("downloaded SRT groups short subtitles while review keeps separate edits", 
   await page
     .getByRole("textbox", { name: "Français two", exact: true })
     .fill("Bienvenue à tous.");
-  await page
-    .getByRole("button", { name: "Valider et exporter", exact: true })
-    .click();
-  await expect(page).toHaveURL(/\/exporter$/);
+  await page.getByRole("textbox", { name: "Français two", exact: true }).blur();
+  await expect(page).toHaveURL(/\/projets\/fixture$/);
   const downloading = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Télécharger les sous-titres", exact: true })
@@ -155,12 +138,10 @@ test("downloaded SRT groups short subtitles while review keeps separate edits", 
   expect(await readFile((await file.path())!, "utf8")).toBe(
     "1\r\n00:00:00,000 --> 00:00:04,000\r\nOui. Bienvenue à tous.\r\n\r\n",
   );
-  await page
-    .getByRole("button", { name: "Modifier la traduction", exact: true })
-    .click();
+
   await expect(first).toHaveValue("Oui.");
   await expect(
     page.getByRole("textbox", { name: "Français two", exact: true }),
   ).toHaveValue("Bienvenue à tous.");
-  await expect(page.locator(".segment")).toHaveCount(2);
+  await expect(page.locator(".segment")).toHaveCount(1);
 });

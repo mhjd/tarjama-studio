@@ -5,6 +5,7 @@ import { purgeDrafts } from "./drafts";
 import { Create } from "./Create";
 import { Editor } from "./Editor";
 import { Keys } from "./Keys";
+import { Voices } from "./Voices";
 import { Personalization } from "./Personalization";
 import { ActionMenu } from "./ActionMenu";
 import { canVisitStep, currentStep, parseRoute, projectPath } from "./routes";
@@ -100,7 +101,7 @@ function App() {
         );
         observedProject.current = project;
         setSelected(project);
-        if (target.step && next !== canonical) {
+        if (target.step && !canVisitStep(project, target.step)) {
           setError(
             "Cette étape n’est pas disponible. Le projet est ouvert à son étape actuelle.",
           );
@@ -321,6 +322,15 @@ function App() {
                 <button
                   onClick={() => {
                     close();
+                    keysReturn.current = path.current;
+                    void go("/compte/voix");
+                  }}
+                >
+                  Voix du doublage
+                </button>
+                <button
+                  onClick={() => {
+                    close();
                     void logout();
                   }}
                 >
@@ -341,6 +351,19 @@ function App() {
           <p role="status">Chargement…</p>
         ) : view === "keys" ? (
           <Keys close={() => void go(keysReturn.current)} />
+        ) : view === "voices" ? (
+          <Voices
+            close={() =>
+              void go(
+                keysReturn.current === "/compte/voix"
+                  ? "/projets"
+                  : keysReturn.current,
+              )
+            }
+            register={(fn) => {
+              flush.current = fn;
+            }}
+          />
         ) : view === "personalization" ? (
           <Personalization
             close={() => void go(keysReturn.current)}

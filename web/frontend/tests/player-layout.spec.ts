@@ -15,9 +15,6 @@ for (const viewport of [
     await page
       .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
       .click();
-    await page
-      .getByRole("button", { name: "2. Corriger", exact: true })
-      .click();
     const player = page.getByRole("region", { name: "Lecteur vidéo" });
     const play = page.getByRole("button", { name: "Lecture", exact: true });
     await expect(play).toBeVisible();
@@ -90,12 +87,17 @@ for (const viewport of [
       await route.fulfill({ response, json: data });
     });
     await page.goto("/projets/fixture/traduire");
-    await page.locator("#segment-long-15 .timestamp").click();
+    await page
+      .locator("#segment-long-15")
+      .locator("..")
+      .getByRole("button", { name: /^00:/ })
+      .first()
+      .click();
     await page
       .getByRole("button", { name: "Agrandir la vidéo", exact: true })
       .click();
     const player = page.getByRole("region", { name: "Lecteur vidéo" });
-    const segment = page.locator("#segment-long-15");
+    const segment = page.locator("#segment-long-15").locator("..");
     await expect
       .poll(async () => {
         const box = (await segment.boundingBox())!;

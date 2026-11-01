@@ -57,6 +57,11 @@ async function workflow(page: Page, initialStage = "arabic") {
     project.version++;
     await route.fulfill({ json: project });
   });
+  await page.route("**/api/projects/fixture/prepare-review", async (route) => {
+    writes.push("prepare-review");
+    project.stage = "translating";
+    await route.fulfill({ json: project });
+  });
   await page.route("**/api/projects/fixture/advance", async (route) => {
     const body = route.request().postDataJSON();
     expect(body.version).toBe(project.version);
@@ -95,118 +100,36 @@ async function workflow(page: Page, initialStage = "arabic") {
     },
   };
 }
-const step = (page: Page, n: number) =>
-  page
-    .locator(".steps")
-    .getByRole("button")
-    .nth(n - 1);
+
 const arabic = (page: Page) => page.getByRole("textbox", { name: /^Arabe / });
 const french = (page: Page) =>
   page.getByRole("textbox", { name: /^Français / });
-async function atTop(page: Page) {
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-}
-
-for (const [name, viewport] of Object.entries({
-  "macbook-air-15": { width: 1710, height: 1107 },
-  "pixel-6": { width: 412, height: 915 },
-  "iphone-15": { width: 393, height: 852 },
-})) {
-  test(`${name}: validation, previous pages and invalidation respect the workflow`, async ({
+for (const viewport of [
+  { width: 393, height: 852 },
+  { width: 412, height: 915 },
+  { width: 1440, height: 932 },
+]) {
+  test(`one page keeps corrected Arabic readable and exports blocked during translation at ${viewport.width}px`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport);
-    const state = await workflow(page);
-    await expect(step(page, 2)).toHaveAttribute("aria-current", "step");
-    await expect(step(page, 3)).toBeDisabled();
-    await expect(step(page, 4)).toBeDisabled();
-    await arabic(page).last().fill("التصحيح الأخير قبل الترجمة");
-    await page
-      .getByRole("button", { name: "Valider et traduire", exact: true })
-      .click();
-    await expect(page).toHaveURL(/\/traduire$/);
-    await atTop(page);
-    expect(state.writes).toEqual(["save:arabic", "advance:arabic"]);
+    const state = await workflow(page, "translating");
+    await expect(page).toHaveURL(/\/projets\/fixture$/);
+    await expect(page.locator(".steps")).toHaveCount(0);
+    await expect(page.locator(".readonly-arabic")).toHaveCount(18);
     await expect(arabic(page)).toHaveCount(0);
     await expect(french(page)).toHaveCount(0);
-    await expect(step(page, 2)).toBeEnabled();
-    await expect(step(page, 3)).toHaveAttribute("aria-current", "step");
-    await expect(step(page, 4)).toBeDisabled();
-    await page.screenshot({
-      path: `test-results/workflow-${name}-waiting.png`,
-      fullPage: true,
-    });
-    await step(page, 2).click();
-    await expect(page).toHaveURL(/\/corriger$/);
-    await expect(
-      page.getByText("lecture seule", { exact: false }),
-    ).toBeVisible();
-    await expect(arabic(page)).toHaveCount(0);
-    await expect(page.locator(".readonly-arabic")).toHaveCount(18);
-    await expect(step(page, 3)).toBeEnabled();
-    await page.reload();
-    await expect(page).toHaveURL(/\/corriger$/);
-    await expect(page.locator(".readonly-arabic")).toHaveCount(18);
-    await page.screenshot({
-      path: `test-results/workflow-${name}-readonly.png`,
-    });
-    state.finish();
-    // Completion must not forcibly navigate away from the Arabic page being read.
-    await expect(arabic(page)).toHaveCount(18);
-    await expect(page).toHaveURL(/\/corriger$/);
-    await expect(french(page)).toHaveCount(0);
-    await step(page, 3).click();
-    await atTop(page);
-    await expect(french(page)).toHaveCount(18);
-    await expect(step(page, 4)).toBeDisabled();
-    await french(page).last().fill("Traduction relue avant validation.");
-    await page
-      .getByRole("button", { name: "Valider et exporter", exact: true })
-      .click();
-    await expect(page).toHaveURL(/\/exporter$/);
-    await atTop(page);
-    await expect(step(page, 4)).toBeEnabled();
     await expect(
       page.getByRole("button", { name: "Créer la vidéo", exact: true }),
-    ).toBeVisible();
-    // Editing French after approval revokes export, even via a previously valid URL.
-    await step(page, 3).click();
-    await french(page).first().fill("Une retouche après validation.");
-    await french(page).first().blur();
-    await expect(step(page, 4)).toBeDisabled();
-    await page.goto("/projets/fixture/exporter");
-    await expect(page).toHaveURL(/\/traduire$/);
-    // Editing Arabic keeps the existing French accessible; only export needs review again.
-    await step(page, 2).click();
-    await arabic(page).first().fill("تصحيح جديد بعد الترجمة");
-    await arabic(page).first().blur();
-    await expect(step(page, 3)).toBeEnabled();
-    await expect(step(page, 4)).toBeDisabled();
-    await expect(french(page)).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Valider et traduire", exact: true }),
     ).toHaveCount(0);
-    await page.goto("/projets/fixture/traduire");
-    await expect(page).toHaveURL(/\/traduire$/);
+    state.finish();
     await expect(french(page)).toHaveCount(18);
-    await expect(french(page).first()).toHaveValue(
-      state.project.segments[0].french,
-    );
-    await page.goBack();
-    await expect(page).toHaveURL(/\/corriger$/);
-    expect(state.writes.filter((w) => w.startsWith("advance:"))).toEqual([
-      "advance:arabic",
-      "advance:review",
-    ]);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBeTruthy();
+    await expect(
+      page.getByRole("button", { name: "Créer la vidéo", exact: true }),
+    ).toBeEnabled();
   });
 }
-
-test("translation waiting, failure, cancellation and retry never expose partial fields or export", async ({
+test("waiting, failure, cancellation and retry never unlock partial French", async ({
   page,
 }) => {
   const state = await workflow(page, "translating");
@@ -214,84 +137,88 @@ test("translation waiting, failure, cancellation and retry never expose partial 
     state.job.state = status;
     state.job.message = `État de test : ${status}`;
     await expect(page.locator(".job")).toContainText(state.job.message);
-    await expect(arabic(page)).toHaveCount(0);
     await expect(french(page)).toHaveCount(0);
-    await expect(step(page, 4)).toBeDisabled();
+    await expect(arabic(page)).toHaveCount(0);
   }
   await page.getByRole("button", { name: "Réessayer", exact: true }).click();
-  await expect(page.locator(".job")).toContainText("Traduction en attente");
   await page.getByRole("button", { name: "Annuler", exact: true }).click();
   await expect(
     page.getByText("Traitement annulé.", { exact: false }),
   ).toBeVisible();
-  await expect(arabic(page)).toHaveCount(0);
   await expect(french(page)).toHaveCount(0);
-  await expect(step(page, 4)).toBeDisabled();
   await page.getByRole("button", { name: "Reprendre", exact: true }).click();
   state.finish();
   await expect(french(page)).toHaveCount(18);
-  await expect(step(page, 4)).toBeDisabled();
 });
-
-test("step navigation flushes drafts and refuses to leave after a failed save", async ({
+test("leaving the page flushes edits and a failed save retains the draft", async ({
   page,
 }) => {
-  const state = await workflow(page);
-  await arabic(page).first().fill("حفظ قبل تغيير الصفحة");
-  await step(page, 1).click();
-  await expect(page).toHaveURL(/\/preparer$/);
-  expect(state.writes).toEqual(["save:arabic"]);
-  await expect(
-    page.getByRole("heading", { name: "Préparation terminée" }),
-  ).toBeVisible();
-  await expect(arabic(page)).toHaveCount(0);
-  await expect(step(page, 3)).toBeDisabled();
+  const state = await workflow(page, "translating");
+  state.finish();
+  await french(page).first().fill("Une retouche conservée.");
+  await page
+    .getByRole("button", { name: "← Mes projets", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/projets$/);
+  expect(state.writes).toEqual(["save:french"]);
   await page.goBack();
-  await expect(page).toHaveURL(/\/corriger$/);
-  await expect(arabic(page).first()).toHaveValue("حفظ قبل تغيير الصفحة");
+  await expect(french(page).first()).toHaveValue("Une retouche conservée.");
   state.rejectSave();
-  await arabic(page).first().fill("مسودة محفوظة في المتصفح");
-  await step(page, 1).click();
-  await expect(
-    page.getByText("Navigation interrompue", { exact: false }),
-  ).toBeVisible();
-  await expect(page).toHaveURL(/\/corriger$/);
-  await expect(arabic(page).first()).toHaveValue("مسودة محفوظة في المتصفح");
-  expect(state.writes).toEqual(["save:arabic"]);
+  await french(page).first().fill("Derniers caractères à préserver.");
+  await page
+    .getByRole("button", { name: "← Mes projets", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/projets\/fixture$/);
+  await expect(french(page).first()).toHaveValue(
+    "Derniers caractères à préserver.",
+  );
+  await expect(page.getByRole("alert").first()).toBeVisible();
 });
-
-test("every premature direct URL is guarded without starting work", async ({
+test("legacy future URLs never reveal raw transcripts or unlock export", async ({
   page,
 }) => {
-  test.setTimeout(60000);
-  const state = await workflow(page);
-  const slugs = ["preparer", "corriger", "traduire", "exporter"];
-  for (const [stage, current] of Object.entries({
-    upload: 0,
-    preparing: 0,
-    transcribing: 0,
-    cleaning: 0,
-    arabic: 1,
-    translating: 2,
-    review: 2,
-    ready: 3,
-  })) {
+  const state = await workflow(page, "cleaning");
+  for (const stage of [
+    "upload",
+    "preparing",
+    "transcribing",
+    "cleaning",
+    "translating",
+  ]) {
     state.project.stage = stage;
-    for (let next = current + 1; next < slugs.length; next++) {
-      await page.goto(`/projets/fixture/${slugs[next]}`);
-      await expect(page).toHaveURL(new RegExp(`/${slugs[current]}$`));
-      for (let i = 0; i < slugs.length; i++) {
-        if (i <= current) await expect(step(page, i + 1)).toBeEnabled();
-        else await expect(step(page, i + 1)).toBeDisabled();
-      }
+    for (const slug of ["corriger", "traduire", "exporter"]) {
+      await page.goto(`/projets/fixture/${slug}`);
+      await expect(page).toHaveURL(/\/projets\/fixture$/);
+      await expect(arabic(page)).toHaveCount(0);
+      await expect(french(page)).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Créer la vidéo", exact: true }),
       ).toHaveCount(0);
-      if (current === 0 || stage === "translating") {
-        await expect(arabic(page)).toHaveCount(0);
-        await expect(french(page)).toHaveCount(0);
-      }
     }
   }
   expect(state.writes).toEqual([]);
+});
+
+test("starting export keeps the reader at the bottom of the same page", async ({
+  page,
+}) => {
+  const state = await workflow(page, "translating");
+  state.finish();
+  await expect(french(page)).toHaveCount(18);
+  await page.route("**/api/projects/fixture/exports", (route) =>
+    route.fulfill({ json: {} }),
+  );
+  const create = page.getByRole("button", {
+    name: "Créer la vidéo",
+    exact: true,
+  });
+  await create.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  expect(before).toBeGreaterThan(500);
+  await create.click();
+  await expect.poll(() => state.project.stage).toBe("ready");
+  await expect
+    .poll(() => page.evaluate(() => scrollY))
+    .toBeGreaterThan(before - 80);
+  await expect(page).toHaveURL(/\/projets\/fixture$/);
 });

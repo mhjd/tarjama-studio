@@ -1,0 +1,10 @@
+?   	tarjama/web/cmd/fixture	[no test files]
+?   	tarjama/web/cmd/media-diagnostic	[no test files]
+?   	tarjama/web/cmd/references	[no test files]
+?   	tarjama/web/cmd/research-check	[no test files]
+?   	tarjama/web/cmd/review-backfill	[no test files]
+ok  	tarjama/web/cmd/tarjama	0.006s
+ok  	tarjama/web/cmd/text-benchmark	0.011s
+ok  	tarjama/web/cmd/ui-review	0.191s
+ok  	tarjama/web/internal/references	0.009s
+ok  	tarjama/web/internal/research	0.137s

@@ -92,7 +92,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 }
 func (s *Store) Ready(ctx context.Context) error {
 	var applied bool
-	e := s.DB.QueryRow(ctx, "SELECT count(*)=3 FROM schema_migrations WHERE name IN ('004_text_attempts.sql','005_oidc_sessions.sql','006_personalization.sql')").Scan(&applied)
+	e := s.DB.QueryRow(ctx, "SELECT count(*)=4 FROM schema_migrations WHERE name IN ('004_text_attempts.sql','005_oidc_sessions.sql','006_personalization.sql','007_dubbing.sql')").Scan(&applied)
 	if e != nil {
 		return e
 	}

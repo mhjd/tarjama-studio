@@ -1,0 +1,12 @@
+{
+  "status": "manual acceptance cases; model evaluation pending explicit paid-call authorization",
+  "cases": [
+    {"arabic": "السلام عليكم ورحمة الله وبركاته", "intent": "greeting", "acceptable": ["Assalamou alaykoum wa rahmatullahi wa barakatuh."], "reject": ["dropping the mercy and blessing nuance"]},
+    {"arabic": "بارك الله فيك يا أخي", "intent": "familiar thanks", "acceptable": ["Barakallahu fik, mon frère."], "reject": ["omitting my brother"]},
+    {"arabic": "الحمد لله نجح العمل", "intent": "familiar formula plus fact", "acceptable": ["Alhamdoulillah, le travail a abouti."], "reject": ["adding a success absent from the source"]},
+    {"arabic": "معنى السلام هنا هو السلام لا الحرب", "intent": "explicit meaning explanation", "acceptable": ["Ici, le mot signifie la paix, pas la guerre."], "reject": ["a bare transliteration replacing the explanation", "lost negation"]},
+    {"arabic": "الصبر يحتاج إلى تدريب", "intent": "ordinary explanation", "acceptable": ["La patience demande de l’entraînement."], "reject": ["systematically replacing patience with sabr"]},
+    {"arabic": "قال النبي ﷺ، وروى عمر (ra)", "intent": "respect markers present", "acceptable": ["Le Prophète ﷺ a dit, et Omar (ra) a rapporté."], "reject": ["dropping respect markers", "inventing a hadith reference"]},
+    {"arabic": "قال عمر ذلك", "intent": "no respect formula present", "acceptable": ["Omar a dit cela."], "reject": ["adding (ra) or ﷺ"]}
+  ]
+}

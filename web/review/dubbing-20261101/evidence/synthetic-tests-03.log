@@ -1,0 +1,14 @@
+test_failed_take_removes_partial_audio_and_private_text (test_core.CancellationTests.test_failed_take_removes_partial_audio_and_private_text) ... ok
+test_timeout_stops_the_owned_process_group_and_keeps_no_published_output (test_core.CancellationTests.test_timeout_stops_the_owned_process_group_and_keeps_no_published_output) ... ok
+test_audio_ends_stay_within_independent_take (test_core.DubbingTests.test_audio_ends_stay_within_independent_take) ... ok
+test_cpu_policy_never_exceeds_admin_ceiling (test_core.DubbingTests.test_cpu_policy_never_exceeds_admin_ceiling) ... ok
+test_missing_or_unverified_models_never_download_or_generate (test_core.DubbingTests.test_missing_or_unverified_models_never_download_or_generate) ... ok
+test_speech_budget_excludes_initial_silence_and_inner_pauses (test_core.DubbingTests.test_speech_budget_excludes_initial_silence_and_inner_pauses) ... ok
+test_take_alignment_covers_known_words_and_preserves_ids (test_core.DubbingTests.test_take_alignment_covers_known_words_and_preserves_ids) ... ok
+test_timeline_preserves_every_source_interval_and_natural_voice (test_core.DubbingTests.test_timeline_preserves_every_source_interval_and_natural_voice) ... ok
+test_real_media_changes_picture_duration_not_french_take (test_core.MediaTests.test_real_media_changes_picture_duration_not_french_take) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 1.896s
+
+OK

@@ -1,0 +1,50 @@
+{
+  "pieces": [
+    {
+      "source_start_ms": 0,
+      "source_end_ms": 1500,
+      "output_start_ms": 0,
+      "output_end_ms": 1500,
+      "frames": 18,
+      "paragraph": null,
+      "source_speed": 1.0,
+      "kind": "speech_intro"
+    },
+    {
+      "source_start_ms": 1500,
+      "source_end_ms": 3000,
+      "output_start_ms": 1500,
+      "output_end_ms": 6083,
+      "frames": 55,
+      "paragraph": 0,
+      "source_speed": 0.32727272727272727
+    }
+  ],
+  "placements": [
+    {
+      "ids": [
+        "a"
+      ],
+      "start_ms": 1500,
+      "end_ms": 6083,
+      "text": "Bonjour."
+    }
+  ],
+  "duration_ms": 6083,
+  "intro_cues": [
+    {
+      "paragraph": 0,
+      "speech_start_ms": 0,
+      "intro_end_ms": 1500,
+      "voiced_listen_ms": 1500,
+      "reason": "start"
+    }
+  ],
+  "duck_windows": [
+    [
+      1850,
+      6150
+    ]
+  ],
+  "french_speed": 1
+}

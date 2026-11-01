@@ -1,0 +1,28 @@
+package studio
+
+import "testing"
+
+func TestDubbingOperationKeyBindsSnapshot(t *testing.T) {
+	w := DubbingWork{ID: "job", Owner: "owner", ProjectID: "project", Voice: "4482", Quality: "high", Recipe: "recipe", Version: 2, Generation: 3, Phase: "align", Ordinal: 1}
+	first, err := dubbingOperationKey(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := dubbingOperationKey(w)
+	if err != nil || first != again {
+		t.Fatal("unstable key")
+	}
+	changes := []func(*DubbingWork){func(v *DubbingWork) { v.Owner = "other" }, func(v *DubbingWork) { v.ProjectID = "other" }, func(v *DubbingWork) { v.ID = "other" }, func(v *DubbingWork) { v.Version++ }, func(v *DubbingWork) { v.Generation++ }, func(v *DubbingWork) { v.Voice = "1770" }, func(v *DubbingWork) { v.Quality = "low" }, func(v *DubbingWork) { v.Recipe = "updated" }, func(v *DubbingWork) { v.Phase = "render" }, func(v *DubbingWork) { v.Ordinal++ }}
+	for _, change := range changes {
+		v := w
+		change(&v)
+		k, e := dubbingOperationKey(v)
+		if e != nil || k == first {
+			t.Fatal("identity change did not change key", e)
+		}
+	}
+	w.Phase = "arbitrary"
+	if _, err := dubbingOperationKey(w); err == nil {
+		t.Fatal("invalid phase accepted")
+	}
+}

@@ -16,9 +16,10 @@ Les textes des comptes, modèles, caches et médias du Mac n'ont pas été impor
   de mesures suffisantes, algorithmes de recalage/mixage/alignement et adaptateurs
   locaux sans téléchargement automatique.
 - **Pas encore opérationnel** : aucun driver raccordé au courtier pour enchaîner
-  ces opérations, aucune synthèse Qwen ni exécution Whisper Base réelle sur ce
-  VPS dans cette livraison, aucune comparaison des trois clones, aucun second
-  téléchargement doublé dans l'UI. La case est visible mais désactivée, et l'API
+  ces opérations, aucun second téléchargement doublé dans l'UI. Les essais réels Qwen,
+  Whisper et la comparaison des clones sont documentés dans
+  `web/review/tts-qualification-20261101/README.md` ; ils ne constituent pas
+  un worker de production. La case est visible mais désactivée, et l'API
   refuse `dub=true` avant de créer des travaux. Aucun flag client ne l'active.
   Ne pas confondre cette préparation avec une fonctionnalité de doublage livrée.
 
@@ -27,8 +28,8 @@ Les textes des comptes, modèles, caches et médias du Mac n'ont pas été impor
 `internal/studio/dubbing.go` porte les paragraphes : phrases entières, cibles
 souples de 60 s source/700 caractères, pause de 1,5 s, rejet d'une phrase de
 plus de 4 000 caractères. C'est une partition **vocale**, pas celle des captions.
-Les trois voix sont une liste provisoire issue des choix du propriétaire ;
-4482 est le choix par défaut, 1770 et 6318 les deux autres candidates.
+Les trois voix ont été comparées sur des rendus courts ; le propriétaire a choisi
+4482 par défaut. 1770 et 6318 restent les deux autres options.
 
 `timing.py` et `speech.py` reprennent les fonctions pures des prototypes :
 1,5 seconde de parole originale réellement détectée avant le français, nouvelle
@@ -46,7 +47,7 @@ comparaisons normalisées ne réécrivent jamais le texte affiché. Réinitialis
 modèle local uniquement, têtes d'alignement multilingues, texte connu et analyse
 de chaque prise. Un facteur de vitesse peut être utilisé **pour l'analyse
 seulement**, comme dans le prototype. L'audio livré au spectateur ne le subit pas.
-Cette adaptation n'a pas encore été qualifiée sur un vrai modèle.
+Le profil administré Whisper Base a été qualifié sur les prises réelles ; cet adaptateur Python distinct n’a pas été utilisé pour ces essais.
 
 `media.py` prépare les pièces recalées et l'assemblage documentaire. Il évite le
 `mix.wav` PCM complet du prototype en mixant directement au mux final H.264/AAC.
@@ -54,7 +55,7 @@ Les crédits CML-TTS/Kyutai/CC-BY et l'indication de synthèse sont dans les
 métadonnées MP4. Le caller de confiance doit produire `subtitles.ass` avec S1
 **après** l'alignement sur la voix, avant `final_mux`. Ne pas utiliser le vieux
 regroupement `studio.ASS` du pont CLI et ne pas rendre les paragraphes entiers
-comme des sous-titres. Cette liaison S1→caption doublée reste à raccorder au driver.
+comme des sous-titres. Cette liaison S1→caption doublée a été exercée par le script de qualification ; elle reste à raccorder au worker.
 
 `runtime.py` prépare un adaptateur llama.cpp CPU avec actifs locaux à empreinte
 SHA256 obligatoire, référence clonée connue, langue française, température 0,3,
@@ -104,11 +105,13 @@ média requiert FFmpeg/libass ; il est rejoué dans une image locale immuable av
 Les intervalles de parole sont synthétiques dans ce test : aucune conclusion
 sur la qualité de VAD, Whisper, des voix ou leur intelligibilité n'en découle.
 
-Avant activation, obtenir le moteur/poids existants et un profil séparé validé,
-mesurer le parcours complet sur plusieurs vrais extraits, comparer les trois
-clones, vérifier les transcriptions de référence à l'écoute, puis raccorder le
-driver et les deux téléchargements, l'ETA et la rétention. Ne pas activer le
+Avant activation, provisionner le profil applicatif privé, qualifier l’image de
+rendu et les limites, puis raccorder le driver et les deux téléchargements,
+l’ETA et la rétention. Les références audio ont été comparées sur des extraits
+courts ; le profil actuel n’utilise pas les transcriptions de référence. Ne pas activer le
 bouton uniquement parce que les tests synthétiques passent.
 
 Voir `docs/WEB_REVIEW_DUBBING_20261101.md` et
 `docs/DUBBING_ADMIN_REQUEST_20261101.md`. Aucun déploiement autorisé ici.
+
+Depuis la qualification, la proposition administrateur et le contrat candidat sont décrits dans `docs/DUBBING_BROKER_CONTRACT_DRAFT_20261101.md`. Le transport mTLS préparé et la clé idempotente de phase sont testés localement, mais ne sont pas raccordés au worker ; aucun profil applicatif ne les expose encore.

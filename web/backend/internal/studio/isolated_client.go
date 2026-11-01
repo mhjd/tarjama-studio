@@ -387,3 +387,23 @@ func (c *IsolatedClient) download(ctx context.Context, id, name, path string, ma
 	}
 	return got, nil
 }
+
+// NewIsolatedMTLSClient is reserved for an administratively provisioned
+// private broker. It fails closed when the separate worker identity is absent;
+// it does not enable a service or grant it network access.
+func NewIsolatedMTLSClient(address, token, caFile, certFile, keyFile string) (*IsolatedClient, error) {
+	if certFile == "" || keyFile == "" {
+		return nil, errors.New("Identité TLS du worker indisponible")
+	}
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil || len(cert.Certificate) == 0 {
+		return nil, errors.New("Identité TLS du worker invalide")
+	}
+	client, err := NewIsolatedClient(address, token, caFile)
+	if err != nil {
+		return nil, err
+	}
+	transport := client.HTTP.Transport.(*http.Transport)
+	transport.TLSClientConfig.Certificates = []tls.Certificate{cert}
+	return client, nil
+}

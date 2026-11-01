@@ -1,0 +1,126 @@
+{
+  "method": "Real pre-existing Qwen takes and real original audio; intentionally unrelated",
+  "limits": [
+    "No model inference",
+    "No known-text Whisper alignment",
+    "No linguistic or subjective quality evaluation",
+    "No VAD qualification"
+  ],
+  "cases": [
+    {
+      "source_offset_seconds": 300,
+      "reference_voice": "unknown",
+      "tts_and_asr_executed": false,
+      "audio_text_correspondence_verified": false,
+      "activity_detector": "ffmpeg silencedetect; not a voice activity detector",
+      "source_seconds": 10,
+      "phases_seconds": {
+        "extract": 2.08,
+        "energy_detection": 0.26,
+        "retime_and_assembly": 1.765,
+        "mix_and_encode": 2.423,
+        "decode_check": 0.204
+      },
+      "french_voice_seconds": 11.44,
+      "source_active_ms": 6873,
+      "french_active_ms": 9415,
+      "output_seconds": 13.5,
+      "voice_slot_seconds": 11.45,
+      "intro": [
+        {
+          "paragraph": 0,
+          "speech_start_ms": 0,
+          "intro_end_ms": 1500,
+          "voiced_listen_ms": 1500,
+          "reason": "start"
+        }
+      ],
+      "source_speeds": [
+        1.0,
+        0.708
+      ],
+      "peak_working_bytes_observed": 6606888,
+      "mp4_bytes": 500963,
+      "cpu_seconds_children": 10.548,
+      "elapsed_seconds": 6.733,
+      "max_child_rss_kib": 241436
+    },
+    {
+      "source_offset_seconds": 900,
+      "reference_voice": "unknown",
+      "tts_and_asr_executed": false,
+      "audio_text_correspondence_verified": false,
+      "activity_detector": "ffmpeg silencedetect; not a voice activity detector",
+      "source_seconds": 10,
+      "phases_seconds": {
+        "extract": 1.727,
+        "energy_detection": 0.26,
+        "retime_and_assembly": 2.369,
+        "mix_and_encode": 3.184,
+        "decode_check": 0.256
+      },
+      "french_voice_seconds": 13.36,
+      "source_active_ms": 5760,
+      "french_active_ms": 11106,
+      "output_seconds": 16.958,
+      "voice_slot_seconds": 13.366,
+      "intro": [
+        {
+          "paragraph": 0,
+          "speech_start_ms": 0,
+          "intro_end_ms": 3022,
+          "voiced_listen_ms": 1500,
+          "reason": "start"
+        }
+      ],
+      "source_speeds": [
+        0.994,
+        0.501
+      ],
+      "peak_working_bytes_observed": 8858702,
+      "mp4_bytes": 695261,
+      "cpu_seconds_children": 12.097,
+      "elapsed_seconds": 7.796,
+      "max_child_rss_kib": 241436
+    },
+    {
+      "source_offset_seconds": 1800,
+      "reference_voice": "unknown",
+      "tts_and_asr_executed": false,
+      "audio_text_correspondence_verified": false,
+      "activity_detector": "ffmpeg silencedetect; not a voice activity detector",
+      "source_seconds": 10,
+      "phases_seconds": {
+        "extract": 2.128,
+        "energy_detection": 0.251,
+        "retime_and_assembly": 1.969,
+        "mix_and_encode": 2.622,
+        "decode_check": 0.232
+      },
+      "french_voice_seconds": 13.28,
+      "source_active_ms": 9018,
+      "french_active_ms": 9879,
+      "output_seconds": 15.333,
+      "voice_slot_seconds": 13.283,
+      "intro": [
+        {
+          "paragraph": 0,
+          "speech_start_ms": 0,
+          "intro_end_ms": 1500,
+          "voiced_listen_ms": 1500,
+          "reason": "start"
+        }
+      ],
+      "source_speeds": [
+        1.0,
+        0.614
+      ],
+      "peak_working_bytes_observed": 7726259,
+      "mp4_bytes": 610326,
+      "cpu_seconds_children": 11.488,
+      "elapsed_seconds": 7.203,
+      "max_child_rss_kib": 241436
+    }
+  ],
+  "container_memory_peak_bytes": 229113856
+}

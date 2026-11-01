@@ -71,6 +71,43 @@ class DubbingTests(unittest.TestCase):
                 run.assert_not_called()
 
 
+class WhisperAdapterContractTests(unittest.TestCase):
+    def test_alignment_keeps_mel_bins_and_trims_time_axis(self):
+        # The actual model is unavailable here. This reproduces the documented
+        # (n_mels, n_frames) interface and catches an MLX/PyTorch axis mixup.
+        import contextlib
+        import sys
+        import types
+        from runtime import WhisperBaseAligner
+
+        audio = types.ModuleType("whisper.audio")
+        audio.N_FRAMES, audio.N_SAMPLES = 3000, 480000
+        audio.load_audio = lambda path: [0] * 16000
+        audio.log_mel_spectrogram = lambda samples, padding: types.SimpleNamespace(shape=(80, 3100))
+        def pad(mel, length, axis):
+            shape = list(mel.shape)
+            shape[axis] = length
+            return types.SimpleNamespace(shape=tuple(shape))
+        audio.pad_or_trim = pad
+        timing = types.ModuleType("whisper.timing")
+        def align(model, tokenizer, tokens, mel, frames):
+            self.assertEqual(mel.shape, (80, 3000))
+            self.assertEqual(frames, 100)
+            return [types.SimpleNamespace(word=" Bonjour", start=.1, end=.8, probability=.9)]
+        timing.find_alignment = align
+        timing.merge_punctuations = lambda *args: None
+        parent = types.ModuleType("whisper")
+        parent.__path__ = []
+        adapter = WhisperBaseAligner.__new__(WhisperBaseAligner)
+        adapter.model = types.SimpleNamespace(dims=types.SimpleNamespace(n_mels=80, n_text_ctx=448))
+        adapter.tokenizer = types.SimpleNamespace(encode=lambda text: [1], sot_sequence=[1, 2, 3])
+        adapter.torch = types.SimpleNamespace(inference_mode=contextlib.nullcontext)
+        with patch.dict(sys.modules, {"whisper": parent, "whisper.audio": audio, "whisper.timing": timing}), patch("runtime.bounded_run"):
+            words = adapter.align("take.wav", "Bonjour", "analysis.wav", 1)
+        self.assertEqual(words[0]["word"], " Bonjour")
+        self.assertEqual(words[0]["end"], .8)
+
+
 class MediaTests(unittest.TestCase):
     @unittest.skipUnless(__import__('shutil').which('ffmpeg'), 'FFmpeg required for synthetic media qualification')
     def test_real_media_changes_picture_duration_not_french_take(self):

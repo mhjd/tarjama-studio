@@ -6,10 +6,10 @@ nouvelle dépense. La branche locale reste `web-vps`. Lire
 
 Merci de fournir dans un emplacement lisible du compte codex :
 
-1. Les preuves conservées de l'essai du 18 octobre, le commit exact du moteur,
-   ses options réellement utilisées, les SHA256 des poids Q4 et de leur projection,
-   ainsi que les conditions effectives d'isolation. Il n'est pas nécessaire de
-   retrouver ces fichiers dans la branche d'expériences du Mac : ils n'y sont pas.
+1. Le commit du moteur, les options, les SHA256 des poids Q4 et de leur
+   projection ainsi que les conditions d'isolation, s'ils sont disponibles. Il
+   n'est pas nécessaire de retrouver l'ancien rapport pour poursuivre : trois
+   WAV de l'essai sont déjà accessibles sous `/home/codex/share/qwen3-tts-20261018/`.
 2. Un accès **en lecture seule via un profil isolé dédié**, aux modèles Qwen Base
    1.7B quantifiés et Whisper Base locaux déjà présents. Ni chmod global de
    l'annexe, ni copie de secrets, ni montage de toutes les données utilisateurs.
@@ -29,6 +29,13 @@ n'a été téléchargé. Les 6 services actifs Tarjama étaient prêts, révisio
 Mesure communiquée : 38,08 s de voix en 266,22 s de calcul à 2 vCPU/4 Gio,
 chargement inclus, soit ~6,99 s de calcul/s de **voix**, pas par seconde de vidéo.
 Elle ne mesure ni les trois clones, ni Whisper, le mixage ou le rendu complet.
+
+Depuis cette demande, trois passages réels de Sirat ont été mixés avec les trois
+prises Qwen déjà générées et entièrement décodés en conteneur borné. Les phrases
+ne sont pas appariées et le test ne valide ni la synthèse ni Whisper : voir
+`web/review/dubbing-real-audio-20261101/README.md` pour les chiffres. La recherche
+du chemin de l'ancien rapport ne doit pas bloquer l'intégration ; seuls les actifs
+et le profil effectifs manquent pour les mesures restantes.
 
 ## Campagne proposée après accès/profil autorisé
 

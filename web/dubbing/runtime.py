@@ -121,7 +121,11 @@ class WhisperBaseAligner:
         encoded = self.tokenizer.encode(" " + text.strip())
         if len(encoded) + len(self.tokenizer.sot_sequence) + 2 > self.model.dims.n_text_ctx:
             raise CLIError("Texte trop long pour l'alignement")
-        mel = pad_or_trim(log_mel_spectrogram(samples, padding=N_SAMPLES), N_FRAMES, axis=-2)
+        # PyTorch Whisper returns (mel bins, time frames), unlike the MLX
+        # prototype's layout. Pad the time axis, never the feature axis.
+        mel = pad_or_trim(log_mel_spectrogram(samples, padding=N_SAMPLES), N_FRAMES, axis=-1)
+        if tuple(mel.shape) != (self.model.dims.n_mels, N_FRAMES):
+            raise CLIError("Dimensions du spectrogramme Whisper invalides")
         with self.torch.inference_mode():
             words = find_alignment(self.model, self.tokenizer, encoded, mel, round(seconds * 100))
         merge_punctuations(words, "\"'“¿([{-", "\"'.。,，!！?？:：”)]}、")

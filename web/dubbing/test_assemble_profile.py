@@ -37,3 +37,24 @@ class AssembleProfileTests(unittest.TestCase):
             run(self.inputs, self.out, '4482')
         self.assertFalse((self.out/'result.mp4').exists())
         self.assertFalse((self.out/'manifest.json').exists())
+
+    def test_one_two_and_three_units(self):
+        original=json.loads((self.inputs/'manifest.json').read_text())['units']
+        for n in (1,2,3):
+            (self.inputs/'manifest.json').write_text(json.dumps({'version':1,'units':original[:n]}))
+            target=self.root/f'out-{n}'
+            result=run(self.inputs,target,'4482')
+            self.assertEqual(result['units'],n)
+            self.assertLess(result['size'],8*1024*1024)
+
+    def test_result_can_be_reused_as_input(self):
+        original=json.loads((self.inputs/'manifest.json').read_text())['units']
+        (self.inputs/'manifest.json').write_text(json.dumps({'version':1,'units':original[:2]}))
+        first=self.root/'first'; a=run(self.inputs,first,'4482')
+        second=self.root/'second-input';second.mkdir()
+        (first/'result.mp4').rename(second/'unit-0000.mp4')
+        (self.inputs/'unit-0002.mp4').rename(second/'unit-0001.mp4')
+        (second/'manifest.json').write_text(json.dumps({'version':1,'units':[{'size':a['size'],'sha256':a['sha256']},original[2]]}))
+        b=run(second,self.root/'second-out','4482')
+        self.assertAlmostEqual(b['duration_seconds'],1.5,delta=.2)
+        self.assertLess(b['size'],8*1024*1024)

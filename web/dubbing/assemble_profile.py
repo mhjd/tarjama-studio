@@ -6,7 +6,6 @@ reste responsable de la réservation, du tmpfs, des quotas et de l'annulation.
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 
@@ -15,7 +14,7 @@ from timing import CLIError
 
 MAX_UNIT = 8 * 1024 * 1024
 MAX_MANIFEST = 64 * 1024
-MAX_OUTPUT = 24 * 1024 * 1024
+MAX_OUTPUT = 8 * 1024 * 1024
 
 
 def run(inputs, outputs, voice):
@@ -29,7 +28,7 @@ def run(inputs, outputs, voice):
         data = json.loads(manifest.read_bytes())
     except (ValueError, UnicodeError):
         raise CLIError('Manifeste invalide') from None
-    if not isinstance(data, dict) or set(data) != {'version','units'} or type(data['version']) is not int or data['version'] != 1 or not isinstance(data['units'], list) or len(data['units']) != 3:
+    if not isinstance(data, dict) or set(data) != {'version','units'} or type(data['version']) is not int or data['version'] != 1 or not isinstance(data['units'], list) or not 1 <= len(data['units']) <= 3:
         raise CLIError('Manifeste invalide')
     target = outputs/'result.mp4'
     result_manifest = outputs/'manifest.json'
@@ -42,9 +41,7 @@ def run(inputs, outputs, voice):
             src = inputs/f'unit-{i:04d}.mp4'
             if src.is_symlink() or not src.is_file() or not isinstance(spec, dict) or set(spec) != {'size','sha256'} or type(spec['size']) is not int or not 0 < spec['size'] <= MAX_UNIT or src.stat().st_size != spec['size']:
                 raise CLIError('Entrée invalide')
-            with src.open('rb') as source, (work/src.name).open('xb') as dest:
-                shutil.copyfileobj(source, dest, 1024*1024)
-        result = assemble(work, data['units'], max_output_bytes=MAX_OUTPUT, voice_id=voice)
+        result = assemble(work, data['units'], max_output_bytes=MAX_OUTPUT, voice_id=voice, input_directory=inputs)
         with (work/'manifest.json').open('x', encoding='utf8') as handle:
             json.dump(result, handle, separators=(',', ':'))
             handle.flush(); os.fsync(handle.fileno())

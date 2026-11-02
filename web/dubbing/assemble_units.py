@@ -4,6 +4,7 @@ Les plafonds disque/CPU, la réservation et l'isolation sont la responsabilité
 obligatoire du profil administré. Ne constitue pas un exécuteur de production.
 """
 import hashlib
+from fractions import Fraction
 import json
 import math
 import os
@@ -46,7 +47,7 @@ def _probe(path):
         if v['codec_name'] != 'h264' or a['codec_name'] != 'aac':
             raise ValueError()
         duration = float(payload['format']['duration'])
-        if not math.isfinite(duration) or not 0 < duration <= 180:
+        if not math.isfinite(duration) or not 0 < duration <= 14400:
             raise ValueError()
         signature = (v['codec_name'], v['width'], v['height'], v['pix_fmt'], v['r_frame_rate'],
                      a['codec_name'], a['sample_rate'], a['channels'], a.get('channel_layout'))
@@ -55,7 +56,7 @@ def _probe(path):
         raise CLIError('Unité vidéo invalide ou illisible') from None
 
 
-def assemble(directory, fingerprints, *, max_output_bytes, voice_id="4482"):
+def assemble(directory, fingerprints, *, max_output_bytes, voice_id="4482", input_directory=None):
     """Assemble les seuls noms générés par le serveur unit-NNNN.mp4.
 
     Les limites ici ne remplacent pas un quota physique et une réservation. Les
@@ -63,6 +64,9 @@ def assemble(directory, fingerprints, *, max_output_bytes, voice_id="4482"):
     travail. N'accepte ni nom ni option FFmpeg fournis par un utilisateur.
     """
     directory = Path(directory)
+    input_directory = Path(input_directory) if input_directory is not None else directory
+    if any(c in str(input_directory.resolve()) for c in ("\n", "\r", "'", "\\")):
+        raise CLIError("Répertoire d’entrée invalide")
     if not isinstance(fingerprints, list) or not 1 <= len(fingerprints) <= MAX_UNITS:
         raise CLIError('Nombre d’unités invalide')
     if type(max_output_bytes) is not int or not 0 < max_output_bytes <= MAX_TOTAL_BYTES:
@@ -70,7 +74,7 @@ def assemble(directory, fingerprints, *, max_output_bytes, voice_id="4482"):
     credits = voice_credit(voice_id)
     signature, total, durations = None, 0, []
     for index, expected in enumerate(fingerprints):
-        path = directory / f'unit-{index:04d}.mp4'
+        path = input_directory / f'unit-{index:04d}.mp4'
         if path.is_symlink() or not path.is_file() or not isinstance(expected, dict) or set(expected) != {'size', 'sha256'}:
             raise CLIError('Identité d’unité invalide')
         size = path.stat().st_size
@@ -91,11 +95,19 @@ def assemble(directory, fingerprints, *, max_output_bytes, voice_id="4482"):
         with listing.open('x', encoding='ascii') as handle:
             os.chmod(listing, 0o600)
             for i in range(len(fingerprints)):
-                handle.write(f"file 'unit-{i:04d}.mp4'\n")
-        bounded_run(['ffmpeg','-nostdin','-v','error','-f','concat','-safe','1','-i',str(listing),
-                     '-map','0:v:0','-map','0:a:0','-c','copy','-movflags','+faststart',
+                path = (input_directory / f"unit-{i:04d}.mp4").resolve()
+                handle.write(f"file '{path}'\n")
+        # Re-encode at the input frame rate: repeated stream-copy concatenation
+        # can alter timestamp cadence, making its own outputs incompatible.
+        rate = Fraction(signature[4])
+        if not 1 <= rate <= 120:
+            raise CLIError('Cadence invalide')
+        bounded_run(['ffmpeg','-nostdin','-v','error','-f','concat','-safe','0','-protocol_whitelist','file,pipe','-i',str(listing),
+                     '-map','0:v:0','-map','0:a:0','-vf',f'fps={rate.numerator}/{rate.denominator}',
+                     '-c:v','libx264','-preset','fast','-crf','18','-threads','2','-pix_fmt','yuv420p',
+                     '-c:a','aac','-ar',signature[6],'-movflags','+faststart',
                      '-metadata','comment='+credits,'-fs',str(max_output_bytes),str(partial)], cwd=directory)
-        if not partial.is_file() or not 0 < partial.stat().st_size < max_output_bytes:
+        if not partial.is_file() or not 0 < partial.stat().st_size < max_output_bytes - min(65536, max_output_bytes // 4):
             raise CLIError('Sortie vide ou plafond atteint')
         out_signature, actual = _probe(partial)
         expected_duration = sum(durations)

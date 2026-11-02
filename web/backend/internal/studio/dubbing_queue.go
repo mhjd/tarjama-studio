@@ -124,3 +124,18 @@ func (s *Store) CancelDubbing(ctx context.Context, owner, pid, jid string) error
 	}
 	return nil
 }
+
+// LoadDubbingCheckpoint retrieves a previously committed unit only while the
+// calling worker still owns the current job and the source snapshot is valid.
+func (s *Store) LoadDubbingCheckpoint(ctx context.Context, w DubbingWork) (DubbingCheckpoint, error) {
+	var checkpoint DubbingCheckpoint
+	var raw []byte
+	err := s.DB.QueryRow(ctx, `SELECT u.checkpoint FROM dubbing_units u JOIN dubbing_jobs d ON d.id=u.job_id JOIN projects p ON p.id=d.project_id AND p.owner_id=d.owner_id WHERE d.id=$1 AND d.owner_id=$2 AND d.project_id=$3 AND d.state='running' AND d.lease=$4 AND d.lease_until>now() AND d.source_version=$5 AND d.generation=$6 AND d.source_version=(p.document->>'version')::bigint AND d.generation=(p.document->>'generation')::bigint AND u.ordinal=$7 AND u.phase=$8`, w.ID, w.Owner, w.ProjectID, w.Lease, w.Version, w.Generation, w.Ordinal, w.Phase).Scan(&raw)
+	if err != nil {
+		return checkpoint, err
+	}
+	if json.Unmarshal(raw, &checkpoint) != nil || !validSHA(checkpoint.ArtifactSHA256) {
+		return DubbingCheckpoint{}, errors.New("Checkpoint de doublage invalide")
+	}
+	return checkpoint, nil
+}

@@ -105,12 +105,26 @@ func TestDubbingQueueResumesShortUnitsAndDiscardsStaleResults(t *testing.T) {
 	if err != nil || resumed.Phase != "align" {
 		t.Fatal("completed take repeated", resumed, err)
 	}
+	previous := resumed
+	previous.Phase = "synthesize"
+	loaded, err := s.LoadDubbingCheckpoint(ctx, previous)
+	if err != nil || loaded.ArtifactSHA256 != checkpoint.ArtifactSHA256 {
+		t.Fatal("valid checkpoint unavailable", err)
+	}
+	foreign := previous
+	foreign.Owner = "foreign"
+	if _, err = s.LoadDubbingCheckpoint(ctx, foreign); err == nil {
+		t.Fatal("foreign checkpoint exposed")
+	}
 	if _, err = s.DB.Exec(ctx, "UPDATE dubbing_jobs SET lease_until=now()-interval '1 second' WHERE id=$1", resumed.ID); err != nil {
 		t.Fatal(err)
 	}
 	replacement, err := s.ClaimDubbing(ctx)
 	if err != nil || replacement.Lease == resumed.Lease || replacement.Phase != "align" {
 		t.Fatal(replacement, err)
+	}
+	if _, err = s.LoadDubbingCheckpoint(ctx, previous); err == nil {
+		t.Fatal("stale lease read checkpoint")
 	}
 	if err = s.RecordDubbingUnit(ctx, resumed, checkpoint, time.Second); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale lease published", err)

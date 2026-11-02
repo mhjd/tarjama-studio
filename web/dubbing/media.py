@@ -122,6 +122,14 @@ def render_natural_documentary(source, raw_takes, groups, natural_seconds,
             "duck_windows":duck_windows(mapped,french_speech),"french_speed":1}
 
 
+def voice_credit(voice_id):
+    references={"4482":"4482_3103_000063-0001_enhanced.wav","1770":"1770_1028_000036-0002_enhanced.wav","6318":"6318_7016_000027-0002_enhanced.wav"}
+    if voice_id not in references: raise CLIError("Référence vocale inconnue")
+    return ("Synthetic French voice: Qwen3-TTS (Apache-2.0). Reference: CML-TTS, Oliveira et al. (2023), "
+             "enhanced by Kyutai/ai-coustics; CC-BY-4.0 https://creativecommons.org/licenses/by/4.0/ ; "
+             "https://huggingface.co/kyutai/tts-voices/blob/323332d33f997de8394f24a193e1a76df720e01a/cml-tts/fr/"+references[voice_id])
+
+
 def final_mux(directory, windows, *, bed_db=-24, voice_id="4482"):
     """S1 ASS must already be prepared from voice-aligned cues by the Go service.
 
@@ -132,11 +140,7 @@ def final_mux(directory, windows, *, bed_db=-24, voice_id="4482"):
     directory=Path(directory)
     if not (directory/'subtitles.ass').is_file() or (directory/'dubbed.mp4').exists():
         raise CLIError("Sous-titres requis et sortie neuve attendue")
-    references={"4482":"4482_3103_000063-0001_enhanced.wav","1770":"1770_1028_000036-0002_enhanced.wav","6318":"6318_7016_000027-0002_enhanced.wav"}
-    if voice_id not in references: raise CLIError("Référence vocale inconnue")
-    credits=("Synthetic French voice: Qwen3-TTS (Apache-2.0). Reference: CML-TTS, Oliveira et al. (2023), "
-             "enhanced by Kyutai/ai-coustics; CC-BY-4.0 https://creativecommons.org/licenses/by/4.0/ ; "
-             "https://huggingface.co/kyutai/tts-voices/blob/323332d33f997de8394f24a193e1a76df720e01a/cml-tts/fr/"+references[voice_id])
+    credits = voice_credit(voice_id)
     duck=duck_windows_expression(windows,bed_db)
     graph=(f"[0:a:0]loudnorm=I=-20:TP=-3:LRA=11,aresample={RATE},asetnsamples=n=480:p=0,"
            f"volume='{duck}':eval=frame[bed];"

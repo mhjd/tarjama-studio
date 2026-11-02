@@ -19,3 +19,11 @@ Deux tests synthétiques de ce point d'entrée ont réussi hors réseau dans l'i
 - Préparer ultérieurement le chemin mTLS depuis un worker de qualification isolé dans Kubernetes, avec les refus de certificats, de tenant et d'autres pods. Le listener loopback actuel n'est pas accessible depuis un pod distinct.
 
 Le driver Go complet, l'assemblage long, les sorties utilisateurs, l'estimation et un test de bout en bout applicatif ne sont pas terminés. Ne pas activer le doublage sur la seule base de cette qualification. Aucun déploiement ni appel IA payant n'a eu lieu.
+
+## Complément après investigation administrateur
+
+`RECOVERY-INVESTIGATION-20261102.md` confirme que l'annulation initiale a précédé l'erreur de la reprise et que le client initial avait reçu SIGKILL. La cause reste inconnue : les traces ne permettent pas de distinguer une demande d'annulation d'un garde-fou ou d'une erreur de mesure. Un second essai indépendant par l'administrateur a réussi : SIGKILL du client, reprise avec le même identifiant, résultats vérifiés et ACK, sans seuil franchi dans les mesures échantillonnées. Cela ne corrige pas ni n'explique l'incident initial. Une journalisation privée bornée du motif d'annulation reste nécessaire pour une prochaine occurrence.
+
+Le client de qualification ne demande plus l'annulation sur une erreur réseau ou de traitement inattendue : il conserve l'identifiant pour une reprise. Une interruption explicite ou un délai local dépassé demande toujours l'annulation et attend un état terminal. Ce comportement reste propre au script de qualification et ne remplace pas l'exécuteur applicatif ni ses tests de panne.
+
+Le profil d'assemblage candidat supprime aussi une première sortie si la publication de sa seconde sortie échoue normalement ; un arrêt brutal reste à gérer par le nettoyage du répertoire privé par le courtier. Trois tests isolés du point d'entrée passent, dont cette panne simulée. Le profil et l'image restent non installés.

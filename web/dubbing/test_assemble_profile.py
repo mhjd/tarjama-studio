@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from assemble_profile import run
 from timing import CLIError
 
@@ -26,3 +27,13 @@ class AssembleProfileTests(unittest.TestCase):
         (self.inputs/'manifest.json').write_text(json.dumps({'version':1,'units':[],'path':'/etc/passwd'}))
         with self.assertRaises(CLIError): run(self.inputs,self.out,'4482')
         self.assertFalse((self.out/'result.mp4').exists())
+
+    def test_second_publication_failure_removes_first(self):
+        original = Path.replace
+        def fail_manifest(path, destination):
+            if path.name == 'manifest.json': raise OSError('simulated failure')
+            return original(path, destination)
+        with patch.object(Path, 'replace', fail_manifest), self.assertRaises(OSError):
+            run(self.inputs, self.out, '4482')
+        self.assertFalse((self.out/'result.mp4').exists())
+        self.assertFalse((self.out/'manifest.json').exists())

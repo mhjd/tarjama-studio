@@ -89,6 +89,7 @@ def main():
     if set(profiles) != {'tarjama-tts-qwen-v1','tarjama-tts-whisper-v1'}:
         raise ValueError('Profils de qualification inattendus')
     active = None
+    cancel_on_exit = False
     def interrupt(signum,frame):
         raise KeyboardInterrupt()
     signal.signal(signal.SIGTERM, interrupt)
@@ -176,8 +177,14 @@ def main():
                 obj('POST',path+'/ack',{});task['complete']=True
                 save();active=None
                 print('TERMINÉ',task_name,'secondes',task['elapsed_seconds'],flush=True)
+    except (KeyboardInterrupt, TimeoutError):
+        cancel_on_exit = True
+        raise
     finally:
-        if active:
+        # A network failure or a client crash must not silently cancel a
+        # valid job. Only explicit interruption and the local deadline ask
+        # the broker to cancel; other failures retain the id for recovery.
+        if active and cancel_on_exit:
             try:
                 job=obj('GET',active)
                 if job['state'] in ('queued','running','staging'):

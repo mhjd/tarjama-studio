@@ -50,11 +50,23 @@ def run(inputs, outputs, voice):
             handle.flush(); os.fsync(handle.fileno())
         # Publication belongs to the broker's private output mount, not a user
         # project. The worker must validate and atomically publish before ACK.
-        (work/'assembled.mp4').replace(target)
-        (work/'manifest.json').replace(result_manifest)
-        fd = os.open(outputs, os.O_RDONLY)
-        try: os.fsync(fd)
-        finally: os.close(fd)
+        # The two files do not form an atomic transaction. On a normal error,
+        # remove any member already published; a broker must treat a crashed
+        # container as failed and clean its entire private output mount.
+        video_published = False
+        manifest_published = False
+        try:
+            (work/'assembled.mp4').replace(target)
+            video_published = True
+            (work/'manifest.json').replace(result_manifest)
+            manifest_published = True
+            fd = os.open(outputs, os.O_RDONLY)
+            try: os.fsync(fd)
+            finally: os.close(fd)
+        except BaseException:
+            if manifest_published: result_manifest.unlink(missing_ok=True)
+            if video_published: target.unlink(missing_ok=True)
+            raise
     return result
 
 

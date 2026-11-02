@@ -15,3 +15,16 @@ func TestBrokerAlignmentValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestDubbingPendingRemoteStates(t *testing.T) {
+	for _, state := range []string{"staging", "queued", "starting", "running", "collecting", "cleaning"} {
+		if !dubbingRemotePending(state) {
+			t.Fatal("état rejeté", state)
+		}
+	}
+	for _, state := range []string{"succeeded", "failed", "cancelled", "expired", "unknown"} {
+		if dubbingRemotePending(state) {
+			t.Fatal("état accepté", state)
+		}
+	}
+}

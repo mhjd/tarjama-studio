@@ -115,7 +115,15 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 		return nil, err
 	}
 	var current dubbingRemote
-	get := func() error { return e.Client.json(ctx, "GET", base, nil, &current) }
+	get := func() error {
+		if err := e.Client.json(ctx, "GET", base, nil, &current); err != nil {
+			return err
+		}
+		if current.ID != op.ID {
+			return errors.New("Identité distante invalide")
+		}
+		return nil
+	}
 	if err = get(); err != nil {
 		return nil, err
 	}
@@ -156,8 +164,10 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 			goto ready
 		case "failed", "cancelled", "expired", "acknowledged":
 			return nil, errors.New("Travail de doublage arrêté ou déjà acquitté")
-		case "staging", "queued", "starting", "running":
 		default:
+			if dubbingRemotePending(current.State) {
+				break
+			}
 			state := current.State
 			if len(state) > 24 || strings.Trim(state, "abcdefghijklmnopqrstuvwxyz_") != "" {
 				state = "invalide"
@@ -284,4 +294,15 @@ func validateBrokerAlignment(raw []byte, text string, audioMS int64) error {
 		return errors.New("texte aligné incohérent")
 	}
 	return nil
+}
+
+// Nonterminal broker states include collection and container cleanup; neither
+// may be treated as a failed job or acknowledged before terminal success.
+func dubbingRemotePending(state string) bool {
+	switch state {
+	case "staging", "queued", "starting", "running", "collecting", "cleaning":
+		return true
+	default:
+		return false
+	}
 }

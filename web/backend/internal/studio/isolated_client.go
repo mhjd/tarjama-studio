@@ -407,3 +407,21 @@ func NewIsolatedMTLSClient(address, token, caFile, certFile, keyFile string) (*I
 	transport.TLSClientConfig.Certificates = []tls.Certificate{cert}
 	return client, nil
 }
+
+// NewIsolatedMTLSUnixClient is for the administered local qualification relay.
+// It does not make the host socket or credentials available to any pod.
+func NewIsolatedMTLSUnixClient(socket, token, caFile, certFile, keyFile string) (*IsolatedClient, error) {
+	if socket != "/run/vps-tts-relay/proxy.sock" {
+		return nil, errors.New("Socket de qualification invalide")
+	}
+	client, err := NewIsolatedMTLSClient("https://127.0.0.1", token, caFile, certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	transport := client.HTTP.Transport.(*http.Transport)
+	transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "unix", socket)
+	}
+	transport.TLSClientConfig.ServerName = "127.0.0.1"
+	return client, nil
+}

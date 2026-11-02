@@ -18,7 +18,7 @@ func TestBrokerDubbingLive(t *testing.T) {
 	if err != nil {
 		t.Fatal("jeton de test inaccessible")
 	}
-	client, err := NewIsolatedMTLSClient("https://127.0.0.1:40004", strings.TrimSpace(string(token)), "/run/vps-tts-test-client/server.crt", "/run/vps-tts-test-client/client.crt", "/run/vps-tts-test-client/client.key")
+	client, err := NewIsolatedMTLSUnixClient("/run/vps-tts-relay/proxy.sock", strings.TrimSpace(string(token)), "/run/vps-tts-test-client/server.crt", "/run/vps-tts-test-client/client.crt", "/run/vps-tts-test-client/client.key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +52,54 @@ func TestBrokerDubbingLive(t *testing.T) {
 		t.Fatal("empreinte alignement absente")
 	}
 	if err = alignment.Acknowledge(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDubbingBrokerCancelLive(t *testing.T) {
+	if os.Getenv("TARJAMA_LOCAL_TTS_TEST") != "1" {
+		t.Skip("qualification locale explicite requise")
+	}
+	token, err := os.ReadFile("/run/vps-tts-test-client/token")
+	if err != nil {
+		t.Fatal("jeton inaccessible")
+	}
+	client, err := NewIsolatedMTLSUnixClient("/run/vps-tts-relay/proxy.sock", strings.TrimSpace(string(token)), "/run/vps-tts-test-client/server.crt", "/run/vps-tts-test-client/client.crt", "/run/vps-tts-test-client/client.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	def := operationRequest{Key: "cancel-qualification-" + id(), Profile: "tarjama-tts-qwen-v1", Params: map[string]string{"voice_id": "4482"}}
+	first, err := client.create(ctx, def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := client.create(ctx, def)
+	if err != nil || first.ID != same.ID {
+		t.Fatal("idempotence non respectée", err)
+	}
+	if err = client.action(ctx, first.ID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		status, err := client.status(ctx, first.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status.State == "cancelled" {
+			break
+		}
+		if status.State == "failed" || status.State == "expired" || status.State == "succeeded" {
+			t.Fatal("état inattendu", status.State)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("annulation non confirmée")
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if err = client.action(ctx, first.ID, "ack"); err != nil {
 		t.Fatal(err)
 	}
 }

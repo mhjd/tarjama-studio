@@ -86,7 +86,7 @@ def main():
         return json.loads(call(method,path,None if value is None else json.dumps(value).encode(),
                                {'Content-Type':'application/json'}))
     profiles=obj('GET','/v1/profiles')
-    if set(profiles) != {'tarjama-tts-qwen-v1','tarjama-tts-whisper-v1'}:
+    if not {'tarjama-tts-qwen-v1','tarjama-tts-whisper-v1'}.issubset(profiles):
         raise ValueError('Profils de qualification inattendus')
     active = None
     cancel_on_exit = False

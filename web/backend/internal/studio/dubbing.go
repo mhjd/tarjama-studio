@@ -102,14 +102,31 @@ func dubbingParagraphs(segments []Segment) ([]DubbingParagraph, error) {
 	}
 	sentences := [][]Segment{}
 	pending := []Segment{}
+	pendingChars := 0
 	for _, s := range segments {
 		if strings.TrimSpace(s.French) == "" {
 			return nil, errors.New("Traduction incomplète")
 		}
+		segmentChars := utf8.RuneCountInString(strings.Join(strings.Fields(s.French), " "))
+		if s.End-s.Start > 60000 || segmentChars > 4000 {
+			return nil, errors.New("Un segment dépasse la longueur sûre pour le doublage")
+		}
+		// Preserve sentences where possible, but a long unpunctuated passage
+		// must be split at a known segment boundary before the executor limit.
+		if len(pending) > 0 && (s.End-pending[0].Start > 60000 || pendingChars+1+segmentChars > 4000) {
+			sentences = append(sentences, pending)
+			pending = nil
+			pendingChars = 0
+		}
+		if len(pending) > 0 {
+			pendingChars++
+		}
 		pending = append(pending, s)
+		pendingChars += segmentChars
 		if spokenSentenceEnd(s.French) {
 			sentences = append(sentences, pending)
 			pending = nil
+			pendingChars = 0
 		}
 	}
 	if len(pending) > 0 {

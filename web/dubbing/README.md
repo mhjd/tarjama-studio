@@ -26,8 +26,9 @@ Les textes des comptes, modèles, caches et médias du Mac n'ont pas été impor
 ## Algorithmes et contrats
 
 `internal/studio/dubbing.go` porte les paragraphes : phrases entières, cibles
-souples de 60 s source/700 caractères, pause de 1,5 s, rejet d'une phrase de
-plus de 4 000 caractères. C'est une partition **vocale**, pas celle des captions.
+souples de 60 s source/700 caractères et pause de 1,5 s. Une longue phrase
+est scindée aux limites de segments connus ; un segment de plus de 60 s ou
+4 000 caractères est refusé. C'est une partition **vocale**, pas celle des captions.
 Les trois voix ont été comparées sur des rendus courts ; le propriétaire a choisi
 4482 par défaut. 1770 et 6318 restent les deux autres options.
 
@@ -115,3 +116,5 @@ Voir `docs/WEB_REVIEW_DUBBING_20261101.md` et
 `docs/DUBBING_ADMIN_REQUEST_20261101.md`. Aucun déploiement autorisé ici.
 
 Depuis la qualification, la proposition administrateur et le contrat candidat sont décrits dans `docs/DUBBING_BROKER_CONTRACT_DRAFT_20261101.md`. Le transport mTLS préparé et la clé idempotente de phase sont testés localement, mais ne sont pas raccordés au worker ; aucun profil applicatif ne les expose encore.
+
+`dubbing_runner.go` prépare l’exécution d’une unité : renouvellement de bail, annulation du contexte si le bail est perdu et checkpoint accepté avant l’acquittement distant. Les tests emploient un exécuteur factice ; le driver réel, la réconciliation après acquittement raté et le nettoyage distant restent à raccorder et qualifier.

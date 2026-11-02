@@ -23,10 +23,23 @@ func TestDubbingAssemblerRejectsUnsupportedUnitCounts(t *testing.T) {
 		t.Fatal("ne doit pas charger d'entrées")
 		return nil, nil
 	}}
-	for _, count := range []int{0, 1, 2, 4} {
+	for _, count := range []int{0, 4} {
 		work := DubbingWork{Voice: "4482", Phase: "assemble", Ordinal: count, Paragraphs: make([]DubbingParagraph, count)}
 		if _, err := exec.Prepare(context.Background(), work); err == nil {
 			t.Fatalf("%d unités acceptées", count)
+		}
+	}
+}
+
+func TestDubbingWindowMetadata(t *testing.T) {
+	request := []byte(`{"version":1,"start_ms":1200,"end_ms":3200}`)
+	good := []byte(`{"version":1,"start_ms":1200,"end_ms":3200,"duration_ms":2020}`)
+	if err := validateDubbingWindowMetadata(good, request); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]byte{[]byte(`{"version":1,"start_ms":1201,"end_ms":3200,"duration_ms":2020}`), []byte(`{"version":1,"start_ms":1200,"end_ms":3200,"duration_ms":2500}`), []byte(`{"version":2,"start_ms":1200,"end_ms":3200,"duration_ms":2000}`)} {
+		if validateDubbingWindowMetadata(bad, request) == nil {
+			t.Fatal("fenêtre invalide acceptée")
 		}
 	}
 }

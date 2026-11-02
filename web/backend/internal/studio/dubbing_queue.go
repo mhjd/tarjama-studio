@@ -62,11 +62,14 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 	if err = tx.QueryRow(ctx, "SELECT count(*) FROM dubbing_units WHERE job_id=$1", work.ID).Scan(&completed); err != nil {
 		return work, err
 	}
-	phases := []string{"synthesize", "align", "render"}
-	if completed < len(work.Paragraphs)*3 {
-		work.Ordinal = completed / 3
-		work.Phase = phases[completed%3]
-	} else if completed == len(work.Paragraphs)*3 {
+	phases, err := dubbingPhases(work.Recipe)
+	if err != nil {
+		return work, err
+	}
+	if completed < len(work.Paragraphs)*len(phases) {
+		work.Ordinal = completed / len(phases)
+		work.Phase = phases[completed%len(phases)]
+	} else if completed == len(work.Paragraphs)*len(phases) {
 		work.Ordinal = len(work.Paragraphs)
 		work.Phase = "assemble"
 	} else {
@@ -87,7 +90,7 @@ func (s *Store) RecordDubbingUnit(ctx context.Context, w DubbingWork, c DubbingC
 	if len(c.ArtifactSHA256) != 64 || strings.Trim(c.ArtifactSHA256, "0123456789abcdef") != "" || c.AudioMS < 0 || c.SourceMS < 0 || c.TextChars < 0 || elapsed < 0 {
 		return errors.New("Checkpoint de doublage invalide")
 	}
-	if w.Phase != "synthesize" && w.Phase != "align" && w.Phase != "render" && w.Phase != "assemble" {
+	if w.Phase != "synthesize" && w.Phase != "align" && w.Phase != "extract" && w.Phase != "render" && w.Phase != "assemble" {
 		return errors.New("Phase de doublage invalide")
 	}
 	_, err := s.Mutate(ctx, w.Owner, w.ProjectID, func(p *Project, tx pgx.Tx) error {
@@ -96,6 +99,25 @@ func (s *Store) RecordDubbingUnit(ctx context.Context, w DubbingWork, c DubbingC
 		}
 		var valid bool
 		if e := tx.QueryRow(ctx, "SELECT state='running' AND lease=$2 AND lease_until>now() FROM dubbing_jobs WHERE id=$1 FOR UPDATE", w.ID, w.Lease).Scan(&valid); e != nil || !valid {
+			return ErrConflict
+		}
+		phases, e := dubbingPhases(w.Recipe)
+		if e != nil || len(w.Paragraphs) == 0 {
+			return ErrConflict
+		}
+		var recipe string
+		var completed int
+		if e = tx.QueryRow(ctx, "SELECT recipe,(SELECT count(*) FROM dubbing_units WHERE job_id=$1) FROM dubbing_jobs WHERE id=$1", w.ID).Scan(&recipe, &completed); e != nil || recipe != w.Recipe {
+			return ErrConflict
+		}
+		expectedOrdinal := completed / len(phases)
+		expectedPhase := "assemble"
+		if completed < len(w.Paragraphs)*len(phases) {
+			expectedPhase = phases[completed%len(phases)]
+		} else if completed != len(w.Paragraphs)*len(phases) {
+			return ErrConflict
+		}
+		if w.Ordinal != expectedOrdinal || w.Phase != expectedPhase {
 			return ErrConflict
 		}
 		b, e := json.Marshal(c)
@@ -138,4 +160,15 @@ func (s *Store) LoadDubbingCheckpoint(ctx context.Context, w DubbingWork) (Dubbi
 		return DubbingCheckpoint{}, errors.New("Checkpoint de doublage invalide")
 	}
 	return checkpoint, nil
+}
+
+func dubbingPhases(recipe string) ([]string, error) {
+	switch recipe {
+	case legacyDubbingRecipe:
+		return []string{"synthesize", "align", "render"}, nil
+	case dubbingRecipe:
+		return []string{"synthesize", "align", "extract", "render"}, nil
+	default:
+		return nil, errors.New("Recette de doublage inconnue")
+	}
 }

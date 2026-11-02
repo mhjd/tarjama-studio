@@ -103,3 +103,25 @@ func TestDubbingLongSentenceSplitsAtKnownSegments(t *testing.T) {
 		t.Fatal("un segment individuel trop long doit être refusé")
 	}
 }
+
+type routingExecutor struct{ count int }
+
+func (r *routingExecutor) Prepare(context.Context, DubbingWork) (PreparedDubbingUnit, error) {
+	r.count++
+	return nil, nil
+}
+func TestDubbingExecutorRouterRoutesOnlyKnownPhases(t *testing.T) {
+	model, media := &routingExecutor{}, &routingExecutor{}
+	router := DubbingExecutorRouter{Models: model, Media: media}
+	for _, phase := range []string{"synthesize", "align", "extract", "render", "assemble"} {
+		if _, err := router.Prepare(context.Background(), DubbingWork{Phase: phase}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if model.count != 2 || media.count != 3 {
+		t.Fatal("mauvais exécuteur", model.count, media.count)
+	}
+	if _, err := router.Prepare(context.Background(), DubbingWork{Phase: "other"}); err == nil {
+		t.Fatal("phase inconnue acceptée")
+	}
+}

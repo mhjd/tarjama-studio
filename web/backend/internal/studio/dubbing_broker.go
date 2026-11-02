@@ -97,6 +97,7 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 		}
 		inputs["audio.wav"] = b
 	}
+	expectedInputs := dubbingInputFingerprints(inputs)
 	dir := filepath.Join(e.Root, key)
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
@@ -158,6 +159,9 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 	for {
 		if err = get(); err != nil {
 			return nil, err
+		}
+		if currentInputsMismatch(expectedInputs, current.Inputs) {
+			return nil, errors.New("Entrées distantes différentes")
 		}
 		switch current.State {
 		case "succeeded":

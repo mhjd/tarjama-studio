@@ -1,0 +1,19 @@
+# Raccordement candidat des fenêtres et assemblages 1 à 3
+
+Passation administrateur : `/home/codex/.vps-tts-qualification/DUBBING-WINDOWS-20261102.md`. Les identifiants mTLS de test renouvelés ont été relus ; aucune modification de production ni activation de l'option de doublage.
+
+## Adaptateurs et qualification
+
+`BrokerDubbingMediaExecutor` sait maintenant appeler via le relais privé de qualification `tarjama-tts-extract-window-v1`, `tarjama-tts-render-unit-v1` et les trois profils `tarjama-tts-assemble-{1,2,3}-v1`. Il applique les limites publiées, une clé idempotente par unité, vérifie les sommes et les manifestes récupérés et ne fait l'ACK qu'à la demande de l'appelant. Les sorties d'extraction sont contrôlées par rapport aux bornes demandées ; les segments de rendu doivent conserver les mêmes identifiants, dans l'ordre et avec des temps valides. `LoadInputs` est une interface de préparation, **pas encore un fournisseur applicatif implémenté**.
+
+L'essai Go explicite `TestBrokerDubbingMediaLive` a utilisé les vrais profils administrés et le relais mTLS : extraction d'une source courte réelle, seconde lecture du résultat avant ACK, refus d'une reprise après modification des octets source, rendu de cette prise réelle et reprise avant ACK, puis assemblages 1, 2 et 3 unités ; les unités supplémentaires proviennent de passages différents, non consécutifs. Les tailles, SHA et manifestes ont été vérifiés. Le résultat prouve les contrats et le transfert de ces opérations courtes, pas la continuité ni la qualité d'une vidéo longue. L'administrateur a qualifié séparément la reprise et l'annulation du courtier. Le backend applicatif, sa réconciliation et l'annulation des tâches en cours ne sont pas encore qualifiés de bout en bout.
+
+La phase `extract` reçoit une clé distincte. Les checkpoints sont également vérifiés en ordre strict et ne peuvent pas être enregistrés sous une phase différente de celle attendue. La migration additive `008_dubbing_windows.sql` permet son checkpoint sous bail et version. La recette `window-v2` planifie synthèse, alignement, extraction et rendu ; les jobs `v1` gardent leur ordre historique, sans réécriture de leurs données. Le test du courtier conserve les fichiers de manière indépendante ; il ne démontre pas encore le cycle de vie métier complet, la réconciliation des ACK ni l'exécution du worker.
+
+## Travail restant avant activation
+
+- Terminer l'orchestration durable des fenêtres (et des plages entre paragraphes), des prises, des rendus et des lots ; la migration additive et la compatibilité d'ordre des anciens jobs sont préparées. Construire `LoadInputs` depuis la source et les checkpoints avec contrôle d'identité, version, bail, verrou et capacité avant émission. Ajouter le stockage des identifiants distants et la réconciliation après crash/ACK raté, ainsi que l'annulation explicite et le nettoyage après état terminal.
+- Le profil de test limite encore la source complète à 32 Mio et le résultat réutilisable à 8 Mio. Les concaténations successives réencodent chaque lot et peuvent dégrader la qualité. Ces profils ne couvrent donc ni une conférence arbitraire ni une garantie de haute qualité. Il faut qualifier avec l'administrateur un accès source lié au projet et à sa version, un assemblage en une passe avec sortie réservée physiquement, les silences/limites de vitesse et les transitions image-son-sous-titres sur des médias représentatifs.
+- Raccorder le worker et l'interface, garder le premier MP4 disponible indépendamment, calculer l'estimation sur observations suffisantes et tester bout en bout sauvegarde, changement de projet, annulation et reprise après panne. Le socket de qualification et ses secrets ne sont pas le contrat de production.
+
+Les profils, recettes, protections et production restent inchangés ; rien n'a été déployé ni activé.

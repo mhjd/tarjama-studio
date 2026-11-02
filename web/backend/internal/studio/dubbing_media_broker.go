@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -30,7 +31,17 @@ func (e *BrokerDubbingMediaExecutor) Prepare(ctx context.Context, w DubbingWork)
 	metadata := ""
 	maxOutput := int64(0)
 	limits := map[string]int{}
+	params := map[string]string{"voice_id": w.Voice}
 	switch w.Phase {
+	case "extract":
+		if w.Ordinal < 0 || w.Ordinal >= len(w.Paragraphs) {
+			return nil, errors.New("Unité invalide")
+		}
+		profile = "tarjama-tts-extract-window-v1"
+		metadata = "result.json"
+		maxOutput = 8 << 20
+		limits = map[string]int{"source.mp4": 32 << 20, "manifest.json": 64 << 10}
+		params = map[string]string{}
 	case "render":
 		if w.Ordinal < 0 || w.Ordinal >= len(w.Paragraphs) {
 			return nil, errors.New("Unité invalide")
@@ -40,13 +51,17 @@ func (e *BrokerDubbingMediaExecutor) Prepare(ctx context.Context, w DubbingWork)
 		maxOutput = 16 << 20
 		limits = map[string]int{"source.mp4": 8 << 20, "audio.wav": 8 << 20, "alignment.json": 1 << 20, "manifest.json": 64 << 10}
 	case "assemble":
-		if w.Ordinal != len(w.Paragraphs) || len(w.Paragraphs) != 3 {
+		count := len(w.Paragraphs)
+		if w.Ordinal != count || count < 1 || count > 3 {
 			return nil, errors.New("L’assemblage de ce nombre d’unités n’est pas encore pris en charge")
 		}
-		profile = "tarjama-tts-assemble-v1"
+		profile = fmt.Sprintf("tarjama-tts-assemble-%d-v1", count)
 		metadata = "manifest.json"
-		maxOutput = 24 << 20
-		limits = map[string]int{"unit-0000.mp4": 8 << 20, "unit-0001.mp4": 8 << 20, "unit-0002.mp4": 8 << 20, "manifest.json": 64 << 10}
+		maxOutput = 8 << 20
+		limits = map[string]int{"manifest.json": 64 << 10}
+		for i := 0; i < count; i++ {
+			limits[fmt.Sprintf("unit-%04d.mp4", i)] = 8 << 20
+		}
 	default:
 		return nil, errors.New("Phase média invalide")
 	}
@@ -67,6 +82,7 @@ func (e *BrokerDubbingMediaExecutor) Prepare(ctx context.Context, w DubbingWork)
 	if err != nil {
 		return nil, err
 	}
+	expectedInputs := dubbingInputFingerprints(files)
 	dir := filepath.Join(e.Root, key)
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
@@ -76,7 +92,7 @@ func (e *BrokerDubbingMediaExecutor) Prepare(ctx context.Context, w DubbingWork)
 		return nil, err
 	}
 	defer lock.Close()
-	op, err := e.Client.create(ctx, operationRequest{Key: key, Profile: profile, Params: map[string]string{"voice_id": w.Voice}})
+	op, err := e.Client.create(ctx, operationRequest{Key: key, Profile: profile, Params: params})
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +143,9 @@ func (e *BrokerDubbingMediaExecutor) Prepare(ctx context.Context, w DubbingWork)
 	for {
 		if err = get(); err != nil {
 			return nil, err
+		}
+		if currentInputsMismatch(expectedInputs, state.Inputs) {
+			return nil, errors.New("Entrées distantes différentes")
 		}
 		if state.State == "succeeded" {
 			break
@@ -187,10 +206,25 @@ func (e *BrokerDubbingMediaExecutor) Prepare(ctx context.Context, w DubbingWork)
 	if json.Unmarshal(raw, &manifest) != nil || manifest.Size != result.Size || manifest.SHA != result.SHA256 {
 		return nil, errors.New("Manifeste de résultat incohérent")
 	}
+	if w.Phase == "extract" && validateDubbingWindowMetadata(raw, files["manifest.json"]) != nil {
+		return nil, errors.New("Repères de fenêtre incohérents")
+	}
+	var sourceMS int64
+	if w.Phase == "extract" {
+		var bounds struct {
+			Start int64 `json:"start_ms"`
+			End   int64 `json:"end_ms"`
+		}
+		if json.Unmarshal(files["manifest.json"], &bounds) != nil {
+			return nil, errors.New("Fenêtre invalide")
+		}
+		sourceMS = bounds.End - bounds.Start
+	}
+
 	if w.Phase == "render" && validateDubbingRenderMetadata(raw, files["manifest.json"], w.Voice) != nil {
 		return nil, errors.New("Repères de rendu incohérents")
 	}
-	return &brokerDubbingResult{client: e.Client, id: op.ID, checkpoint: DubbingCheckpoint{ArtifactSHA256: result.SHA256}}, nil
+	return &brokerDubbingResult{client: e.Client, id: op.ID, checkpoint: DubbingCheckpoint{ArtifactSHA256: result.SHA256, SourceMS: sourceMS}}, nil
 }
 
 func validateDubbingRenderMetadata(output, input []byte, voice string) error {
@@ -218,6 +252,25 @@ func validateDubbingRenderMetadata(output, input []byte, voice string) error {
 			return errors.New("segments de rendu invalides")
 		}
 		last = segment.End
+	}
+	return nil
+}
+
+// Validate the short window manifest before its lease-checked checkpoint.
+func validateDubbingWindowMetadata(output, input []byte) error {
+	var req struct {
+		Version int   `json:"version"`
+		Start   int64 `json:"start_ms"`
+		End     int64 `json:"end_ms"`
+	}
+	var res struct {
+		Version  int   `json:"version"`
+		Start    int64 `json:"start_ms"`
+		End      int64 `json:"end_ms"`
+		Duration int64 `json:"duration_ms"`
+	}
+	if json.Unmarshal(input, &req) != nil || json.Unmarshal(output, &res) != nil || req.Version != 1 || res.Version != 1 || req.Start < 0 || req.End <= req.Start || req.End-req.Start > 60000 || res.Start != req.Start || res.End != req.End || res.Duration <= 0 || res.Duration-(req.End-req.Start) > 150 || (req.End-req.Start)-res.Duration > 150 {
+		return errors.New("fenêtre incohérente")
 	}
 	return nil
 }

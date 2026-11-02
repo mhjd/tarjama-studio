@@ -193,3 +193,64 @@ func TestDubbingEstimateAbstainsWithoutFullPipelineMeasurements(t *testing.T) {
 		t.Fatal("invalid work estimated")
 	}
 }
+
+func TestDubbingWindowRecipePreservesLegacyPhaseOrder(t *testing.T) {
+	for _, tc := range []struct{ name, recipe, next string }{{"legacy", legacyDubbingRecipe, "render"}, {"window", dubbingRecipe, "extract"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := testStore(t)
+			ctx := context.Background()
+			owner, p := fixture(t, s)
+			_, err := s.Mutate(ctx, owner, p.ID, func(q *Project, tx pgx.Tx) error {
+				for i := range q.Segments {
+					q.Segments[i].French = "Bonjour."
+				}
+				if err := enqueue(ctx, tx, owner, *q, "export_fr_low"); err != nil {
+					return err
+				}
+				var original string
+				if err := tx.QueryRow(ctx, "SELECT id FROM jobs WHERE project_id=$1", q.ID).Scan(&original); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, "UPDATE jobs SET state='succeeded' WHERE id=$1", original); err != nil {
+					return err
+				}
+				if err := enqueueDubbing(ctx, tx, owner, *q, original, "4482", "low"); err != nil {
+					return err
+				}
+				_, err := tx.Exec(ctx, "UPDATE dubbing_jobs SET recipe=$2 WHERE project_id=$1", q.ID, tc.recipe)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cp := DubbingCheckpoint{ArtifactSHA256: strings.Repeat("a", 64)}
+			for _, phase := range []string{"synthesize", "align"} {
+				work, err := s.ClaimDubbing(ctx)
+				if err != nil || work.Phase != phase {
+					t.Fatalf("%s: %+v %v", phase, work, err)
+				}
+				if err = s.RecordDubbingUnit(ctx, work, cp, time.Second); err != nil {
+					t.Fatal(err)
+				}
+			}
+			work, err := s.ClaimDubbing(ctx)
+			if err != nil || work.Phase != tc.next {
+				t.Fatalf("next: %+v %v", work, err)
+			}
+			if tc.next == "extract" {
+				wrong := work
+				wrong.Phase = "render"
+				if err = s.RecordDubbingUnit(ctx, wrong, cp, time.Second); !errors.Is(err, ErrConflict) {
+					t.Fatal("checkpoint hors ordre accepté", err)
+				}
+				if err = s.RecordDubbingUnit(ctx, work, cp, time.Second); err != nil {
+					t.Fatal(err)
+				}
+				work, err = s.ClaimDubbing(ctx)
+				if err != nil || work.Phase != "render" {
+					t.Fatalf("after extract: %+v %v", work, err)
+				}
+			}
+		})
+	}
+}

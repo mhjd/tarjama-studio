@@ -10,7 +10,7 @@ import (
 // dubbingOperationKey binds a retry to the authorized snapshot and immutable
 // execution recipe. The broker sees only a digest, not a user or project ID.
 func dubbingOperationKey(w DubbingWork) (string, error) {
-	if w.ID == "" || w.Owner == "" || w.ProjectID == "" || w.Version < 0 || w.Generation < 0 || w.Ordinal < 0 || !validVoice(w.Voice) || w.Recipe == "" || (w.Phase != "synthesize" && w.Phase != "align" && w.Phase != "render" && w.Phase != "assemble") {
+	if w.ID == "" || w.Owner == "" || w.ProjectID == "" || w.Version < 0 || w.Generation < 0 || w.Ordinal < 0 || !validVoice(w.Voice) || w.Recipe == "" || (w.Phase != "synthesize" && w.Phase != "align" && w.Phase != "render" && w.Phase != "assemble" && w.Phase != "extract") {
 		return "", errors.New("Identité d'opération de doublage invalide")
 	}
 	identity := struct {
@@ -24,4 +24,26 @@ func dubbingOperationKey(w DubbingWork) (string, error) {
 	}
 	digest := sha256.Sum256(data)
 	return "dub-" + hex.EncodeToString(digest[:]), nil
+}
+
+// Compute input fingerprints once: a long extraction can otherwise hash tens
+// of megabytes on every polling cycle while competing with the isolated job.
+func dubbingInputFingerprints(local map[string][]byte) map[string]inputFingerprint {
+	out := make(map[string]inputFingerprint, len(local))
+	for name, data := range local {
+		digest := sha256.Sum256(data)
+		out[name] = inputFingerprint{Size: int64(len(data)), SHA256: hex.EncodeToString(digest[:])}
+	}
+	return out
+}
+func currentInputsMismatch(local, remote map[string]inputFingerprint) bool {
+	if len(local) != len(remote) {
+		return true
+	}
+	for name, expected := range local {
+		if remote[name] != expected {
+			return true
+		}
+	}
+	return false
 }

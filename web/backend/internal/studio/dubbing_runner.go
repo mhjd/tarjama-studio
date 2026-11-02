@@ -86,3 +86,27 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 	// completed unit just because a broker ACK failed.
 	return unit.Acknowledge(ctx)
 }
+
+// DubbingExecutorRouter connects the model and bounded media candidates to the
+// existing unit runner. It does not start a queue or enable the feature.
+type DubbingExecutorRouter struct {
+	Models DubbingUnitExecutor
+	Media  DubbingUnitExecutor
+}
+
+func (r DubbingExecutorRouter) Prepare(ctx context.Context, w DubbingWork) (PreparedDubbingUnit, error) {
+	switch w.Phase {
+	case "synthesize", "align":
+		if r.Models == nil {
+			return nil, errors.New("Exécuteur vocal indisponible")
+		}
+		return r.Models.Prepare(ctx, w)
+	case "extract", "render", "assemble":
+		if r.Media == nil {
+			return nil, errors.New("Exécuteur média indisponible")
+		}
+		return r.Media.Prepare(ctx, w)
+	default:
+		return nil, errors.New("Phase de doublage inconnue")
+	}
+}

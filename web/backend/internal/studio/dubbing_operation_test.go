@@ -1,6 +1,10 @@
 package studio
 
-import "testing"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"testing"
+)
 
 func TestDubbingOperationKeyBindsSnapshot(t *testing.T) {
 	w := DubbingWork{ID: "job", Owner: "owner", ProjectID: "project", Voice: "4482", Quality: "high", Recipe: "recipe", Version: 2, Generation: 3, Phase: "align", Ordinal: 1}
@@ -24,5 +28,20 @@ func TestDubbingOperationKeyBindsSnapshot(t *testing.T) {
 	w.Phase = "arbitrary"
 	if _, err := dubbingOperationKey(w); err == nil {
 		t.Fatal("invalid phase accepted")
+	}
+}
+
+func TestDubbingRejectsDifferentRecoveredInputs(t *testing.T) {
+	data := []byte("ancien")
+	sum := sha256.Sum256(data)
+	remote := map[string]inputFingerprint{"text.txt": {Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}}
+	if currentInputsMismatch(dubbingInputFingerprints(map[string][]byte{"text.txt": data}), remote) {
+		t.Fatal("same input rejected")
+	}
+	if !currentInputsMismatch(dubbingInputFingerprints(map[string][]byte{"text.txt": []byte("autre")}), remote) {
+		t.Fatal("changed input accepted")
+	}
+	if !currentInputsMismatch(dubbingInputFingerprints(map[string][]byte{"text.txt": data, "audio.wav": data}), remote) {
+		t.Fatal("missing input accepted")
 	}
 }

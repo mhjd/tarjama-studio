@@ -55,7 +55,8 @@ func (a *API) getVoice(w http.ResponseWriter, r *http.Request) {
 	}
 	// Activation deliberately blocked until the isolated runtime and all three
 	// cloned voices are qualified. A client flag cannot enable an unqualified model.
-	jsonOut(w, map[string]any{"voice_id": id, "voices": voices, "available": false, "message": "Le doublage est en cours de qualification sur le serveur."})
+	available := a.Config.Mode == "test" && a.Config.DubbingQualification
+	jsonOut(w, map[string]any{"voice_id": id, "voices": voices, "available": available, "message": "Le doublage est en cours de qualification sur le serveur."})
 }
 func (a *API) setVoice(w http.ResponseWriter, r *http.Request) {
 	var b struct {

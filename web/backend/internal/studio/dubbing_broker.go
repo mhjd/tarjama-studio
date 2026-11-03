@@ -25,6 +25,7 @@ import (
 // provisioned broker. It is not enabled by the web API or worker configuration.
 // The render and assemble phases need their own administered profiles.
 type BrokerDubbingExecutor struct {
+	Operations     *Store
 	Client         *IsolatedClient
 	Root           string
 	Poll           time.Duration
@@ -35,12 +36,14 @@ type dubbingRemote struct {
 	Inputs, Outputs map[string]inputFingerprint
 }
 type brokerDubbingResult struct {
-	client     *IsolatedClient
-	id         string
-	checkpoint DubbingCheckpoint
+	client       *IsolatedClient
+	id           string
+	checkpoint   DubbingCheckpoint
+	artifactPath string
 }
 
 func (r *brokerDubbingResult) Checkpoint() DubbingCheckpoint { return r.checkpoint }
+func (r *brokerDubbingResult) ArtifactPath() string          { return r.artifactPath }
 func (r *brokerDubbingResult) Acknowledge(ctx context.Context) error {
 	return r.client.action(ctx, r.id, "ack")
 }
@@ -107,9 +110,19 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 		return nil, err
 	}
 	defer lock.Close()
+	if e.Operations != nil {
+		if err = e.Operations.recordDubbingOperation(ctx, w, key, profile); err != nil {
+			return nil, err
+		}
+	}
 	op, err := e.Client.create(ctx, operationRequest{Key: key, Profile: profile, Params: params})
 	if err != nil {
 		return nil, err
+	}
+	if e.Operations != nil {
+		if err = e.Operations.recordDubbingRemote(ctx, w, key, op.ID); err != nil {
+			return nil, err
+		}
 	}
 	base, err := operationPath(op.ID)
 	if err != nil {
@@ -258,7 +271,7 @@ ready:
 		}
 		audioMS = inputAudioMS
 	}
-	return &brokerDubbingResult{client: e.Client, id: op.ID, checkpoint: DubbingCheckpoint{ArtifactSHA256: expected.SHA256, AudioMS: audioMS, SourceMS: p.End - p.Start, TextChars: utf8.RuneCountInString(p.Text)}}, nil
+	return &brokerDubbingResult{client: e.Client, id: op.ID, artifactPath: final, checkpoint: DubbingCheckpoint{ArtifactSHA256: expected.SHA256, RemoteID: op.ID, AudioMS: audioMS, SourceMS: p.End - p.Start, TextChars: utf8.RuneCountInString(p.Text)}}, nil
 }
 
 var dubbingWords = regexp.MustCompile(`[a-z0-9]+`)

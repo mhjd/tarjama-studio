@@ -9,6 +9,8 @@ import (
 )
 
 type Config struct {
+	// Explicit in-process test switch; never read from environment.
+	DubbingQualification                         bool
 	ReferenceCorpus                              string
 	Mode, Addr, Origin, DB, Storage, Frontend    string
 	Issuer, ClientID, ClientSecret               string

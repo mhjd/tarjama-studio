@@ -132,6 +132,9 @@ func (a *API) Routes() http.Handler {
 	protected.HandleFunc("POST /api/projects/{id}/media/restore", a.restoreMedia)
 	protected.HandleFunc("GET /api/projects/{id}/media", a.media)
 	protected.HandleFunc("GET /api/projects/{id}/exports/{job}", a.downloadExport)
+	protected.HandleFunc("GET /api/projects/{id}/doublages", a.listDubbing)
+	protected.HandleFunc("GET /api/projects/{id}/doublages/{job}", a.downloadDubbing)
+	protected.HandleFunc("POST /api/projects/{id}/doublages/{job}/cancel", a.cancelDubbing)
 	protected.HandleFunc("POST /api/projects/{id}/jobs/{job}/cancel", a.cancel)
 	protected.HandleFunc("POST /api/projects/{id}/jobs/{job}/retry", a.retry)
 	protected.HandleFunc("DELETE /api/projects/{id}", a.delete)
@@ -451,8 +454,16 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		apiError(w, e)
 		return
 	}
-	if b.Dub {
+	if b.Dub && !(a.Config.Mode == "test" && a.Config.DubbingQualification) {
 		apiError(w, errors.New("Le doublage n’est pas encore qualifié sur ce serveur. Vous pouvez créer la vidéo avec l’audio original."))
+		return
+	}
+	if b.Dub && b.Track != "fr" {
+		apiError(w, errors.New("Le doublage nécessite les sous-titres français"))
+		return
+	}
+	if b.Dub && b.Quality != "low" {
+		apiError(w, errors.New("La qualification du doublage utilise uniquement le format léger."))
 		return
 	}
 	if (b.Track != "ar" && b.Track != "fr") || (b.Quality != "low" && b.Quality != "high") {
@@ -465,6 +476,19 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.Stage != "ready" || p.ConfirmedReview != p.Version {
 			return errors.New("Terminez la relecture avant l’export")
+		}
+		if b.Dub {
+			parts, err := dubbingParagraphs(p.Segments)
+			if err != nil || !validShortDubbingPlan(parts, p.Duration) {
+				return errors.New("Ce projet ne correspond pas aux limites de l’essai de doublage.")
+			}
+			if !strings.HasSuffix(p.Media, ".mp4") || !safeID.MatchString(strings.TrimSuffix(p.Media, ".mp4")) {
+				return errors.New("La vidéo doit être disponible pour l’essai de doublage.")
+			}
+			info, err := os.Lstat(storagePath(a.Config.Storage, p.Media))
+			if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 32<<20 {
+				return errors.New("La vidéo dépasse les limites de l’essai de doublage.")
+			}
 		}
 		kind := "export_" + b.Track + "_" + b.Quality
 		if err := guardMediaRecovery(r.Context(), tx, *p, kind, ""); err != nil {
@@ -480,7 +504,22 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		if _, err = tx.Exec(r.Context(), `UPDATE jobs SET state='queued',progress=0,message='',attempts=0,media_attempt=media_attempt+1,input=$5,next_attempt_at=now(),updated_at=now() WHERE project_id=$1 AND kind=$2 AND source_version=$3 AND generation=$4 AND state='expired'`, p.ID, kind, p.Version, p.Generation, input); err != nil {
 			return err
 		}
-		return enqueue(r.Context(), tx, who(r).User, *p, kind)
+		if err = enqueue(r.Context(), tx, who(r).User, *p, kind); err != nil {
+			return err
+		}
+		if b.Dub {
+			var original string
+			if err = tx.QueryRow(r.Context(), `SELECT id FROM jobs WHERE project_id=$1 AND owner_id=$2 AND kind=$3 AND source_version=$4 AND generation=$5`, p.ID, who(r).User, kind, p.Version, p.Generation).Scan(&original); err != nil {
+				return err
+			}
+			voice := defaultVoice
+			err = tx.QueryRow(r.Context(), "SELECT voice_id FROM voice_preferences WHERE owner_id=$1", who(r).User).Scan(&voice)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			return enqueueDubbing(r.Context(), tx, who(r).User, *p, original, voice, b.Quality)
+		}
+		return nil
 	})
 	if e != nil {
 		apiError(w, e)
@@ -700,6 +739,48 @@ func (a *API) downloadExport(w http.ResponseWriter, r *http.Request) {
 	}
 	servePrivate(w, r, storagePath(a.Config.Storage, r.PathValue("job")+".mp4"), exportFilename(p.Title))
 }
+
+func (a *API) listDubbing(w http.ResponseWriter, r *http.Request) {
+	owner, pid := who(r).User, r.PathValue("id")
+	if _, err := a.Store.Get(r.Context(), owner, pid); err != nil {
+		apiError(w, err)
+		return
+	}
+	jobs, err := a.Store.DubbingJobs(r.Context(), owner, pid)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	jsonOut(w, jobs)
+}
+
+// downloadDubbing is private and version-fenced. It does not enqueue or
+// activate dubbing; the export API still rejects unqualified requests.
+func (a *API) downloadDubbing(w http.ResponseWriter, r *http.Request) {
+	p, err := a.Store.Get(r.Context(), who(r).User, r.PathValue("id"))
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	var ready bool
+	err = a.Store.DB.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM dubbing_jobs WHERE id=$1 AND project_id=$2 AND owner_id=$3 AND state='succeeded' AND source_version=$4 AND generation=$5)`, r.PathValue("job"), p.ID, who(r).User, p.Version, p.Generation).Scan(&ready)
+	if err != nil || !ready {
+		apiError(w, ErrMissing)
+		return
+	}
+	servePrivate(w, r, storagePath(a.Config.Storage, r.PathValue("job")+".mp4"), exportFilename(p.Title+" - doublage français"))
+}
+
+// cancelDubbing records intent; the isolated worker waits for remote terminal
+// state and reconciles the operation before acknowledging its cleanup.
+func (a *API) cancelDubbing(w http.ResponseWriter, r *http.Request) {
+	if err := a.Store.CancelDubbing(r.Context(), who(r).User, r.PathValue("id"), r.PathValue("job")); err != nil {
+		apiError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *API) cancel(w http.ResponseWriter, r *http.Request) {
 	_, e := a.Store.Mutate(r.Context(), who(r).User, r.PathValue("id"), func(p *Project, tx pgx.Tx) error {
 		tag, e := tx.Exec(r.Context(), "UPDATE jobs SET state='cancelled',lease='',message='Traitement annulé' WHERE id=$1 AND project_id=$2 AND owner_id=$3 AND state IN ('queued','running','waiting_provider')", r.PathValue("job"), p.ID, who(r).User)

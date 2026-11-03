@@ -17,6 +17,7 @@ import (
 // profiles. LoadInputs must reconstruct and verify the authorized snapshot,
 // checkpoints and the normalized source clip; no worker currently supplies it.
 type BrokerDubbingMediaExecutor struct {
+	Operations *Store
 	Client     *IsolatedClient
 	Root       string
 	Poll       time.Duration
@@ -92,9 +93,19 @@ func (e *BrokerDubbingMediaExecutor) Prepare(ctx context.Context, w DubbingWork)
 		return nil, err
 	}
 	defer lock.Close()
+	if e.Operations != nil {
+		if err = e.Operations.recordDubbingOperation(ctx, w, key, profile); err != nil {
+			return nil, err
+		}
+	}
 	op, err := e.Client.create(ctx, operationRequest{Key: key, Profile: profile, Params: params})
 	if err != nil {
 		return nil, err
+	}
+	if e.Operations != nil {
+		if err = e.Operations.recordDubbingRemote(ctx, w, key, op.ID); err != nil {
+			return nil, err
+		}
 	}
 	base, err := operationPath(op.ID)
 	if err != nil {
@@ -224,7 +235,7 @@ func (e *BrokerDubbingMediaExecutor) Prepare(ctx context.Context, w DubbingWork)
 	if w.Phase == "render" && validateDubbingRenderMetadata(raw, files["manifest.json"], w.Voice) != nil {
 		return nil, errors.New("Repères de rendu incohérents")
 	}
-	return &brokerDubbingResult{client: e.Client, id: op.ID, checkpoint: DubbingCheckpoint{ArtifactSHA256: result.SHA256, SourceMS: sourceMS}}, nil
+	return &brokerDubbingResult{client: e.Client, id: op.ID, artifactPath: filepath.Join(dir, "result.mp4"), checkpoint: DubbingCheckpoint{ArtifactSHA256: result.SHA256, RemoteID: op.ID, SourceMS: sourceMS}}, nil
 }
 
 func validateDubbingRenderMetadata(output, input []byte, voice string) error {

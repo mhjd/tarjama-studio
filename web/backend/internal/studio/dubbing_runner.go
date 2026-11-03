@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // DubbingUnitStore is implemented by Store. It is separated from execution so
@@ -84,7 +86,17 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 	}
 	// A failed ACK is reconciled from the durable checkpoint; never re-run a
 	// completed unit just because a broker ACK failed.
-	return unit.Acknowledge(ctx)
+	if err = unit.Acknowledge(ctx); err != nil {
+		return err
+	}
+	if unit.Checkpoint().RemoteID != "" {
+		if marker, ok := store.(interface {
+			MarkDubbingAcknowledged(context.Context, DubbingWork, string) error
+		}); ok {
+			return marker.MarkDubbingAcknowledged(ctx, work, unit.Checkpoint().RemoteID)
+		}
+	}
+	return nil
 }
 
 // DubbingExecutorRouter connects the model and bounded media candidates to the
@@ -109,4 +121,76 @@ func (r DubbingExecutorRouter) Prepare(ctx context.Context, w DubbingWork) (Prep
 	default:
 		return nil, errors.New("Phase de doublage inconnue")
 	}
+}
+
+// DubbingWorker is an explicit qualification runner; RunWorker does not start
+// it until the complete isolated runtime and recovery policy are approved.
+type DubbingWorker struct {
+	Store     *Store
+	Executor  DubbingUnitExecutor
+	Heartbeat time.Duration
+	Broker    *IsolatedClient
+}
+
+func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
+	if w.Store == nil || w.Executor == nil {
+		return false, errors.New("Worker de doublage indisponible")
+	}
+	if w.Broker != nil {
+		if err := w.Store.ReconcileDubbingOperations(ctx, w.Broker); err != nil {
+			return false, err
+		}
+		if err := w.Store.ReconcileDubbingAcknowledgements(ctx, w.Broker); err != nil {
+			return false, err
+		}
+	}
+	work, err := w.Store.ClaimDubbing(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	heartbeat := w.Heartbeat
+	if heartbeat <= 0 {
+		heartbeat = 20 * time.Second
+	}
+	err = runDubbingUnit(ctx, w.Store, w.Executor, work, heartbeat)
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errDubbingLeaseLost) {
+		// A checkpoint already committed changes the state/lease and cannot be
+		// marked failed here; ACK reconciliation will handle that case.
+		if failErr := w.Store.FailDubbing(ctx, work); failErr != nil {
+			return true, failErr
+		}
+	}
+	return true, err
+}
+
+// RunDubbingWorker starts an explicitly constructed isolated qualification
+// worker. It is never called by RunWorker or enabled from environment config.
+func RunDubbingWorker(ctx context.Context, worker *DubbingWorker) error {
+	if worker == nil {
+		return errors.New("Worker de doublage indisponible")
+	}
+	for ctx.Err() == nil {
+		worked, err := worker.Once(ctx)
+		if err != nil {
+			// Keep reconciling explicit cancellations and committed ACKs. Failed
+			// units are not re-enqueued automatically; use a bounded backoff.
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(5 * time.Second):
+			}
+			continue
+		}
+		if !worked {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(time.Second):
+			}
+		}
+	}
+	return nil
 }

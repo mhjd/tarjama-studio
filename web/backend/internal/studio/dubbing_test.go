@@ -254,3 +254,23 @@ func TestDubbingWindowRecipePreservesLegacyPhaseOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestDubbingQualificationCannotEnableProduction(t *testing.T) {
+	s := testStore(t)
+	owner, p := fixture(t, s)
+	a, server := testAPI(t, s)
+	a.Config.Mode = "production"
+	a.Config.DubbingQualification = true
+	token, csrf := sessionFor(t, s, owner)
+	code, body := call(t, server, token, csrf, "GET", "/api/voice", nil)
+	var settings struct {
+		Available bool `json:"available"`
+	}
+	if code != 200 || json.Unmarshal(body, &settings) != nil || settings.Available {
+		t.Fatal("doublage exposé", code)
+	}
+	code, _ = call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": p.Version, "track": "fr", "quality": "low", "dub": true})
+	if code != 400 {
+		t.Fatal("activation non autorisée", code)
+	}
+}

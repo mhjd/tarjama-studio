@@ -25,6 +25,8 @@ type DubbingCheckpoint struct {
 	AudioMS        int64  `json:"audio_ms"`
 	SourceMS       int64  `json:"source_ms"`
 	TextChars      int    `json:"text_chars"`
+	RemoteID       string `json:"remote_id,omitempty"`
+	Acknowledged   bool   `json:"acknowledged,omitempty"`
 }
 
 func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
@@ -171,4 +173,81 @@ func dubbingPhases(recipe string) ([]string, error) {
 	default:
 		return nil, errors.New("Recette de doublage inconnue")
 	}
+}
+
+// MarkDubbingAcknowledged records cleanup after a committed checkpoint. This
+// is independent of a later project edit: no result is published by this call.
+func (s *Store) MarkDubbingAcknowledged(ctx context.Context, w DubbingWork, remoteID string) error {
+	if _, err := operationPath(remoteID); err != nil {
+		return err
+	}
+	tag, err := s.DB.Exec(ctx, `UPDATE dubbing_units u SET checkpoint=jsonb_set(u.checkpoint,'{acknowledged}','true'::jsonb) FROM dubbing_jobs d WHERE u.job_id=d.id AND d.id=$1 AND d.owner_id=$2 AND d.project_id=$3 AND u.ordinal=$4 AND u.phase=$5 AND u.checkpoint->>'remote_id'=$6`, w.ID, w.Owner, w.ProjectID, w.Ordinal, w.Phase, remoteID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
+// ReconcileDubbingAcknowledgements handles the narrow crash window after a
+// committed checkpoint and before ACK. Deletion tombstones and cancellation of
+// operations without a checkpoint require a separate durable lifecycle.
+func (s *Store) ReconcileDubbingAcknowledgements(ctx context.Context, client *IsolatedClient) error {
+	if client == nil {
+		return errors.New("Courtier de doublage indisponible")
+	}
+	rows, err := s.DB.Query(ctx, `SELECT d.id,d.owner_id,d.project_id,u.ordinal,u.phase,u.checkpoint->>'remote_id' FROM dubbing_units u JOIN dubbing_jobs d ON d.id=u.job_id WHERE COALESCE(u.checkpoint->>'remote_id','')<>'' AND COALESCE((u.checkpoint->>'acknowledged')::boolean,false)=false ORDER BY d.updated_at LIMIT 32`)
+	if err != nil {
+		return err
+	}
+	type pending struct {
+		work   DubbingWork
+		remote string
+	}
+	var items []pending
+	for rows.Next() {
+		var item pending
+		if err = rows.Scan(&item.work.ID, &item.work.Owner, &item.work.ProjectID, &item.work.Ordinal, &item.work.Phase, &item.remote); err != nil {
+			break
+		}
+		items = append(items, item)
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		remote, err := client.status(ctx, item.remote)
+		if err != nil {
+			return err
+		}
+		switch remote.State {
+		case "succeeded":
+			if err = client.action(ctx, item.remote, "ack"); err != nil {
+				return err
+			}
+		case "acknowledged":
+		default:
+			return errors.New("État distant incompatible avec le checkpoint")
+		}
+		if err = s.MarkDubbingAcknowledged(ctx, item.work, item.remote); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FailDubbing prevents an unbounded expensive retry loop. No change is made
+// when a checkpoint was already committed, the lease was lost or cancelled.
+func (s *Store) FailDubbing(ctx context.Context, w DubbingWork) error {
+	_, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='failed',lease='',lease_until=NULL,message='Le doublage a été interrompu.',updated_at=now() WHERE id=$1 AND owner_id=$2 AND project_id=$3 AND state='running' AND lease=$4`, w.ID, w.Owner, w.ProjectID, w.Lease)
+	return err
 }

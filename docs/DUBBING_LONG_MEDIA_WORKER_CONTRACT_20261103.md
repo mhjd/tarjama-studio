@@ -1,0 +1,31 @@
+# Proposition minimale : lecture et sortie longues liées au travail
+
+Proposition pour qualification avec l'administrateur, sans changement de production. L'objectif est d'éviter de copier toute la source et toutes les unités dans le tmpfs du conteneur. Aucun élément ci-dessous n'autorise un chemin fourni par le navigateur, un accès général au disque, ni une modification des protections existantes.
+
+## Identité et bail
+
+Le worker authentifié soumet l'identifiant opaque du travail, son propriétaire et son projet, version de texte, génération, identifiant de bail, phase et numéro d'unité. Un résolveur de confiance doit vérifier ces valeurs contre la base applicative : propriétaire et projet correspondants, travail en cours, bail non expiré et version/génération toujours courantes. Les données de la requête ne suffisent pas à prouver ces droits. Le courtier doit obtenir un droit borné à **ce** travail, **cette** phase, **cet** objet et cette tentative ; il n'accepte aucun chemin libre, URL, archive, shell ni accès à un répertoire entier. La représentation technique du droit (capacité opaque ou résolution directe) est à arrêter avec l'administrateur.
+
+La vérification est requise lors de l'ouverture et avant la publication ; un droit expiré ou un bail remplacé ne doit pas permettre de publier. Après annulation, édition, suppression, expiration du bail ou changement de génération, arrêter le calcul et refuser l'usage futur du droit. Une lecture déjà en cours peut nécessiter une révocation coopérative : la barrière finale côté base demeure obligatoire. Ne pas consigner texte, jetons, chemins ou contenu média dans les journaux.
+
+## Lecture source
+
+Le worker demande la **source courante autorisée** du projet par référence opaque, avec taille et empreinte SHA256 vérifiées, et pour une extraction les bornes entières `start_ms`/`end_ms` validées par le plan métier. La résolution physique reste du seul ressort du service de confiance : ouvrir en lecture seule un fichier régulier sous le stockage administré, sans suivre de lien symbolique ni accepter de nom client, puis figer l'identité du fichier ouvert. Le descripteur ou flux en lecture seule est relié à l'exécuteur par un canal à nom fixe ; aucune source complète n'est copiée dans son tmpfs. Le conteneur ne reçoit ni accès au chemin hôte, ni secret, ni accès au stockage d'autres projets.
+
+L'identité doit correspondre aux octets réellement lus : documenter la stratégie d'immuabilité/verrouillage et la protection contre remplacement ou modification pendant la lecture, puis vérifier taille et empreinte. Si la source a expiré, changé, disparu, n'est plus autorisée, ou si l'empreinte ne peut être établie, échec fermé avant publication. Les plages silencieuses avant, entre et après les prises doivent être représentées explicitement : aucune coupe ni accélération implicite ne peut les supprimer.
+
+## Lecture ordonnée des unités
+
+Le worker soumet un manifeste **borné en nombre et en taille** d'unités ordonnées. Pour chaque entrée : référence opaque d'un checkpoint validé du même travail et propriétaire, ordinal, taille et SHA256 ; les bornes et durées nécessaires aux raccords doivent provenir du plan/checkpoint vérifié. Un résolveur de confiance ouvre uniquement ces objets en lecture seule, les vérifie et les fournit séquentiellement par canaux fixes. Il ne reçoit ni chemin ni liste concat FFmpeg du client. Le nombre maximum doit être fixé après mesure et inclure les 500 unités synthétiques de l'essai si ce scénario est visé. La limite actuelle de 16 fichiers nommés ne suffit pas pour présenter 500 unités comme entrées indépendantes ; une interface de lecture séquentielle authentifiée doit remplacer cette hypothèse, sans archive libre.
+
+La concaténation sans réencodage vidéo et avec un seul encodage audio est une piste. L'essai administrateur de 500 unités synthétiques a observé 86 400 images et 3 600,064 s en 30,2 s sur Mac ; il ne qualifie ni les transitions réelles ni la performance VPS. Vérifier identité/compatibilité de flux, monotonie des timestamps, image/son et sous-titres aux frontières, silence et dérive avec des extraits contigus et une conférence représentative. Échec fermé si les flux ne sont pas compatibles ; ne pas corriger silencieusement au prix de contenu perdu.
+
+## Sortie, réserve et validation
+
+Avant démarrage, le worker fournit une limite maximale de sortie issue d'un plan borné ; le courtier réserve physiquement cette capacité sur l'annexe et refuse l'admission si elle ne tient pas en conservant les seuils et réservations concurrentes. Une estimation n'est pas une réservation. Le conteneur écrit uniquement un flux ; le courtier seul détient le fichier préalloué et impose le plafond, surveille les erreurs de transfert et calcule taille et SHA256. Aucun chemin d'écriture arbitraire n'est exposé à l'exécuteur. Les octets partiels sont invalides : arrêt, erreur, dépassement, annulation ou crash imposent fermeture, nettoyage du conteneur et rejet du fichier partiel.
+
+Après fin complète, vérifier décodage et manifeste, puis revérifier propriétaire, version, génération et bail dans la transaction applicative avant de rendre le résultat téléchargeable. La publication du fichier doit être atomique et idempotente ; le courtier doit documenter comment le fichier réservé devient un objet privé stable sans duplication complète et comment une panne entre publication et commit est réconciliée. Aucune sortie périmée ne devient visible. Après publication durable et checkpoint transactionnel, ACK, puis libération des seules ressources temporaires ; conserver une intention de nettoyage survivant à la suppression du projet. Le premier export avec audio original reste disponible indépendamment.
+
+## Qualification attendue
+
+Tester séparément refus d'autre propriétaire/projet, version ou bail périmé, modification/remplacement et suppression pendant lecture, révocation et annulation, arrêt brutal avant et après fin du flux, espace insuffisant, plafond dépassé, redémarrage du courtier/worker et absence d'artefact partiel visible. Mesurer mémoire, CPU, I/O, espace maximal et effet sur les autres services sous protections inchangées. Tester ensuite des extraits réels contigus puis une conférence représentative ; aucun déploiement ou activation n'est demandé.

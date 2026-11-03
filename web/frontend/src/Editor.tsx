@@ -30,6 +30,14 @@ import { MediaRecovery } from "./MediaRecovery";
 import { ActionMenu } from "./ActionMenu";
 import { JobProgress, isAutomaticTextRecovery } from "./JobProgress";
 import { canVisitStep, currentStep, type ProjectStep } from "./routes";
+type DubbingJob = {
+  id: string;
+  state: string;
+  source_version: number;
+  generation: number;
+  quality: string;
+  remaining_seconds: number | null;
+};
 const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const speedLabel = (value: number) => `${value.toLocaleString("fr-FR")}×`;
 
@@ -81,6 +89,23 @@ export function Editor({
     null,
   );
   const [dub, setDub] = useState(false);
+  const [dubbingJobs, setDubbingJobs] = useState<DubbingJob[]>([]);
+  useEffect(() => {
+    if (!voiceSettings?.available) return;
+    let active = true;
+    const load = () =>
+      void request<DubbingJob[]>(`/api/projects/${p.id}/doublages`)
+        .then((items) => {
+          if (active) setDubbingJobs(items);
+        })
+        .catch(() => {});
+    load();
+    const timer = setInterval(load, 2000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [p.id, voiceSettings?.available]);
   useEffect(() => {
     void request<VoiceSettings>("/api/voice")
       .then(setVoiceSettings)
@@ -1359,6 +1384,7 @@ export function Editor({
                     onChange={(e) => {
                       qualityChosen.current = true;
                       setQuality(e.target.value);
+                      if (e.target.value !== "low") setDub(false);
                       try {
                         sessionStorage.setItem(qualityKey, e.target.value);
                       } catch {
@@ -1375,11 +1401,19 @@ export function Editor({
                 <input
                   type="checkbox"
                   checked={dub}
-                  disabled={!voiceSettings?.available || busy}
+                  disabled={
+                    !voiceSettings?.available || busy || quality !== "low"
+                  }
                   onChange={(e) => setDub(e.target.checked)}
                 />{" "}
                 Ajouter une version doublée
               </label>
+              {voiceSettings?.available && quality !== "low" && (
+                <p className="muted">
+                  Le doublage est disponible pour le fichier léger pendant cet
+                  essai.
+                </p>
+              )}
               {!voiceSettings?.available && (
                 <p className="muted">
                   Le doublage sera disponible après sa qualification sur le
@@ -1499,6 +1533,82 @@ export function Editor({
                               : "Créer la vidéo"}
                 </button>
               )}
+              {voiceSettings?.available &&
+                exportReady &&
+                dub &&
+                !dubbingJobs.some(
+                  (job) =>
+                    job.source_version === p.version &&
+                    job.generation === p.generation &&
+                    job.quality === quality,
+                ) && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void action(async () => {
+                        await request(`/api/projects/${p.id}/exports`, "POST", {
+                          version: d.project.version,
+                          track: "fr",
+                          quality,
+                          dub: true,
+                        });
+                      })
+                    }
+                  >
+                    Créer la version doublée
+                  </button>
+                )}
+              {voiceSettings?.available &&
+                dubbingJobs
+                  .filter(
+                    (job) =>
+                      job.source_version === p.version &&
+                      job.generation === p.generation &&
+                      job.quality === quality,
+                  )
+                  .slice(-1)
+                  .map((job) => (
+                    <div key={job.id} className="dubbing-status" role="status">
+                      {job.state === "succeeded" ? (
+                        <a
+                          className="button primary export-download"
+                          href={`/api/projects/${p.id}/doublages/${job.id}`}
+                          download
+                        >
+                          Télécharger la vidéo doublée
+                        </a>
+                      ) : job.state === "queued" || job.state === "running" ? (
+                        <>
+                          <p>
+                            {job.state === "queued"
+                              ? "Doublage en attente…"
+                              : "Doublage en cours…"}{" "}
+                            {job.remaining_seconds == null
+                              ? "Estimation indisponible pour le moment."
+                              : `Temps restant approximatif : ${Math.max(1, Math.ceil(job.remaining_seconds / 60))} min.`}
+                          </p>
+                          <button
+                            disabled={busy}
+                            onClick={() =>
+                              void action(async () => {
+                                await request(
+                                  `/api/projects/${p.id}/doublages/${job.id}/cancel`,
+                                  "POST",
+                                );
+                              })
+                            }
+                          >
+                            Annuler le doublage
+                          </button>
+                        </>
+                      ) : (
+                        <p>
+                          Le doublage n’a pas abouti. La vidéo originale reste
+                          disponible.
+                        </p>
+                      )}
+                    </div>
+                  ))}
               {p.media_expired &&
                 !p.media &&
                 !activeRecovery &&

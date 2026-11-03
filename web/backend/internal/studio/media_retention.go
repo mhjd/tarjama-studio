@@ -34,10 +34,13 @@ func removeVideo(root, name string) error {
 func (s *Store) ExpireVideos(ctx context.Context, root string, now time.Time) error {
 	rows, err := s.DB.Query(ctx, `SELECT p.owner_id,p.id FROM projects p WHERE
  p.document->>'stage' IN ('arabic','review','ready')
- AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.project_id=p.id AND a.state IN ('queued','running','waiting_provider')) AND (
+ AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.project_id=p.id AND a.state IN ('queued','running','waiting_provider'))
+ AND NOT EXISTS(SELECT 1 FROM dubbing_jobs d WHERE d.project_id=p.id AND d.state IN ('queued','running'))
+ AND NOT EXISTS(SELECT 1 FROM dubbing_operations o WHERE o.project_id=p.id AND NOT o.retired) AND (
  (COALESCE(p.document->>'media','')<>'' AND
    (COALESCE((p.document->>'media_retention_days')::integer,0)<7 OR p.document->>'media_expires_at' IS NULL OR (p.document->>'media_expires_at')::timestamptz<=$1))
- OR EXISTS(SELECT 1 FROM jobs j WHERE j.project_id=p.id AND j.kind LIKE 'export_%' AND j.state='succeeded' AND j.updated_at<=$1::timestamptz-interval '7 days'))
+ OR EXISTS(SELECT 1 FROM jobs j WHERE j.project_id=p.id AND j.kind LIKE 'export_%' AND j.state='succeeded' AND j.updated_at<=$1::timestamptz-interval '7 days')
+ OR EXISTS(SELECT 1 FROM dubbing_jobs d WHERE d.project_id=p.id AND d.state='succeeded' AND d.updated_at<=$1::timestamptz-interval '7 days'))
  ORDER BY p.created_at LIMIT 100`, now)
 	if err != nil {
 		return err
@@ -64,7 +67,7 @@ func (s *Store) ExpireVideos(ctx context.Context, root string, now time.Time) er
 				return nil
 			}
 			var active bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE project_id=$1 AND state IN ('queued','running','waiting_provider'))`, p.ID).Scan(&active); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE project_id=$1 AND state IN ('queued','running','waiting_provider')) OR EXISTS(SELECT 1 FROM dubbing_jobs WHERE project_id=$1 AND state IN ('queued','running')) OR EXISTS(SELECT 1 FROM dubbing_operations WHERE project_id=$1 AND NOT retired)`, p.ID).Scan(&active); err != nil {
 				return err
 			}
 			if active {
@@ -147,6 +150,33 @@ func (s *Store) ExpireVideos(ctx context.Context, root string, now time.Time) er
 					return err
 				}
 				if _, err = tx.Exec(ctx, `UPDATE jobs SET state='expired',message='Vidéo supprimée après une semaine',updated_at=now() WHERE id=$1`, id); err != nil {
+					return err
+				}
+			}
+			dubs, err := tx.Query(ctx, `SELECT id FROM dubbing_jobs WHERE project_id=$1 AND state='succeeded' AND updated_at<=$2::timestamptz-interval '7 days'`, p.ID, now)
+			if err != nil {
+				return err
+			}
+			var dubIDs []string
+			for dubs.Next() {
+				var id string
+				if err = dubs.Scan(&id); err != nil {
+					break
+				}
+				dubIDs = append(dubIDs, id)
+			}
+			if err == nil {
+				err = dubs.Err()
+			}
+			dubs.Close()
+			if err != nil {
+				return err
+			}
+			for _, id := range dubIDs {
+				if err = removeVideo(root, id+".mp4"); err != nil {
+					return err
+				}
+				if _, err = tx.Exec(ctx, `UPDATE dubbing_jobs SET state='expired',message='Vidéo supprimée après une semaine',updated_at=now() WHERE id=$1`, id); err != nil {
 					return err
 				}
 			}

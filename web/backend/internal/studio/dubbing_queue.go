@@ -22,6 +22,7 @@ type DubbingWork struct {
 }
 type DubbingCheckpoint struct {
 	ArtifactSHA256 string `json:"artifact_sha256"`
+	SourcePinID    string `json:"source_pin_id,omitempty"`
 	AudioMS        int64  `json:"audio_ms"`
 	SourceMS       int64  `json:"source_ms"`
 	TextChars      int    `json:"text_chars"`
@@ -43,9 +44,9 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 	if err != nil {
 		return work, err
 	}
-	var input []byte
+	var input, currentIdentity []byte
 	var currentMedia, currentSHA string
-	err = tx.QueryRow(ctx, `SELECT d.id,d.owner_id,d.project_id,d.source_version,d.generation,d.voice_id,d.quality,d.recipe,d.input,COALESCE(p.document->>'media',''),COALESCE(p.document->>'source_sha256','') FROM dubbing_jobs d JOIN projects p ON p.id=d.project_id JOIN jobs original ON original.id=d.original_job WHERE ((d.state='queued') OR (d.state='running' AND d.lease_until<now())) AND original.state='succeeded' AND NOT EXISTS(SELECT 1 FROM dubbing_jobs active WHERE active.state='running' AND active.lease_until>now()) ORDER BY d.updated_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&work.ID, &work.Owner, &work.ProjectID, &work.Version, &work.Generation, &work.Voice, &work.Quality, &work.Recipe, &input, &currentMedia, &currentSHA)
+	err = tx.QueryRow(ctx, `SELECT d.id,d.owner_id,d.project_id,d.source_version,d.generation,d.voice_id,d.quality,d.recipe,d.input,COALESCE(p.document->>'media',''),COALESCE(p.document->>'source_sha256',''),COALESCE(p.document->'media_identity','null'::jsonb) FROM dubbing_jobs d JOIN projects p ON p.id=d.project_id JOIN jobs original ON original.id=d.original_job WHERE ((d.state='queued') OR (d.state='running' AND d.lease_until<now())) AND original.state='succeeded' AND NOT EXISTS(SELECT 1 FROM dubbing_jobs active WHERE active.state='running' AND active.lease_until>now()) ORDER BY d.updated_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&work.ID, &work.Owner, &work.ProjectID, &work.Version, &work.Generation, &work.Voice, &work.Quality, &work.Recipe, &input, &currentMedia, &currentSHA, &currentIdentity)
 	if err != nil {
 		return work, err
 	}
@@ -59,6 +60,10 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 	work.Project = snapshot.Project
 	work.Project.Media = currentMedia
 	work.Project.SourceSHA256 = currentSHA
+	work.Project.MediaIdentity = nil
+	if err = json.Unmarshal(currentIdentity, &work.Project.MediaIdentity); err != nil {
+		return work, errors.New("Identité média invalide")
+	}
 	work.Paragraphs = snapshot.Paragraphs
 	var completed int
 	if err = tx.QueryRow(ctx, "SELECT count(*) FROM dubbing_units WHERE job_id=$1", work.ID).Scan(&completed); err != nil {
@@ -89,6 +94,11 @@ func (s *Store) HeartbeatDubbing(ctx context.Context, w DubbingWork) bool {
 	return err == nil && tag.RowsAffected() == 1
 }
 func (s *Store) RecordDubbingUnit(ctx context.Context, w DubbingWork, c DubbingCheckpoint, elapsed time.Duration) error {
+	// A long direct render is published only by the fenced quarantine commit.
+	// The ordinary short-render checkpoint must never make it visible or ACK it.
+	if w.Recipe == directDubbingRecipe && w.Phase == "assemble" {
+		return errors.New("Publication longue non qualifiée")
+	}
 	if len(c.ArtifactSHA256) != 64 || strings.Trim(c.ArtifactSHA256, "0123456789abcdef") != "" || c.AudioMS < 0 || c.SourceMS < 0 || c.TextChars < 0 || elapsed < 0 {
 		return errors.New("Checkpoint de doublage invalide")
 	}
@@ -102,6 +112,16 @@ func (s *Store) RecordDubbingUnit(ctx context.Context, w DubbingWork, c DubbingC
 		var valid bool
 		if e := tx.QueryRow(ctx, "SELECT state='running' AND lease=$2 AND lease_until>now() FROM dubbing_jobs WHERE id=$1 FOR UPDATE", w.ID, w.Lease).Scan(&valid); e != nil || !valid {
 			return ErrConflict
+		}
+		if c.SourcePinID != "" {
+			if !pinIDPattern.MatchString(c.SourcePinID) || !currentMediaIdentity(*p) {
+				return ErrConflict
+			}
+			var matches bool
+			e := tx.QueryRow(ctx, `SELECT state='committed' AND owner_id=$2 AND project_id=$3 AND job_id=$4 AND source_version=$5 AND generation=$6 AND media=$7 AND sha256=$8 AND size=$9 FROM source_pin_operations WHERE key=$1 FOR UPDATE`, c.SourcePinID, w.Owner, w.ProjectID, w.ID, w.Version, w.Generation, p.Media, p.MediaIdentity.SHA256, p.MediaIdentity.Size).Scan(&matches)
+			if e != nil || !matches {
+				return ErrConflict
+			}
 		}
 		phases, e := dubbingPhases(w.Recipe)
 		if e != nil || len(w.Paragraphs) == 0 {
@@ -170,6 +190,8 @@ func dubbingPhases(recipe string) ([]string, error) {
 		return []string{"synthesize", "align", "render"}, nil
 	case dubbingRecipe:
 		return []string{"synthesize", "align", "extract", "render"}, nil
+	case directDubbingRecipe:
+		return []string{"synthesize", "align"}, nil
 	default:
 		return nil, errors.New("Recette de doublage inconnue")
 	}
@@ -198,7 +220,7 @@ func (s *Store) ReconcileDubbingAcknowledgements(ctx context.Context, client *Is
 	if client == nil {
 		return errors.New("Courtier de doublage indisponible")
 	}
-	rows, err := s.DB.Query(ctx, `SELECT d.id,d.owner_id,d.project_id,u.ordinal,u.phase,u.checkpoint->>'remote_id' FROM dubbing_units u JOIN dubbing_jobs d ON d.id=u.job_id WHERE COALESCE(u.checkpoint->>'remote_id','')<>'' AND COALESCE((u.checkpoint->>'acknowledged')::boolean,false)=false ORDER BY d.updated_at LIMIT 32`)
+	rows, err := s.DB.Query(ctx, `SELECT d.id,d.owner_id,d.project_id,u.ordinal,u.phase,u.checkpoint->>'remote_id' FROM dubbing_units u JOIN dubbing_jobs d ON d.id=u.job_id WHERE COALESCE(u.checkpoint->>'remote_id','')<>'' AND COALESCE((u.checkpoint->>'acknowledged')::boolean,false)=false AND NOT (d.recipe=$1 AND u.phase='assemble') ORDER BY d.updated_at LIMIT 32`, directDubbingRecipe)
 	if err != nil {
 		return err
 	}

@@ -603,8 +603,10 @@ func TestMigrationRepeatAndReadiness(t *testing.T) {
 		t.Fatal(e)
 	}
 	var count int
-	s.DB.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count)
-	if count != 9 {
+	if err := s.DB.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 17 {
 		t.Fatal(count)
 	}
 }

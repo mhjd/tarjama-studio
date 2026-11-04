@@ -2,6 +2,8 @@ package studio
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -336,25 +338,44 @@ func (m *IsolatedMedia) Process(ctx context.Context, p MediaRequest, input, outp
 	if e = m.mutate(ctx, func(pgx.Tx) error { return nil }); e != nil {
 		return info, e
 	}
-	return info, copyDurable(result, output)
+	fp, err := copyDurable(result, output)
+	if err != nil {
+		return info, err
+	}
+	step := "render"
+	if p.Operation == "audio" {
+		step = "audio"
+	}
+	key := hash(fmt.Sprintf("%s/%d/%d/%s", m.Job.ID, m.Job.MediaAttempt, m.Unit, step))
+	var expected inputFingerprint
+	err = m.mutate(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT size,sha256 FROM media_operations WHERE key=$1 AND cached=true AND retired=false", key).Scan(&expected.Size, &expected.SHA256)
+	})
+	if err != nil || fp != expected || !validSHA(expected.SHA256) {
+		os.Remove(output)
+		return info, errors.New("Résultat média modifié avant publication")
+	}
+	info.ProducedSHA256, info.ProducedSize = expected.SHA256, expected.Size
+	return info, nil
 }
 
-func copyDurable(source, destination string) error {
+func copyDurable(source, destination string) (inputFingerprint, error) {
+	var fp inputFingerprint
 	in, e := os.Open(source)
 	if e != nil {
-		return e
+		return fp, e
 	}
 	defer in.Close()
 	st, e := in.Stat()
 	if e != nil {
-		return e
+		return fp, e
 	}
 	if e = storageRoom(filepath.Dir(destination), st.Size()); e != nil {
-		return e
+		return fp, e
 	}
 	out, e := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {
-		return e
+		return fp, e
 	}
 	ok := false
 	defer func() {
@@ -363,15 +384,21 @@ func copyDurable(source, destination string) error {
 			os.Remove(destination)
 		}
 	}()
-	if _, e = io.Copy(out, in); e != nil {
-		return e
+	h := sha256.New()
+	var n int64
+	if n, e = io.Copy(io.MultiWriter(out, h), in); e != nil {
+		return fp, e
 	}
 	if e = out.Sync(); e != nil {
-		return e
+		return fp, e
 	}
 	if e = syncDirectory(filepath.Dir(destination)); e != nil {
-		return e
+		return fp, e
 	}
+	if n != st.Size() {
+		return fp, errors.New("Source média modifiée pendant la copie")
+	}
+	fp = inputFingerprint{Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}
 	ok = true
-	return nil
+	return fp, nil
 }

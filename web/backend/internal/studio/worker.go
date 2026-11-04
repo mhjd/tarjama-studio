@@ -364,6 +364,10 @@ func (w *Worker) process(ctx context.Context, j Job) error {
 		if e != nil {
 			return e
 		}
+		if (j.Kind == "download" || j.Kind == "restore_download") && producedMediaIdentity(name, j.Generation, info) == nil {
+			os.Remove(output)
+			return errors.New("Empreinte de la vidéo téléchargée indisponible")
+		}
 		restoring := strings.HasPrefix(j.Kind, "restore_")
 		if restoring && (math.Abs(float64(info.Duration-p.Duration)) > 1000 || (len(p.Segments) > 0 && info.Duration < p.Segments[len(p.Segments)-1].End)) {
 			os.Remove(output)
@@ -375,6 +379,7 @@ func (w *Worker) process(ctx context.Context, j Job) error {
 		}
 		e = w.Store.Finish(ctx, j, func(p *Project) error {
 			p.Media = name
+			p.MediaIdentity = producedMediaIdentity(name, p.Generation, info)
 			p.MediaExpired = false
 			if !restoring {
 				p.MediaUploaded = j.Kind == "prepare"
@@ -670,6 +675,10 @@ func (w *Worker) exportSource(ctx context.Context, j Job, p Project) (string, er
 	if err != nil {
 		return "", err
 	}
+	if producedMediaIdentity(name, j.Generation, info) == nil {
+		os.Remove(path)
+		return "", errors.New("Empreinte de la vidéo téléchargée indisponible")
+	}
 	if math.Abs(float64(info.Duration-p.Duration)) > 1000 || (len(p.Segments) > 0 && info.Duration < p.Segments[len(p.Segments)-1].End) {
 		os.Remove(path)
 		return "", &ProviderError{Public: "La vidéo disponible ne correspond plus à la durée des sous-titres. Vos textes sont conservés."}
@@ -679,6 +688,7 @@ func (w *Worker) exportSource(ctx context.Context, j Job, p Project) (string, er
 			return err
 		}
 		q.Media = name
+		q.MediaIdentity = producedMediaIdentity(name, q.Generation, info)
 		q.MediaExpired = false
 		renewMediaExpiry(q, time.Now())
 		return nil

@@ -80,6 +80,9 @@ func (l *ShortDubbingInputs) Load(ctx context.Context, w DubbingWork) (map[strin
 			return nil, ErrConflict
 		}
 		fp := dubbingInputFingerprints(map[string][]byte{"source.mp4": data})["source.mp4"]
+		if p.MediaIdentity != nil && (!currentMediaIdentity(p) || p.MediaIdentity.Size != fp.Size || p.MediaIdentity.SHA256 != fp.SHA256) {
+			return nil, ErrConflict
+		}
 		manifest, err := json.Marshal(map[string]any{"version": 1, "start_ms": w.Paragraphs[w.Ordinal].Start, "end_ms": w.Paragraphs[w.Ordinal].End, "source": map[string]any{"size": fp.Size, "sha256": fp.SHA256}})
 		if err != nil {
 			return nil, err

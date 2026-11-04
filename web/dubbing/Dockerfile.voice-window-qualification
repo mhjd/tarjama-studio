@@ -1,0 +1,4 @@
+FROM tarjama-direct-stream:candidate-20261104
+COPY --chown=10002:10002 --chmod=0555 onepass_final_profile.py voice_window_profile.py /app/voice-window/
+USER 10002:10002
+ENTRYPOINT ["/usr/bin/python3", "-B", "/app/voice-window/voice_window_profile.py"]

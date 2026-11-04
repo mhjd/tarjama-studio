@@ -1,0 +1,5 @@
+FROM sha256:616daff6857e4d9dc52f83dcc2deb7bd97cc6fbf96968ff4d719b9b6d8a53c3e
+COPY --chown=10002:10002 direct_stream_profile.py direct_render_candidate.py extract_profile.py media.py timing.py speech.py runtime.py /app/direct/
+WORKDIR /app/direct
+USER 10002:10002
+ENTRYPOINT ["/usr/bin/python3", "-B", "/app/direct/direct_stream_profile.py"]

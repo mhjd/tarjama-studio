@@ -116,3 +116,10 @@ func TestDubbingDownloadIsOwnerAndVersionFenced(t *testing.T) {
 		t.Fatal("résultat périmé", code)
 	}
 }
+
+func TestPinnedDubbingUnitPreservesPrivateArtifactPath(t *testing.T) {
+	wrapped := pinnedDubbingUnit{PreparedDubbingUnit: publishUnit{path: "/private/result.mp4", sha: "digest"}, key: "pinned"}
+	if wrapped.ArtifactPath() != "/private/result.mp4" || wrapped.Checkpoint().SourcePinID != "pinned" {
+		t.Fatal("pin wrapper lost artifact or source identity")
+	}
+}

@@ -762,10 +762,37 @@ func (a *API) downloadDubbing(w http.ResponseWriter, r *http.Request) {
 		apiError(w, err)
 		return
 	}
-	var ready bool
-	err = a.Store.DB.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM dubbing_jobs WHERE id=$1 AND project_id=$2 AND owner_id=$3 AND state='succeeded' AND source_version=$4 AND generation=$5)`, r.PathValue("job"), p.ID, who(r).User, p.Version, p.Generation).Scan(&ready)
-	if err != nil || !ready {
+	var recipe string
+	err = a.Store.DB.QueryRow(r.Context(), `SELECT recipe FROM dubbing_jobs WHERE id=$1 AND project_id=$2 AND owner_id=$3 AND state='succeeded' AND source_version=$4 AND generation=$5`, r.PathValue("job"), p.ID, who(r).User, p.Version, p.Generation).Scan(&recipe)
+	if err != nil {
 		apiError(w, ErrMissing)
+		return
+	}
+	if recipe == directDubbingRecipe {
+		if !a.Config.DubbingQualification || a.Config.DubbingQuarantine == "" {
+			apiError(w, ErrMissing)
+			return
+		}
+		var remote string
+		err = a.Store.DB.QueryRow(r.Context(), `SELECT u.remote_job_id FROM dubbing_publications u JOIN dubbing_jobs d ON d.id=u.dubbing_job_id JOIN projects p ON p.id=d.project_id AND p.owner_id=d.owner_id WHERE d.id=$1 AND d.project_id=$2 AND d.owner_id=$3 AND d.state='succeeded' AND u.state='committed' AND u.owner_id=d.owner_id AND u.project_id=d.project_id AND u.source_version=d.source_version AND u.generation=d.generation AND (p.document->>'version')::bigint=d.source_version AND (p.document->>'generation')::bigint=d.generation AND p.document->'media_identity'->>'sha256'=u.source_sha256`, r.PathValue("job"), p.ID, who(r).User).Scan(&remote)
+		if err != nil || !safeID.MatchString(remote) {
+			apiError(w, ErrMissing)
+			return
+		}
+		f, err := openQuarantinedRender(a.Config.DubbingQuarantine, remote)
+		if err != nil {
+			apiError(w, ErrMissing)
+			return
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil || !st.Mode().IsRegular() {
+			apiError(w, ErrMissing)
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": exportFilename(p.Title + " - doublage français")}))
+		http.ServeContent(w, r, "video.mp4", st.ModTime(), f)
 		return
 	}
 	servePrivate(w, r, storagePath(a.Config.Storage, r.PathValue("job")+".mp4"), exportFilename(p.Title+" - doublage français"))

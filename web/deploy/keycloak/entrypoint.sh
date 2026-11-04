@@ -22,5 +22,6 @@ if [ -f /run/keycloak-bootstrap/password ]; then
   export KC_BOOTSTRAP_ADMIN_PASSWORD
 fi
 mkdir -p /tmp/keycloak-data/import
-cp /configuration/tarjama-realm.json /tmp/keycloak-data/import/tarjama-realm.json
+cp --remove-destination /configuration/tarjama-realm.json /tmp/keycloak-data/import/tarjama-realm.json
+chmod 0444 /tmp/keycloak-data/import/tarjama-realm.json
 exec /opt/keycloak/bin/kc.sh start --optimized --import-realm --cache=local "$@"

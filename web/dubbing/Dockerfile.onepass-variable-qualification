@@ -1,0 +1,4 @@
+FROM tarjama-direct-stream:candidate-20261104
+COPY --chown=10002:10002 --chmod=0555 onepass_final_profile.py onepass_fifo_profile.py onepass_fifo_variable_profile.py /app/onepass-variable/
+USER 10002:10002
+ENTRYPOINT ["/usr/bin/python3", "-B", "/app/onepass-variable/onepass_fifo_variable_profile.py"]

@@ -3,7 +3,9 @@ package studio
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,10 +33,13 @@ type MediaRequest struct {
 	Segments  []Segment `json:"segments,omitempty"`
 }
 type MediaInfo struct {
-	Duration      int64   `json:"duration_ms"`
-	Width         int     `json:"width"`
-	Height        int     `json:"height"`
-	ChunkDuration float64 `json:"chunk_duration"`
+	// Computed as the trusted producer writes the final output, never accepted over HTTP.
+	ProducedSHA256 string  `json:"-"`
+	ProducedSize   int64   `json:"-"`
+	Duration       int64   `json:"duration_ms"`
+	Width          int     `json:"width"`
+	Height         int     `json:"height"`
+	ChunkDuration  float64 `json:"chunk_duration"`
 }
 type Media interface {
 	Process(context.Context, MediaRequest, string, string) (MediaInfo, error)
@@ -112,12 +117,16 @@ func (m *RemoteMedia) Process(ctx context.Context, p MediaRequest, input, output
 			os.Remove(output)
 		}
 	}()
-	n, e := io.Copy(f, io.LimitReader(resp.Body, MaxMediaBytes+1))
+	digest := sha256.New()
+	n, e := io.Copy(io.MultiWriter(f, digest), io.LimitReader(resp.Body, MaxMediaBytes+1))
 	if e != nil || n > MaxMediaBytes || n == 0 {
 		return info, errors.New("Média produit incomplet ou trop grand")
 	}
 	e = f.Sync()
 	ok = e == nil
+	if ok {
+		info.ProducedSize, info.ProducedSHA256 = n, hex.EncodeToString(digest.Sum(nil))
+	}
 	return info, e
 }
 
@@ -390,7 +399,15 @@ func (m LocalMedia) Process(ctx context.Context, p MediaRequest, input, output s
 		if st.Size() > MaxMediaBytes {
 			return info, errors.New("Résultat trop grand")
 		}
-		return info, os.Rename(filepath.Join(dir, name), output)
+		fp, err := fingerprint(filepath.Join(dir, name), MaxMediaBytes)
+		if err != nil {
+			return info, err
+		}
+		if err = os.Rename(filepath.Join(dir, name), output); err != nil {
+			return info, err
+		}
+		info.ProducedSize, info.ProducedSHA256 = fp.Size, fp.SHA256
+		return info, nil
 	}
 	f, e := os.Open(filepath.Join(dir, name))
 	if e != nil {
@@ -408,12 +425,16 @@ func (m LocalMedia) Process(ctx context.Context, p MediaRequest, input, output s
 			os.Remove(output)
 		}
 	}()
-	n, e := io.Copy(out, io.LimitReader(f, MaxMediaBytes+1))
+	digest := sha256.New()
+	n, e := io.Copy(io.MultiWriter(out, digest), io.LimitReader(f, MaxMediaBytes+1))
 	if e != nil || n > MaxMediaBytes {
 		return info, errors.New("Résultat trop grand")
 	}
 	e = out.Sync()
 	ok = e == nil
+	if ok {
+		info.ProducedSize, info.ProducedSHA256 = n, hex.EncodeToString(digest.Sum(nil))
+	}
 	return info, e
 }
 

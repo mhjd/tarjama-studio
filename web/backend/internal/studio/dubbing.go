@@ -14,6 +14,7 @@ import (
 
 const legacyDubbingRecipe = "qwen-base17-q4-fr03-whisper-base-s1-v1"
 const dubbingRecipe = "qwen-base17-q4-fr03-whisper-base-s1-window-v2"
+const directDubbingRecipe = "qwen-base17-q4-fr03-whisper-base-s1-direct-v1"
 const defaultVoice = "4482"
 
 type Voice struct {

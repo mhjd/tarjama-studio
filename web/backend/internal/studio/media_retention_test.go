@@ -2,6 +2,8 @@ package studio
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
@@ -156,8 +158,10 @@ func (m *restoringMedia) Process(_ context.Context, r MediaRequest, input, outpu
 			return MediaInfo{}, err
 		}
 	}
-	err := os.WriteFile(output, []byte("restored or exported video"), 0600)
-	return MediaInfo{Duration: m.duration, Width: 640, Height: 360}, err
+	data := []byte("restored or exported video")
+	err := os.WriteFile(output, data, 0600)
+	digest := sha256.Sum256(data)
+	return MediaInfo{Duration: m.duration, Width: 640, Height: 360, ProducedSize: int64(len(data)), ProducedSHA256: hex.EncodeToString(digest[:])}, err
 }
 func TestExpiredExportRedownloadsWithoutTouchingTexts(t *testing.T) {
 	ctx := context.Background()
@@ -191,6 +195,9 @@ func TestExpiredExportRedownloadsWithoutTouchingTexts(t *testing.T) {
 	got, _ := s.Get(ctx, owner, p.ID)
 	if !reflect.DeepEqual(p.Segments, got.Segments) || got.Version != p.Version || got.Stage != "ready" || got.Media == "" || got.MediaExpired {
 		t.Fatal("restoration changed text or workflow", got)
+	}
+	if !currentMediaIdentity(got) {
+		t.Fatal("implicit recovery did not bind final media identity")
 	}
 	jobs, _ := s.Jobs(ctx, owner, p.ID)
 	if len(jobs) != 1 || jobs[0].State != "succeeded" {

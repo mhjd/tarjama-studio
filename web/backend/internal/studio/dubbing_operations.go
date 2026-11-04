@@ -86,13 +86,18 @@ func (s *Store) ReconcileDubbingOperations(ctx context.Context, client *Isolated
 		if err = ctx.Err(); err != nil {
 			return err
 		}
+		// Direct renders have a separate durable handoff, tombstone and ACK
+		// protocol. The generic short-unit reconciler must never delete one.
+		if item.profile == directDubbingProfile || item.profile == "tarjama-direct-stream-v1" || item.profile == sourceFlacProfile || item.profile == sourceWindowProfile || isComposeProfile(item.profile) || item.profile == joinAudioProfile || item.profile == onepassTwoAudioProfile || item.profile == onepassFIFOTwoAudioProfile || item.profile == tarAudioProfile {
+			continue
+		}
 		_, _ = s.DB.Exec(ctx, "UPDATE dubbing_operations SET updated_at=now() WHERE key=$1", item.key)
 		if !item.obsolete && !item.committed {
 			continue
 		}
 		if item.remote == "" {
 			switch item.profile {
-			case "tarjama-tts-qwen-v1", "tarjama-tts-whisper-v1", "tarjama-tts-extract-window-v1", "tarjama-tts-render-unit-v1", "tarjama-tts-assemble-1-v1", "tarjama-tts-assemble-2-v1", "tarjama-tts-assemble-3-v1":
+			case "tarjama-tts-vad-test-v1", dubbingVADProfile, "tarjama-tts-qwen-v1", "tarjama-tts-whisper-v1", "tarjama-tts-extract-window-v1", "tarjama-tts-render-unit-v1", "tarjama-tts-assemble-1-v1", "tarjama-tts-assemble-2-v1", "tarjama-tts-assemble-3-v1":
 			default:
 				return errors.New("Profil de doublage inconnu")
 			}
@@ -100,7 +105,7 @@ func (s *Store) ReconcileDubbingOperations(ctx context.Context, client *Isolated
 				return errors.New("Voix de doublage inconnue")
 			}
 			params := map[string]string{}
-			if item.profile != "tarjama-tts-whisper-v1" && item.profile != "tarjama-tts-extract-window-v1" {
+			if item.profile != "tarjama-tts-whisper-v1" && item.profile != "tarjama-tts-extract-window-v1" && item.profile != "tarjama-tts-vad-test-v1" && item.profile != dubbingVADProfile {
 				params["voice_id"] = item.voice
 			}
 			op, err := client.create(ctx, operationRequest{Key: item.key, Profile: item.profile, Params: params})
@@ -123,6 +128,11 @@ func (s *Store) ReconcileDubbingOperations(ctx context.Context, client *Isolated
 				}
 			}
 			continue
+		}
+		if item.profile == dubbingVADProfile && op.State == "failed" {
+			// Diagnostics must be retrieved and preserved privately before ACK;
+			// this generic reconciler has no qualified diagnostic storage.
+			return errors.New("Diagnostics VAD requis avant acquittement")
 		}
 		if op.State != "acknowledged" {
 			if err = client.action(ctx, item.remote, "ack"); err != nil {

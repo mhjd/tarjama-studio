@@ -192,6 +192,7 @@ func ImportCommand(ctx context.Context, s *Store, c Config, args []string) error
 	}()
 	p := bundle.Project
 	p.Media = name
+	p.MediaIdentity = producedMediaIdentity(name, p.Generation, info)
 	p.Duration = info.Duration
 	p.Width = info.Width
 	p.Height = info.Height

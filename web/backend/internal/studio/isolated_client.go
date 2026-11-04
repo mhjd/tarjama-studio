@@ -290,7 +290,7 @@ func (c *IsolatedClient) upload(ctx context.Context, id, name, path string, want
 	if e != nil {
 		return e
 	}
-	if name != "media" && name != "audio" && name != "subtitles.ass" {
+	if name != "media" && name != "audio" && name != "subtitles.ass" && name != "manifest.json" && name != "voice.flac" && name != "take-0000.wav" && name != "take-0001.wav" && name != "take-0002.wav" && name != "part-0000.flac" && name != "part-0001.flac" {
 		return errors.New("Nom d'entrée invalide")
 	}
 	f, e := os.Open(path)

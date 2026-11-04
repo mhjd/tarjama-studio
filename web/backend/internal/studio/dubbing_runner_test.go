@@ -53,6 +53,47 @@ type fakeDubbingExecutor struct {
 	wait   bool
 }
 
+type fakeDirectResult struct {
+	committed    bool
+	acknowledged bool
+	commitErr    error
+}
+
+func (u *fakeDirectResult) Checkpoint() DubbingCheckpoint { return DubbingCheckpoint{} }
+func (u *fakeDirectResult) CommitDirect(context.Context, DubbingWork) error {
+	if u.commitErr != nil {
+		return u.commitErr
+	}
+	u.committed = true
+	return nil
+}
+func (u *fakeDirectResult) Acknowledge(context.Context) error {
+	if !u.committed {
+		return errors.New("ACK avant commit")
+	}
+	u.acknowledged = true
+	return nil
+}
+
+type fakeDirectExecutor struct{ unit *fakeDirectResult }
+
+func (e fakeDirectExecutor) Prepare(context.Context, DubbingWork) (PreparedDubbingUnit, error) {
+	return e.unit, nil
+}
+
+func TestDirectRunnerAcknowledgesOnlyAfterCommit(t *testing.T) {
+	w := DubbingWork{Recipe: directDubbingRecipe, Phase: "assemble"}
+	store := &fakeDubbingStore{}
+	bad := &fakeDirectResult{commitErr: errors.New("stale")}
+	if err := runDubbingUnit(context.Background(), store, fakeDirectExecutor{bad}, w, time.Second); err == nil || bad.acknowledged {
+		t.Fatal("stale output acknowledged")
+	}
+	good := &fakeDirectResult{}
+	if err := runDubbingUnit(context.Background(), store, fakeDirectExecutor{good}, w, time.Second); err != nil || !good.acknowledged || store.recorded {
+		t.Fatal("direct commit ordering", err)
+	}
+}
+
 func (e fakeDubbingExecutor) Prepare(ctx context.Context, _ DubbingWork) (PreparedDubbingUnit, error) {
 	if e.wait {
 		<-ctx.Done()

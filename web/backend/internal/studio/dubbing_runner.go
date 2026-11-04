@@ -29,6 +29,7 @@ type DubbingUnitExecutor interface {
 }
 
 var errDubbingLeaseLost = errors.New("Bail de doublage perdu")
+var errDubbingAckPending = errors.New("Acquittement de doublage à reprendre")
 
 // runDubbingUnit executes only one short phase. Nothing here starts a worker
 // or activates a broker; callers must first provision an isolated executor.
@@ -81,7 +82,17 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 	if unit == nil {
 		return errors.New("Résultat de doublage absent")
 	}
-	if err = store.RecordDubbingUnit(ctx, work, unit.Checkpoint(), time.Since(started)); err != nil {
+	if work.Recipe == directDubbingRecipe && work.Phase == "assemble" {
+		publisher, ok := unit.(interface {
+			CommitDirect(context.Context, DubbingWork) error
+		})
+		if !ok {
+			return errors.New("Publication longue indisponible")
+		}
+		if err = publisher.CommitDirect(ctx, work); err != nil {
+			return err
+		}
+	} else if err = store.RecordDubbingUnit(ctx, work, unit.Checkpoint(), time.Since(started)); err != nil {
 		return err
 	}
 	// A failed ACK is reconciled from the durable checkpoint; never re-run a
@@ -90,6 +101,15 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 		return err
 	}
 	if unit.Checkpoint().RemoteID != "" {
+		if work.Recipe == directDubbingRecipe && work.Phase == "assemble" {
+			marker, ok := store.(interface {
+				MarkDirectPublicationAcknowledged(context.Context, string) error
+			})
+			if !ok {
+				return ErrConflict
+			}
+			return marker.MarkDirectPublicationAcknowledged(ctx, unit.Checkpoint().RemoteID)
+		}
 		if marker, ok := store.(interface {
 			MarkDubbingAcknowledged(context.Context, DubbingWork, string) error
 		}); ok {
@@ -126,17 +146,68 @@ func (r DubbingExecutorRouter) Prepare(ctx context.Context, w DubbingWork) (Prep
 // DubbingWorker is an explicit qualification runner; RunWorker does not start
 // it until the complete isolated runtime and recovery policy are approved.
 type DubbingWorker struct {
-	Store     *Store
-	Executor  DubbingUnitExecutor
-	Heartbeat time.Duration
-	Broker    *IsolatedClient
+	Store            *Store
+	Executor         DubbingUnitExecutor
+	Heartbeat        time.Duration
+	Broker           *IsolatedClient
+	Pins             *SourcePinCoordinator
+	VADRoot          string
+	DirectQuarantine string
+	SourceAudio      *brokerSourceAudio
+	ComposeAudio     *brokerComposeAudio
 }
 
 func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 	if w.Store == nil || w.Executor == nil {
 		return false, errors.New("Worker de doublage indisponible")
 	}
+	if w.Pins != nil {
+		if err := w.Pins.ReconcilePending(ctx); err != nil {
+			return false, err
+		}
+	}
 	if w.Broker != nil {
+		if w.ComposeAudio != nil {
+			if w.ComposeAudio.AudioDeliveryRoot != "" {
+				if err := w.Store.scheduleObsoleteAudioHandoffs(ctx); err != nil {
+					return false, err
+				}
+				if err := w.ComposeAudio.reconcileAudioHandoffAborts(ctx); err != nil {
+					return false, err
+				}
+				if err := w.ComposeAudio.reconcileAudioHandoffAcks(ctx); err != nil {
+					return false, err
+				}
+				if err := w.ComposeAudio.reconcileAudioHandoffDeletes(ctx); err != nil {
+					return false, err
+				}
+			}
+			if err := w.ComposeAudio.ReconcileAcks(ctx); err != nil {
+				return false, err
+			}
+		}
+		if w.SourceAudio != nil {
+			if err := w.SourceAudio.ReconcileAcks(ctx); err != nil {
+				return false, err
+			}
+		}
+		if w.DirectQuarantine != "" {
+			if err := w.Store.ReconcileDirectPublicationAcks(ctx, w.Broker, w.DirectQuarantine); err != nil {
+				return false, err
+			}
+		}
+		if err := w.Store.scheduleExpiredDirectPublications(ctx); err != nil {
+			return false, err
+		}
+		if err := w.Store.reconcileDirectHandoffDeletes(ctx, w.Broker); err != nil {
+			return false, err
+		}
+		if err := w.Store.reconcileDirectHandoffAborts(ctx, w.Broker); err != nil {
+			return false, err
+		}
+		if err := w.Store.ReconcileDubbingVADAcks(ctx, w.Broker, w.VADRoot); err != nil {
+			return false, err
+		}
 		if err := w.Store.ReconcileDubbingOperations(ctx, w.Broker); err != nil {
 			return false, err
 		}
@@ -156,7 +227,9 @@ func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 		heartbeat = 20 * time.Second
 	}
 	err = runDubbingUnit(ctx, w.Store, w.Executor, work, heartbeat)
-	if err != nil && ctx.Err() == nil && !errors.Is(err, errDubbingLeaseLost) {
+	var provider *ProviderError
+	transient := errors.As(err, &provider) && provider.Temporary
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errDubbingLeaseLost) && !errors.Is(err, errDubbingAckPending) && !transient {
 		// A checkpoint already committed changes the state/lease and cannot be
 		// marked failed here; ACK reconciliation will handle that case.
 		if failErr := w.Store.FailDubbing(ctx, work); failErr != nil {
@@ -164,6 +237,41 @@ func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 		}
 	}
 	return true, err
+}
+
+// RunDubbingWorkerRefreshing is an opt-in qualification supervisor. The
+// factory must reload identity files and construct every broker adapter with
+// the same freshly constructed client. The previous client is never mutated
+// while a unit is running. It is not called by the public worker.
+func RunDubbingWorkerRefreshing(ctx context.Context, factory func() (*DubbingWorker, error)) error {
+	if factory == nil {
+		return errors.New("Fabrique de worker indisponible")
+	}
+	for ctx.Err() == nil {
+		worker, err := factory()
+		worked := false
+		if err == nil {
+			if worker == nil {
+				return errors.New("Worker de doublage indisponible")
+			}
+			worked, err = worker.Once(ctx)
+			if worker.Broker != nil && worker.Broker.HTTP != nil {
+				worker.Broker.HTTP.CloseIdleConnections()
+			}
+		}
+		delay := time.Second
+		if err != nil {
+			delay = 5 * time.Second
+		} else if worked {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(delay):
+		}
+	}
+	return nil
 }
 
 // RunDubbingWorker starts an explicitly constructed isolated qualification

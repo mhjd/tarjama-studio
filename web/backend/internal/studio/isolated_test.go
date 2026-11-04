@@ -54,6 +54,7 @@ type testOperation struct {
 	id, state             string
 	inputs                map[string][]byte
 	output                []byte
+	outputs               map[string][]byte
 	starts, acks, cancels int
 }
 type testBroker struct {
@@ -65,6 +66,7 @@ type testBroker struct {
 	server                                               *httptest.Server
 	loseCreate, loseUpload, breakOutput, badDigest, hold bool
 	ranges                                               int
+	vadStatus                                            bool
 	execute                                              func(*testOperation) []byte
 	beforeOutput                                         func()
 	beforeAck                                            func(*testOperation)
@@ -120,6 +122,24 @@ func (b *testBroker) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 1 {
+		if (b.vadStatus && op.request.Profile == dubbingVADProfile) || op.request.Profile == sourceFlacProfile || op.request.Profile == sourceWindowProfile || isComposeProfile(op.request.Profile) || op.request.Profile == joinAudioProfile {
+			inputs := map[string]inputFingerprint{}
+			for name, data := range op.inputs {
+				inputs[name] = inputFingerprint{Size: int64(len(data)), SHA256: digest(data)}
+			}
+			outputs := map[string]inputFingerprint{}
+			if op.state == "succeeded" || op.state == "acknowledged" {
+				if op.request.Profile == dubbingVADProfile {
+					outputs["regions.json"] = inputFingerprint{Size: int64(len(op.output)), SHA256: digest(op.output)}
+				} else {
+					for name, data := range op.outputs {
+						outputs[name] = inputFingerprint{Size: int64(len(data)), SHA256: digest(data)}
+					}
+				}
+			}
+			jsonOut(w, dubbingRemote{ID: op.id, State: op.state, Inputs: inputs, Outputs: outputs})
+			return
+		}
 		jsonOut(w, remoteOperation{ID: op.id, State: op.state})
 		return
 	}
@@ -169,6 +189,10 @@ func (b *testBroker) serve(w http.ResponseWriter, r *http.Request) {
 		op.state = "acknowledged"
 		w.WriteHeader(204)
 	case "outputs":
+		output := op.output
+		if (op.request.Profile == sourceFlacProfile || op.request.Profile == sourceWindowProfile || isComposeProfile(op.request.Profile) || op.request.Profile == joinAudioProfile) && len(parts) == 3 {
+			output = op.outputs[parts[2]]
+		}
 		if b.beforeOutput != nil {
 			f := b.beforeOutput
 			b.beforeOutput = nil
@@ -179,22 +203,22 @@ func (b *testBroker) serve(w http.ResponseWriter, r *http.Request) {
 			b.ranges++
 			fmt.Sscanf(v, "bytes=%d-", &offset)
 		}
-		if offset > len(op.output) {
+		if offset > len(output) {
 			w.WriteHeader(416)
 			return
 		}
-		hash := digest(op.output)
+		hash := digest(output)
 		if b.badDigest {
 			hash = strings.Repeat("0", 64)
 		}
 		w.Header().Set("X-Content-SHA256", hash)
 		w.Header().Set("ETag", `"`+hash+`"`)
-		w.Header().Set("Content-Length", strconv.Itoa(len(op.output)-offset))
+		w.Header().Set("Content-Length", strconv.Itoa(len(output)-offset))
 		if offset > 0 {
-			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, len(op.output)-1, len(op.output)))
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, len(output)-1, len(output)))
 			w.WriteHeader(206)
 		}
-		data := op.output[offset:]
+		data := output[offset:]
 		if b.breakOutput {
 			b.breakOutput = false
 			data = data[:len(data)/2]

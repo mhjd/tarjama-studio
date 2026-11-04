@@ -1,0 +1,8 @@
+FROM tarjama-direct-stream:candidate-20261104
+USER root
+COPY full-audio.test /test
+COPY layout /layout
+COPY fixture /fixture
+RUN chmod 0755 /test && chmod -R a+rX /layout /fixture
+USER 10001:10001
+ENTRYPOINT ["/test"]

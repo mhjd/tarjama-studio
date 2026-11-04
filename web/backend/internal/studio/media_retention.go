@@ -123,6 +123,7 @@ func (s *Store) ExpireVideos(ctx context.Context, root string, now time.Time) er
 					return err
 				}
 				p.Media = ""
+				p.MediaIdentity = nil
 				p.MediaExpired = true
 				p.MediaExpiresAt = nil
 			}

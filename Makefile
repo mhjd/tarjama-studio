@@ -439,3 +439,16 @@ web-dubbing-test:
 WEB_REVIEW_GO ?= go
 web-review-backfill:
 	$(WEB_REVIEW_GO) -C web/backend run ./cmd/review-backfill $(REVIEW_BACKFILL_ARGS)
+# Image de tests synthétiques seulement ; ne contient aucun média ni secret et
+# ne démarre aucun worker de production. Go et les modules doivent être locaux.
+.PHONY: dubbing-qualification-image
+dubbing-qualification-image:
+	mkdir -p web/.cache/dubbing-qualification-image
+	cd web/backend && CGO_ENABLED=0 GOPROXY=off go test -c -o ../.cache/dubbing-qualification-image/dubbing-qualification.test ./internal/studio
+	chmod 0755 web/.cache/dubbing-qualification-image/dubbing-qualification.test
+	DOCKER_BUILDKIT=0 docker build --network none -f web/dubbing/Dockerfile.qualification-tests -t tarjama-dubbing-tests:qualification-20261104 web/.cache/dubbing-qualification-image
+
+AUDIO_FIXTURE_DIR ?= web/.cache/dubbing-audio-fixture-20261104
+.PHONY: dubbing-audio-fixture
+dubbing-audio-fixture:
+	python3 web/dubbing/qualification_audio_fixture.py "$(AUDIO_FIXTURE_DIR)"

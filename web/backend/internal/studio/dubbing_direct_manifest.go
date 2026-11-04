@@ -7,13 +7,34 @@ import (
 	"io"
 	"math/big"
 	"regexp"
+	"strconv"
+	"strings"
 )
 
 const directManifestLimit = 2 << 20
 const directVoiceLimit = 768 << 20
 const directASSLimit = 4 << 20
 
-var directFPSPattern = regexp.MustCompile(`^[0-9]{1,6}(/[0-9]{1,6})?$`)
+var directFPSPattern = regexp.MustCompile(`^[0-9]{1,10}(/[0-9]{1,10})?$`)
+
+// FFprobe can return a fraction with more than six digits. Preserve it exactly
+// while bounding each component to the positive signed 32-bit FFmpeg range.
+func parseDirectFPS(text string) (*big.Rat, bool) {
+	if !directFPSPattern.MatchString(text) {
+		return nil, false
+	}
+	for _, part := range strings.Split(text, "/") {
+		value, err := strconv.ParseUint(part, 10, 31)
+		if err != nil || value == 0 {
+			return nil, false
+		}
+	}
+	fps, ok := new(big.Rat).SetString(text)
+	if !ok || fps.Cmp(big.NewRat(1, 1)) < 0 || fps.Cmp(big.NewRat(60, 1)) > 0 {
+		return nil, false
+	}
+	return fps, true
+}
 
 type directPiece struct {
 	SourceStart int64 `json:"source_start_ms"`
@@ -64,11 +85,7 @@ func validateDirectManifest(raw []byte, p Project, voice, ass inputFingerprint) 
 	if m.SourceMS != p.Duration || m.SourceMS <= 0 || m.SourceMS > 7200000 || m.OutputMS <= 0 || m.OutputMS > 28800000 || m.Width != p.Width || m.Height != p.Height || m.Width < 2 || m.Width > 1920 || m.Height < 2 || m.Height > 1080 {
 		return m, bad
 	}
-	if !directFPSPattern.MatchString(m.FPS) {
-		return m, bad
-	}
-	fps, ok := new(big.Rat).SetString(m.FPS)
-	if !ok || fps.Cmp(big.NewRat(1, 1)) < 0 || fps.Cmp(big.NewRat(60, 1)) > 0 {
+	if _, ok := parseDirectFPS(m.FPS); !ok {
 		return m, bad
 	}
 	if len(m.Pieces) == 0 || len(m.Pieces) > 1000 || m.Windows == nil || len(m.Windows) > 1000 {

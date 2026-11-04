@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math/big"
 	"os"
 )
 
@@ -28,26 +27,40 @@ type directWindowInfo struct {
 
 func validateDirectWindowInfo(raw []byte, p Project, window sourceWindowManifest) (directWindowInfo, error) {
 	var info directWindowInfo
-	bad := errors.New("Métadonnées fenêtre invalides")
+	bad := func(reason string) error { return errors.New("Métadonnées fenêtre invalides : " + reason) }
 	if len(raw) == 0 || len(raw) > 2048 || !currentMediaIdentity(p) {
-		return info, bad
+		return info, bad("taille ou identité source")
 	}
 	check := json.NewDecoder(bytes.NewReader(raw))
 	check.UseNumber()
 	if uniqueJSON(check, 0) != nil {
-		return info, bad
+		return info, bad("JSON non unique")
 	}
 	if _, e := check.Token(); e != io.EOF {
-		return info, bad
+		return info, bad("contenu après JSON")
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&info) != nil || info.Version != 1 || info.SourceSHA256 != p.MediaIdentity.SHA256 || info.StartSample != window.StartSample || info.Samples != window.WindowSamples || info.DurationMS != window.WindowSamples/48 || !directFPSPattern.MatchString(info.FPS) {
-		return directWindowInfo{}, bad
+	if d.Decode(&info) != nil {
+		return directWindowInfo{}, bad("schéma")
 	}
-	f, ok := new(big.Rat).SetString(info.FPS)
-	if !ok || f.Cmp(big.NewRat(1, 1)) < 0 || f.Cmp(big.NewRat(60, 1)) > 0 {
-		return directWindowInfo{}, bad
+	if info.Version != 1 {
+		return directWindowInfo{}, bad("version")
+	}
+	if info.SourceSHA256 != p.MediaIdentity.SHA256 {
+		return directWindowInfo{}, bad("empreinte source")
+	}
+	if info.StartSample != window.StartSample {
+		return directWindowInfo{}, bad("début")
+	}
+	if info.Samples != window.WindowSamples {
+		return directWindowInfo{}, bad("nombre d'échantillons")
+	}
+	if info.DurationMS != window.WindowSamples/48 {
+		return directWindowInfo{}, bad("durée")
+	}
+	if _, ok := parseDirectFPS(info.FPS); !ok {
+		return directWindowInfo{}, bad("cadence hors limites")
 	}
 	return info, nil
 }
@@ -68,11 +81,10 @@ func validateDirectSourceInfo(raw []byte, p Project) (directSourceInfo, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&info) != nil || info.Version != 1 || info.SourceSHA256 != p.MediaIdentity.SHA256 || info.DurationMS < p.Duration-100 || info.DurationMS > p.Duration+100 || !directFPSPattern.MatchString(info.FPS) {
+	if d.Decode(&info) != nil || info.Version != 1 || info.SourceSHA256 != p.MediaIdentity.SHA256 || info.DurationMS < p.Duration-100 || info.DurationMS > p.Duration+100 {
 		return directSourceInfo{}, bad
 	}
-	f, ok := new(big.Rat).SetString(info.FPS)
-	if !ok || f.Cmp(big.NewRat(1, 1)) < 0 || f.Cmp(big.NewRat(60, 1)) > 0 {
+	if _, ok := parseDirectFPS(info.FPS); !ok {
 		return directSourceInfo{}, bad
 	}
 	return info, nil

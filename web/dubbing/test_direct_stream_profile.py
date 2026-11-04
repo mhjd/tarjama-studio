@@ -88,6 +88,8 @@ class DirectStreamTests(unittest.TestCase):
         self.manifest['subtitles']=fingerprint(self.ass);self.write()
         with self.assertRaises(CLIError):validate(self.source,self.inputs)
     def test_fragmented_stream_one_encode_and_sync(self):
+        # The real Sirat clip reports this exact unreduced rational cadence.
+        self.manifest['fps']='24168000/1008263';self.write()
         fifo=self.root/'result.fifo';os.mkfifo(fifo);out=self.root/'result.mp4'
         errors=[]
         def collect():

@@ -20,6 +20,12 @@ func TestDirectManifestBindsSourceAndRejectsAmbiguity(t *testing.T) {
 	if _, err = validateDirectManifest(raw, p, voice, ass); err != nil {
 		t.Fatal("valid manifest rejected", err)
 	}
+	m.FPS = "24168000/1008263"
+	rationalRaw, _ := json.Marshal(m)
+	parsed, err := validateDirectManifest(rationalRaw, p, voice, ass)
+	if err != nil || parsed.FPS != m.FPS {
+		t.Fatal("fractional cadence changed or rejected", err)
+	}
 	bads := []string{
 		strings.Replace(string(raw), `"version":1`, `"version":1,"version":1`, 1),
 		strings.Replace(string(raw), `"source_ms":4000`, `"source_ms":4001`, 1),

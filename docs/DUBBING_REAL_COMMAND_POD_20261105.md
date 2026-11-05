@@ -4,7 +4,7 @@ Préparation applicative au commit `787ef53`. Le scénario est compilé et son c
 
 ## Image à construire sur l'annexe
 
-Le compte applicatif ne dispose pas d'un constructeur dont les couches soient sur l'annexe ; le démon Docker existant écrit sur `/`. La demande de construire sur l'annexe ne permet donc pas de fournir un digest d'image finale calculé ici. Le contexte complet, privé, contient uniquement deux binaires et un Dockerfile :
+La préparation initiale utilisait un contexte privé contenant uniquement deux binaires et un Dockerfile. L'image a depuis été construite avec l'espace annexe fourni, et son ID et son archive figurent en fin de document ; Docker conserve néanmoins ses couches sur `/`. Le contexte initial était :
 
 `/home/codex/projects/tarjama-studio/web/.cache/tts-final-qualification/results/real-worker-image-787ef53/`
 
@@ -61,3 +61,9 @@ Ne pas définir simultanément `TARJAMA_DUBBING_BROKER_SOCKET`. La commande est 
 Le test dérive une URL de base limitée à l'hôte `127.0.0.1` et au schéma `test_<id>` créé par lui, transmise à l'enfant par environnement, jamais par argument ni journal. Le mot de passe synthétique de chiffrement est réservé à ce processus de test ; aucun secret réel n'est introduit. Conserver `/journal`, le schéma PostgreSQL isolé, les reçus, les diagnostics et l'état distant avant ACK ou nettoyage en cas d'échec. Relever aussi ressources, temps, digest du MP4 et la sortie du vrai binaire. Le test conserve volontairement le schéma même après succès pour inspection et nettoyage ciblé administrateur.
 
 Attendus distincts : `PASS_PRIVATE_API_REAL_MODELS_WORKER_SIGKILL` pour reprise/publication ; `PASS_PRIVATE_REAL_WORKER_CANCEL_AND_PIN_RETIREMENT` pour annulation et retrait. En cas d'échec, ne pas déclarer l'étape valide. Ce scénario ne qualifie ni le worker média de production, ni panne du nœud, ni une conférence longue, ni qualité perceptive. Ne pas activer en public.
+
+## Image construite et archive sur annexe
+
+À la suite de la mise à disposition de `/srv/vps-storage/tts-release-build-20261105`, l'image de qualification a été construite depuis le contexte et la base ci-dessus. Image locale `tarjama-dubbing-tests:real-worker-787ef53`, ID `sha256:51122bc73da262820b74caac95c043ccf278e7a29c218180769ffdf966eff251`. Archive privée `/srv/vps-storage/tts-release-build-20261105/real-worker-787ef53-image.tar.gz`, 436 453 379 octets, mode 0600, SHA256 `e8cef7201935996114fed55f7dfae8f5fddfabac901f42145fb9956788e52937`. Le contexte vérifié se trouve dans `real-worker-787ef53/` à côté de l'archive.
+
+Les binaires `/worker/tarjama` et `/test` dans l'image ont les SHA indiqués plus haut ; le contrôle de DSN isolé passe dans l'image sans réseau. Le démon Docker a stocké ses couches sur `/`, comme signalé par l'administrateur ; `/` conservait 12 998 287 360 octets libres après construction et archive. L'annexe était montée `noexec` au contrôle, ce qui n'a pas empêché l'utilisation du contexte et du stockage de l'archive. L'import dans le runtime et le parcours réel du pod restent à faire par l'administrateur ; l'image ne prouve pas le succès de l'annulation ou de la reprise.

@@ -85,8 +85,19 @@ export function Voices({
               target="_blank"
               rel="noreferrer"
             >
-              Sources et licences
+              Sources et licence des voix
             </a>
+            <p>
+              Synthèse vocale : {" "}
+              <a
+                href="https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Qwen3-TTS Base 1.7B
+              </a>{" "}
+              (licence Apache 2.0).
+            </p>
           </details>
         </>
       )}

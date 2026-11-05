@@ -17,7 +17,7 @@ func TestSafePinRetirementRequiresTerminalReceipt(t *testing.T) {
 		body   string
 		valid  bool
 	}{
-		{"in progress", 202, `{"id":"` + key + `","state":"pending"}`, false},
+		{"in progress", 202, `{"id":"` + key + `","state":"closing"}`, false},
 		{"missing", 404, "", false},
 		{"empty", 200, "", false},
 		{"wrong identity", 200, `{"id":"` + strings.Repeat("b", 32) + `","state":"retired"}`, false},
@@ -80,8 +80,8 @@ func TestSafeRetirementPersistsIntentBeforeRemoteAndRetries(t *testing.T) {
 	defer srv.Close()
 	c.Client = &IsolatedClient{URL: srv.URL, Token: "synthetic", HTTP: srv.Client()}
 	c.SafeRetirement = true
-	if err = c.ReconcilePending(ctx); err == nil {
-		t.Fatal("202 accepted as retirement")
+	if err = c.ReconcilePending(ctx); err != nil {
+		t.Fatal("pending retirement blocked the worker", err)
 	}
 	if state := pinState(t, s, key); state != "retire_requested" {
 		t.Fatal(state)
@@ -117,5 +117,50 @@ func TestSafeRetirementNeverClosesActiveJob(t *testing.T) {
 	c.SafeRetirement = true
 	if err = c.ReconcilePending(ctx); err != nil || called || pinState(t, s, key) != "committed" {
 		t.Fatal("active pin closed", err)
+	}
+}
+
+func TestSafeRetirementSurvivesDeletionAndLostResponse(t *testing.T) {
+	s, owner, p, _, _ := pinFixture(t)
+	ctx := context.Background()
+	w := pinDubbingWork(t, s, owner, p)
+	_, client := newPinFake(t)
+	c := SourcePinCoordinator{Store: s, Client: client}
+	key, err := c.BeginDubbing(ctx, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, e := c.Advance(ctx, key); e != nil || state != "committed" {
+		t.Fatal(state, e)
+	}
+	if _, err = s.DB.Exec(ctx, `DELETE FROM projects WHERE id=$1 AND owner_id=$2`, p.ID, owner); err != nil {
+		t.Fatal(err)
+	}
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		attempts++
+		if attempts == 1 {
+			h := out.(http.Hijacker)
+			conn, _, e := h.Hijack()
+			if e != nil {
+				t.Error(e)
+				return
+			}
+			_ = conn.Close()
+			return
+		}
+		_, _ = fmt.Fprintf(out, `{"id":%q,"state":"retired"}`, key)
+	}))
+	defer srv.Close()
+	c.Client = &IsolatedClient{URL: srv.URL, Token: "synthetic", HTTP: srv.Client()}
+	c.SafeRetirement = true
+	if err = c.ReconcilePending(ctx); err == nil || pinState(t, s, key) != "retire_requested" {
+		t.Fatal("lost response discarded", err)
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE source_pin_operations SET next_attempt_at=now() WHERE key=$1`, key); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.ReconcilePending(ctx); err != nil || pinState(t, s, key) != "retired" || attempts != 2 {
+		t.Fatal("resume after deletion", err)
 	}
 }

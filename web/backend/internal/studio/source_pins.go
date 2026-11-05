@@ -369,7 +369,9 @@ func (c *SourcePinCoordinator) ReconcilePending(ctx context.Context) error {
 				return ctx.Err()
 			}
 			_, updateErr := c.Store.DB.Exec(ctx, `UPDATE source_pin_operations SET attempts=attempts+1,next_attempt_at=now()+interval '30 seconds',updated_at=now() WHERE key=$1 AND state NOT IN ('aborted','retired')`, key)
-			failures = append(failures, err)
+			if !errors.Is(err, errSafePinRetirementPending) {
+				failures = append(failures, err)
+			}
 			if updateErr != nil {
 				failures = append(failures, updateErr)
 			}
@@ -528,6 +530,8 @@ func (c *SourcePinCoordinator) abortPin(ctx context.Context, key string) error {
 	return nil
 }
 
+var errSafePinRetirementPending = errors.New("Retrait durable de source en cours")
+
 // retirePinSafely is an uninstalled candidate protocol. A 202, a missing
 // receipt, a malformed response, or a network failure never proves quiescence.
 func (c *SourcePinCoordinator) retirePinSafely(ctx context.Context, key string) error {
@@ -539,8 +543,11 @@ func (c *SourcePinCoordinator) retirePinSafely(ctx context.Context, key string) 
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == 202 {
+		return errSafePinRetirementPending
+	}
 	if resp.StatusCode != 200 {
-		return errors.New("Retrait durable de source en attente")
+		return errors.New("Retrait durable de source non confirmé")
 	}
 	var receipt struct {
 		ID    string `json:"id"`

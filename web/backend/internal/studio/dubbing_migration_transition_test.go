@@ -88,3 +88,23 @@ func TestDubbingMigrationPreservesExistingProjectsAndExports(t *testing.T) {
 		t.Fatal("database not ready", err)
 	}
 }
+
+func TestReadinessRejectsMissingLatestDubbingMigration(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	if err := s.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(ctx, `DELETE FROM schema_migrations WHERE name='017_dubbing_audio_handoffs.sql'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ready(ctx); err == nil {
+		t.Fatal("ready despite missing latest migration")
+	}
+	if _, err := s.DB.Exec(ctx, `INSERT INTO schema_migrations(name) VALUES('017_dubbing_audio_handoffs.sql')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Ready(ctx); err != nil {
+		t.Fatal("readiness not restored", err)
+	}
+}

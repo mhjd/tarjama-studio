@@ -91,12 +91,24 @@ func (s *Store) Migrate(ctx context.Context) error {
 	return tx.Commit(ctx)
 }
 func (s *Store) Ready(ctx context.Context) error {
-	var applied bool
-	e := s.DB.QueryRow(ctx, "SELECT count(*)=4 FROM schema_migrations WHERE name IN ('004_text_attempts.sql','005_oidc_sessions.sql','006_personalization.sql','007_dubbing.sql')").Scan(&applied)
-	if e != nil {
-		return e
+	files, err := schema.ReadDir("migrations")
+	if err != nil {
+		return err
 	}
-	if !applied {
+	names := make([]string, 0, len(files))
+	for _, file := range files {
+		if !file.IsDir() {
+			names = append(names, file.Name())
+		}
+	}
+	if len(names) == 0 {
+		return errors.New("migration definitions missing")
+	}
+	var count int
+	if err = s.DB.QueryRow(ctx, "SELECT count(*) FROM schema_migrations WHERE name=ANY($1)", names).Scan(&count); err != nil {
+		return err
+	}
+	if count != len(names) {
 		return errors.New("migration pending")
 	}
 	return nil

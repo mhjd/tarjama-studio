@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
@@ -78,6 +81,35 @@ func TestLiveAPIWorkerRealModelsSIGKILL(t *testing.T) {
 	defer cancel()
 	owner, p := fixtureProjectForIntegratedTest(t, s)
 	api, server := testAPI(t, s)
+	if external := os.Getenv("TARJAMA_INTEGRATED_EXTERNAL_API"); external != "" {
+		// A dedicated candidate API sidecar must use this exact private address,
+		// shared storage and the isolated schema requested below.
+		if external != "http://127.0.0.1:18100" || os.Getenv("TARJAMA_INTEGRATED_FIXED_SCHEMA") == "" {
+			t.Fatal("invalid candidate API address or isolated schema")
+		}
+		storage := os.Getenv("TARJAMA_INTEGRATED_SHARED_STORAGE")
+		if storage != "/shared/storage" {
+			t.Fatal("fixed shared storage required")
+		}
+		if err := candidateDirectory(storage); err != nil {
+			t.Fatal(err)
+		}
+		api.Config.Storage = storage
+		server.Close()
+		target, _ := url.Parse(external)
+		proxy := httputil.NewSingleHostReverseProxy(target)
+		direct := proxy.Director
+		proxy.Director = func(r *http.Request) {
+			direct(r)
+			// The sidecar runs with production-mode origin validation, but
+			// remains on a network isolated from the public application.
+			if r.Header.Get("Origin") != "" {
+				r.Header.Set("Origin", "https://tarjama.test")
+			}
+		}
+		server = httptest.NewServer(proxy)
+		t.Cleanup(server.Close)
+	}
 	api.Config.DubbingQualification = true
 	api.Config.DubbingDirectCandidate = true
 	api.Config.DubbingQuarantine = os.Getenv("TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT")
@@ -345,6 +377,13 @@ func integratedRetainedStore(t *testing.T) *Store {
 		t.Fatal("test database unavailable")
 	}
 	schema := "test_" + id()
+	if fixed := os.Getenv("TARJAMA_INTEGRATED_FIXED_SCHEMA"); fixed != "" {
+		if !strings.HasPrefix(fixed, "test_") || len(fixed) != 37 || !pinIDPattern.MatchString(strings.TrimPrefix(fixed, "test_")) {
+			admin.Close()
+			t.Fatal("invalid fixed test schema")
+		}
+		schema = fixed
+	}
 	if _, err = admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		admin.Close()
 		t.Fatal("test schema unavailable")

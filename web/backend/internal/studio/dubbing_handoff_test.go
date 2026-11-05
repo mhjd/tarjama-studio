@@ -114,7 +114,7 @@ func TestDirectRetentionPersistsAndRetriesDeletion(t *testing.T) {
 		}
 		attempts++
 		if attempts == 1 {
-			w.WriteHeader(503)
+			w.WriteHeader(202)
 			return
 		}
 		w.WriteHeader(200)
@@ -122,7 +122,7 @@ func TestDirectRetentionPersistsAndRetriesDeletion(t *testing.T) {
 	defer server.Close()
 	c := &IsolatedClient{URL: server.URL, Token: "test", HTTP: server.Client()}
 	if err = s.reconcileDirectHandoffDeletes(ctx, c); err == nil {
-		t.Fatal("failed deletion accepted")
+		t.Fatal("pending deletion accepted")
 	}
 	if err = s.reconcileDirectHandoffDeletes(ctx, c); err != nil {
 		t.Fatal("retry deletion", err)
@@ -155,5 +155,56 @@ func TestDirectOrphanRetentionWaitsForAck(t *testing.T) {
 	}
 	if err = s.reconcileDirectHandoffDeletes(ctx, c); err != nil || attempts != 1 {
 		t.Fatal("orphan not cleaned", err)
+	}
+}
+
+// The handoff is the actual downloadable MP4, not a redundant temporary link.
+// It must survive ACK and be removed only after expiry or deletion of the job.
+func TestDirectHandoffSurvivesAckUntilRetentionExpires(t *testing.T) {
+	s, owner, p, _, _ := pinFixture(t)
+	ctx := context.Background()
+	w := pinDubbingWork(t, s, owner, p)
+	if _, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='succeeded',lease='',lease_until=NULL WHERE id=$1`, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	pub := id()
+	_, err := s.DB.Exec(ctx, `INSERT INTO dubbing_publications(id,render_key,remote_job_id,owner_id,project_id,dubbing_job_id,source_version,generation,lease_hash,pin_id,source_sha256,voice_sha256,voice_size,subtitles_sha256,subtitles_size,manifest_sha256,manifest,output_sha256,output_size,output_ms,output_frames,state,published_at,acknowledged) VALUES($1,'key','job-retention',$2,$3,$4,1,1,'lease','pin','source','voice',1,'subs',1,'manifest','{}','output',1,1,1,'committed',clock_timestamp(),true)`, pub, owner, p.ID, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		if r.Method != "DELETE" || r.URL.Path != "/v1/jobs/job-retention/handoff" {
+			t.Error("unexpected request")
+		}
+		attempts++
+		out.WriteHeader(200)
+	}))
+	defer server.Close()
+	client := &IsolatedClient{URL: server.URL, Token: "test", HTTP: server.Client()}
+	if err = s.scheduleExpiredDirectPublications(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.reconcileDirectHandoffDeletes(ctx, client); err != nil || attempts != 0 {
+		t.Fatal("live publication deleted", attempts, err)
+	}
+	var state string
+	if err = s.DB.QueryRow(ctx, `SELECT state FROM dubbing_publications WHERE id=$1`, pub).Scan(&state); err != nil || state != "committed" {
+		t.Fatal(state, err)
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_publications SET published_at=clock_timestamp()-interval '8 days' WHERE id=$1`, pub); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.scheduleExpiredDirectPublications(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.reconcileDirectHandoffDeletes(ctx, client); err != nil || attempts != 1 {
+		t.Fatal("expired publication not cleaned", attempts, err)
+	}
+	if err = s.DB.QueryRow(ctx, `SELECT state FROM dubbing_publications WHERE id=$1`, pub).Scan(&state); err != nil || state != "deleted" {
+		t.Fatal(state, err)
+	}
+	if err = s.DB.QueryRow(ctx, `SELECT state FROM dubbing_jobs WHERE id=$1`, w.ID).Scan(&state); err != nil || state != "expired" {
+		t.Fatal("job not expired", state, err)
 	}
 }

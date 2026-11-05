@@ -133,8 +133,16 @@ func (s *Store) reconcileDirectHandoffDeletes(ctx context.Context, c *IsolatedCl
 		if e != nil {
 			return e
 		}
-		if e = c.json(ctx, "DELETE", path+"/handoff", nil, nil); e != nil {
+		resp, e := c.do(ctx, "DELETE", path+"/handoff", nil, 0, nil)
+		if e != nil {
 			return e
+		}
+		status := resp.StatusCode
+		resp.Body.Close()
+		// The broker contract confirms removal with 200. A 202 does not
+		// establish that the link has disappeared; retain the intent.
+		if status != 200 {
+			return errors.New("Suppression de la remise non confirmée")
 		}
 		if _, e = s.DB.Exec(ctx, `UPDATE dubbing_publications SET state='deleted',updated_at=clock_timestamp() WHERE id=$1 AND state='delete_requested'`, x.id); e != nil {
 			return e

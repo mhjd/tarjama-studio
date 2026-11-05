@@ -30,4 +30,12 @@ class ManifestTests(unittest.TestCase):
                 if m["name"] in {"delivery", "app", "mtls", "fixture", "oidc"}:
                     self.assertTrue(m["readOnly"])
 
+    def test_postgres_socket_has_writable_directory(self):
+        pod = manifest.render(NS, SCHEMA, PG)["items"][2]
+        pg = next(c for c in pod["spec"]["containers"] if c["name"] == "postgres")
+        self.assertIn("unix_socket_directories=/tmp", pg["command"])
+        self.assertTrue(pg["securityContext"]["readOnlyRootFilesystem"])
+        self.assertTrue(any(m["mountPath"] == "/tmp" and not m["readOnly"] for m in pg["volumeMounts"]))
+        self.assertTrue(any(v["name"] == "tmp" and "emptyDir" in v for v in pod["spec"]["volumes"]))
+
 if __name__ == "__main__": unittest.main()

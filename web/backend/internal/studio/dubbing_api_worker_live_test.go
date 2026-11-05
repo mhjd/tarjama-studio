@@ -1,0 +1,252 @@
+package studio
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// This child runs the same runtime factory and supervisor as dubbing-worker;
+// its only test-specific substitution is the isolated PostgreSQL search_path.
+func TestLiveAPIWorkerChild(t *testing.T) {
+	if os.Getenv("TARJAMA_INTEGRATED_CHILD") != "1" {
+		t.Skip("private worker child")
+	}
+	cfg, err := pgxpool.ParseConfig(os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal("invalid test database")
+	}
+	schema := os.Getenv("TARJAMA_INTEGRATED_SCHEMA")
+	if !strings.HasPrefix(schema, "test_") || !safeID.MatchString(schema) {
+		t.Fatal("invalid isolated schema")
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal("test database unavailable")
+	}
+	defer pool.Close()
+	runtime, err := LoadDubbingRuntimeCandidate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = RunDubbingWorkerRefreshing(context.Background(), func() (*DubbingWorker, error) { return NewDubbingWorkerCandidate(&Store{pool}, runtime) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// This is intentionally opt-in and uses only a synthetic 6 s fixture, a private
+// broker, and a dedicated isolated database. It never runs against user data.
+func TestLiveAPIWorkerRealModelsSIGKILL(t *testing.T) {
+	if os.Getenv("TARJAMA_INTEGRATED_LIVE") != "1" {
+		t.Skip("explicit private qualification required")
+	}
+	journal, fixture := os.Getenv("TARJAMA_INTEGRATED_JOURNAL"), os.Getenv("TARJAMA_INTEGRATED_FIXTURE")
+	if !filepath.IsAbs(journal) || !filepath.IsAbs(fixture) {
+		t.Fatal("private journal and fixture required")
+	}
+	if _, err := LoadDubbingRuntimeCandidate(); err != nil {
+		t.Fatal(err)
+	}
+	const media = "aabbccddeeff00112233445566778899.mp4"
+	const expected = "e526c9dfae9551a6d4bb9a3544d8b2b3ae10baa9e9ffdac3c9a4bcfbf2d31701"
+	source, err := os.ReadFile(fixture)
+	if err != nil || len(source) != 228806 {
+		t.Fatal("synthetic source missing or wrong size")
+	}
+	sum := sha256.Sum256(source)
+	if hex.EncodeToString(sum[:]) != expected {
+		t.Fatal("synthetic source identity mismatch")
+	}
+	if err = os.MkdirAll(journal, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := integratedRetainedStore(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
+	defer cancel()
+	owner, p := fixtureProjectForIntegratedTest(t, s)
+	api, server := testAPI(t, s)
+	api.Config.DubbingQualification = true
+	api.Config.DubbingDirectCandidate = true
+	api.Config.DubbingQuarantine = os.Getenv("TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT")
+	if err = os.WriteFile(filepath.Join(api.Config.Storage, media), source, 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, err = s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error {
+		q.Stage = "ready"
+		q.ConfirmedReview = q.Version
+		q.Media = media
+		q.Duration = 6000
+		q.Width = 320
+		q.Height = 180
+		q.Segments = []Segment{{ID: "one", Start: 0, End: 6000, Arabic: "مرحبا", French: "Bonjour à tous.", Version: 1}}
+		q.MediaIdentity = &MediaIdentity{Name: media, Size: int64(len(source)), SHA256: expected, Generation: q.Generation}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, csrf := sessionFor(t, s, owner)
+	code, body := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": p.Version, "track": "fr", "quality": "low", "dub": true})
+	if code != 200 {
+		t.Fatal("API export", code, string(body))
+	}
+	var job, original, schema string
+	if err = s.DB.QueryRow(ctx, `SELECT id,original_job FROM dubbing_jobs WHERE project_id=$1`, p.ID).Scan(&job, &original); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DB.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	// The original render is simulated; this scenario targets the dubbing worker.
+	if _, err = s.DB.Exec(ctx, `UPDATE jobs SET state='succeeded' WHERE id=$1`, original); err != nil {
+		t.Fatal(err)
+	}
+	evidence := fmt.Sprintf("schema=%s\nproject=%s\njob=%s\nmedia=%s\n", schema, p.ID, job, media)
+	if err = os.WriteFile(filepath.Join(journal, "integrated-identities.txt"), []byte(evidence), 0600); err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(logname string) *exec.Cmd {
+		t.Helper()
+		f, e := os.OpenFile(filepath.Join(journal, logname), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if e != nil {
+			t.Fatal(e)
+		}
+		c := exec.Command(binary, "-test.run=^TestLiveAPIWorkerChild$", "-test.count=1")
+		c.Env = append(os.Environ(), "TARJAMA_INTEGRATED_CHILD=1", "TARJAMA_INTEGRATED_SCHEMA="+schema)
+		c.Stdout = f
+		c.Stderr = f
+		if e = c.Start(); e != nil {
+			f.Close()
+			t.Fatal(e)
+		}
+		f.Close()
+		return c
+	}
+	child := start("worker-first.log")
+	defer func() {
+		if child != nil && child.ProcessState == nil {
+			_ = child.Process.Kill()
+			_, _ = child.Process.Wait()
+		}
+	}()
+	waitFor := func(phase string) {
+		t.Helper()
+		for {
+			var n int
+			var state string
+			if e := s.DB.QueryRow(ctx, `SELECT state,(SELECT count(*) FROM dubbing_units WHERE job_id=$1 AND phase=$2) FROM dubbing_jobs WHERE id=$1`, job, phase).Scan(&state, &n); e != nil {
+				t.Fatal(e)
+			}
+			if n > 0 {
+				return
+			}
+			if state == "failed" || state == "cancelled" {
+				t.Fatal("job ended", state)
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("deadline waiting for", phase)
+			case <-time.After(time.Second):
+			}
+		}
+	}
+	waitFor("synthesize")
+	if err = child.Process.Signal(syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if err = child.Wait(); err == nil {
+		t.Fatal("worker survived")
+	}
+	child = nil
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET lease_until=now()-interval '1 second' WHERE id=$1 AND state='running'`, job); err != nil {
+		t.Fatal(err)
+	}
+	child = start("worker-resumed.log")
+	for {
+		var state string
+		if err = s.DB.QueryRow(ctx, `SELECT state FROM dubbing_jobs WHERE id=$1`, job).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		if state == "succeeded" {
+			break
+		}
+		if state == "failed" || state == "cancelled" {
+			t.Fatal("worker did not publish", state)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("deadline waiting for publication")
+		case <-time.After(time.Second):
+		}
+	}
+	code, body = call(t, server, token, csrf, "GET", "/api/projects/"+p.ID+"/doublages/"+job, nil)
+	if code != 200 || len(body) < 100 || len(body) > 32<<20 {
+		t.Fatal("published video unavailable", code, len(body))
+	}
+	sha := sha256.Sum256(body)
+	if err = os.WriteFile(filepath.Join(journal, "result.sha256"), []byte(hex.EncodeToString(sha[:])+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(journal, "result.mp4"), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	_ = child.Process.Kill()
+	_ = child.Wait()
+	child = nil
+	t.Log("PASS_PRIVATE_API_REAL_MODELS_WORKER_SIGKILL")
+}
+
+func fixtureProjectForIntegratedTest(t *testing.T, s *Store) (string, Project) {
+	t.Helper()
+	return fixture(t, s)
+}
+
+// Preserve the isolated schema even on success so the administrator can audit
+// remote cleanup and perform targeted cleanup after collecting evidence.
+func integratedRetainedStore(t *testing.T) *Store {
+	t.Helper()
+	ctx := context.Background()
+	cfg, err := pgxpool.ParseConfig(os.Getenv("TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal("test database configuration invalid")
+	}
+	admin, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal("test database unavailable")
+	}
+	schema := "test_" + id()
+	if _, err = admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		admin.Close()
+		t.Fatal("test schema unavailable")
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		admin.Close()
+		t.Fatal("test schema connection unavailable")
+	}
+	s := &Store{pool}
+	if err = s.Migrate(ctx); err != nil {
+		pool.Close()
+		admin.Close()
+		t.Fatal("test migration failed")
+	}
+	t.Cleanup(func() { pool.Close(); admin.Close(); t.Logf("isolated schema retained: %s", schema) })
+	return s
+}

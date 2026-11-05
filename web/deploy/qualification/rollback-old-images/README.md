@@ -31,3 +31,14 @@ La première commande vérifie les images et empreintes des trois binaires par c
 ## Résultat local et limites
 
 Le scénario final a été lancé localement avec ces images le 5 novembre 2026 et a émis `PASS_OLD_IMAGES_MIGRATED_COPY_SYNTHETIC_WORKER`. Les conteneurs synthétiques ont été retirés. Cela démontre le comportement de ces images Docker sur cette copie synthétique, pas leur comportement complet dans K3s ni sur la copie représentative administrateur. L'authentification réelle Keycloak, les cookies HTTPS, les médias, les projets et jobs réels, les états actifs de doublage, le comportement d'un fournisseur réussi, les migrations supplémentaires, les pannes et le retour arrière opérationnel restent non qualifiés. Aucune publication ni migration de production n'est autorisée par cette fiche.
+
+## Variante images candidates
+
+Le script distinct `qualify-candidate.py` réutilise le même banc, mais lance réellement l'image web Docker `sha256:aa72ecbf6f82f889fae06b9216c5d340fc16a6ea2565ea5769d9b7964de991d4` et l'image worker Docker `sha256:3b40127480a90c7c93a8fbc12595970d66673f81e2ec5ad55da77b811f53009e`, chacune vérifiée pour le binaire SHA256 `ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc`. L'alias OCI du worker `preview.local/atelier/dubbing-worker@sha256:3b40127480a90c7c93a8fbc12595970d66673f81e2ec5ad55da77b811f53009e` a été qualifié séparément dans K3s par l'administrateur ; il n'est pas résolu par le démon Docker local, qui utilise donc l'ID d'image Docker correspondant. L'équivalence de l'alias OCI est une information rapportée par l'administrateur, non revérifiée par ce script Docker.
+
+```sh
+python3 web/deploy/qualification/rollback-old-images/qualify-candidate.py
+python3 web/deploy/qualification/rollback-old-images/qualify-candidate.py --execute
+```
+
+Marqueur : `PASS_CANDIDATE_WEB_WORKER_SYNTHETIC_503`. Le scénario a réussi localement le 5 novembre 2026 ; le worker candidat a appelé le média simulé et le job a atteint `waiting_provider`. Les conteneurs nommés sont supprimés après succès et échec ; leurs données synthétiques en tmpfs sont éphémères. Aucun travail de doublage n'est lancé. Ce résultat teste le worker métier ordinaire dans son image réelle, pas `dubbing-worker`, le courtier permanent, Keycloak réel, une vidéo réelle ou un traitement IA.

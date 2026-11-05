@@ -51,8 +51,8 @@ Le binaire applicatif contient maintenant la commande explicite
 `tarjama dubbing-worker`, qui refuse de démarrer sans
 `TARJAMA_DUBBING_WORKER_EXPLICIT=1` et une configuration complète. Elle n'est
 référencée par aucune recette active. Prévoir un service privé séparé, jamais
-le worker média public, avec un seul consommateur logique et sans accès réseau
-hors courtier mTLS. `TARJAMA_DUBBING_BROKER_URL` ou
+le worker média public, avec un seul consommateur logique et des accès réseau limités au
+courtier mTLS et à PostgreSQL autorisé. `TARJAMA_DUBBING_BROKER_URL` ou
 `TARJAMA_DUBBING_BROKER_SOCKET` (exactement un), puis les chemins absolus
 `TARJAMA_DUBBING_TOKEN_FILE`, `TARJAMA_DUBBING_CA_FILE`,
 `TARJAMA_DUBBING_CERT_FILE`, `TARJAMA_DUBBING_KEY_FILE`. Les fichiers sont

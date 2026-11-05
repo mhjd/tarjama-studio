@@ -1,0 +1,31 @@
+# Plan de transition de la candidate doublage — sans activation
+
+Ce document prépare une revue ; aucune commande ci-dessous ne doit être exécutée sur l'atelier actif sans instruction distincte. Point de départ applicatif `6d5dc17`, suivi des commits de qualification. La recette `web/deploy/compose.dubbing-candidate.yml` est un modèle isolé, pas la recette effective de production. Les adaptations administrateur, Keycloak et réseau en vigueur doivent être reprises dans toute recette finale ; ne pas remplacer la recette active par une ancienne copie.
+
+## Préparation et compatibilité
+
+- Construire depuis le commit final les images web/worker immuables et relever leurs digests ainsi que leurs SBOM et dépendances. Le correctif Keycloak permanent du dépôt copie le realm puis le met en mode `0444` ; vérifier sa présence dans l'image construite. Ne pas modifier le master realm ou l'authentification.
+- Relever en lecture seule les migrations déjà appliquées à la base, la version effective des images, les jobs actifs et l'état du stockage. Vérifier la capacité, la sauvegarde et surtout la restauration sur une base isolée. Ne pas appliquer de backfill à une bibliothèque réelle avant qualification du pin.
+- Les migrations `007` à `017` ajoutent les structures de voix, de jobs, de checkpoints, pins, handoffs et publications ; `008` modifie une contrainte existante. La candidate n'ajoute pas ici de nouvelle migration SQL. Comparer les fichiers et sommes réellement appliqués, puis répéter les migrations manquantes sur une copie restaurée avec la commande de migration de l'image candidate ; ne pas supposer que les 17 sont absentes. Mesurer verrous et durée. Conserver les journaux et ne pas supprimer de tables ni de projets au retour arrière.
+- La lecture seule de la quarantaine doit être un montage vérifié dans les pods autorisés et les inodes doivent être scellés par le courtier ; le droit de lecture seul ne prouve pas leur intégrité. Créer les répertoires persistants exigés avant le démarrage de `dubbing-worker`. Monter secrets et identités en lecture seule et prévoir leur rotation. Le courtier ne reçoit aucun accès SQL.
+- Les noms de profils de qualification sont codés dans la candidate ; ne pas les présenter comme des profils permanents validés. Le profil rendu v2 et les autres profils doivent être fournis selon un contrat immuable/versionné préservant les anciens profils ou le code adapté et requalifié. Vérifier les références et attributions des voix ainsi que l'accès exclusif au courtier privé et à PostgreSQL.
+
+## Répétition privée puis publication séparément autorisée
+
+1. En environnement isolé : déployer les images et la base de test restaurée, toujours sans activer l'API publique ; qualifier le worker, le courtier et la publication sur médias et identités synthétiques. Exécuter aussi les cas changement de projet, perte du bail, annulation, réponse perdue, SIGKILL worker, interruption du courtier et redémarrage du nœud. Vérifier que l'original reste disponible avant le second MP4 et que les objets périmés ne sont pas servis.
+2. Qualifier la source réelle privée et l'essai long suivant `DUBBING_LONG_REAL_QUALIFICATION_20261105.md`, y compris écoute et mesures ; une piste synthétique ne qualifie pas l'intelligibilité d'un doublage.
+3. Avant tout déploiement effectif, préparer un ordre et un retour arrière adaptés à l'état réel : snapshot vérifié, application des seules migrations manquantes, nouvelle API et worker existant sous contrôle de santé, worker doublage séparé et désactivé au niveau API, surveillance des réconciliations, puis contrôles des projets existants. Ne poser `TARJAMA_DUBBING_RELEASE_ENABLED=1` qu'après validation des qualifications et une instruction explicite distincte. Aucune des étapes de ce plan ne constitue cette autorisation.
+4. Sur incident, désactiver la création de nouvelles demandes, arrêter proprement le worker candidat après avoir conservé checkpoints, intentions, baux et diagnostics, et revenir aux images/recette précédentes uniquement après contrôle de compatibilité avec le schéma migré. Conserver les fichiers scellés et les enregistrements de nettoyage ; ne jamais supprimer ou restaurer la base entière sans procédure administrateur et validation adaptée aux écritures utilisateurs intervenues entre-temps. Vérifier les parcours existants et l'isolation après retour arrière.
+
+## Preuves applicatives au 5 novembre
+
+La suite backend avec PostgreSQL isolé et le rendu synthétique ont été exécutés ; le test `TestAPIWorkerCrashRecoveryAndCancellation` part de l'API, laisse le worker réclamer le job, tue son processus par SIGKILL, reprend après expiration simulée du bail, puis annule par l'API et vérifie que l'original reste réussi. Son exécuteur média/modèle est synthétique : ce test ne valide ni la commande binaire complète, ni le courtier mTLS réel. `TestDirectPublicationIntentIsDurableFencedAndInvisible` vérifie notamment version, bail, confidentialité, commit et reprise d'ACK sur courtier simulé. Le pod Sirat réel a testé le rendu direct et sa publication avec prises préexistantes ; il ne prouve pas un démarrage complet API → modèles par la commande worker finale. Ces points exigent la qualification intégrée administrateur avant de qualifier la release.
+
+Image de test locale construite hors réseau après ajout du scénario API/SIGKILL :
+`tarjama-dubbing-tests:api-crash-20261105`, ID local
+`sha256:343a11d2d63f5c4a8522f877abd2785d8ce4394870bc1f34d0a7cc928cea396e`.
+Commande dans un pod de qualification avec PostgreSQL isolé et
+`TEST_DATABASE_URL` fourni par secret :
+`/test -test.run '^(TestAPIWorkerCrashRecoveryAndCancellation|TestDubbingWorkerSIGKILLReclaimsExpiredLease|TestDirectPublicationIntentIsDurableFencedAndInvisible)$' -test.count=1 -test.v`.
+Les tests créent leurs schémas isolés. Ils n'ont besoin ni de médias réels ni
+de courtier ; ils ne valident donc pas le raccordement mTLS de production.

@@ -48,3 +48,9 @@ SUBTITLE_LAYOUT_SCRIPT=/layout/main.py
 ```
 
 Le test conserve `/journal/integrated-identities.txt`, les deux journaux worker, `result.mp4`, `result.sha256`, les checkpoints et le schéma test. Relever également les reçus et états du courtier, empreintes, durées, ressources et diagnostics avant ACK ou nettoyage en cas d'échec. Vérifier indépendamment décodage et durée du MP4. Aucun secret ne doit être recopié dans les preuves. Le nettoyage ciblé du schéma, des handoffs et du pin vient après inventaire et accord administrateur, et ne doit pas affecter les projets réels.
+
+## Résultat administrateur reçu
+
+L'administrateur rapporte `PASS_RESTRICTED_API_REAL_WORKER_POD` sur la candidate du commit `48051ce`, playbook `tts-api-real-worker-qualification.yml` : API → modèles réels → SIGKILL worker → reprise → publication privée. Le MP4 rapporté mesure 206 151 octets, SHA256 `6c4c74538a732a48e0eac324e52405c3c3b5466ad181f05f8632b484549fbe39`, 3,521403 s, 320×180, H.264/AAC, pistes initialisées à zéro ; décodage intégral et crédit vocal PASS. Namespace/pod/PV retirés, identité renouvelée et courtier libre ; journal et base de test conservés sur l'espace privé administrateur.
+
+Ce reçu est rapporté par l'administrateur : le répertoire privé de preuve n'est pas lisible par l'agent applicatif. Comme prévu, la réussite de l'export original est simulée ; l'annulation réelle et le crash du nœud ne sont pas testés. Ce scénario emploie le même superviseur et la même fabrique que la commande finale, sans exécuter son binaire de production ni reproduire l'infrastructure définitive. Il ne remplace ni l'écoute du résultat ni la qualification d'une longue conférence doublée.

@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 )
+
+type blockingAPIExecutor struct{ started chan DubbingWork }
+
+func (e blockingAPIExecutor) Prepare(ctx context.Context, w DubbingWork) (PreparedDubbingUnit, error) {
+	e.started <- w
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
 
 // Exercises the actual database-backed worker scheduler, with a synthetic
 // executor and original-export completion. It does not exercise a real broker.
@@ -102,9 +111,32 @@ func TestAPIWorkerCrashRecoveryAndCancellation(t *testing.T) {
 	if err = s.DB.QueryRow(ctx, `SELECT count(*) FROM dubbing_units WHERE job_id=$1 AND phase='synthesize'`, job).Scan(&count); err != nil || count != 1 {
 		t.Fatal("checkpoint", count, err)
 	}
+	started := make(chan DubbingWork, 1)
+	blocked := DubbingWorker{Store: s, Executor: blockingAPIExecutor{started: started}, Heartbeat: 20 * time.Millisecond}
+	finished := make(chan error, 1)
+	go func() { _, err := blocked.Once(ctx); finished <- err }()
+	select {
+	case w := <-started:
+		if w.ID != job || w.Phase != "align" {
+			t.Fatal("unexpected running phase", w.Phase)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not start alignment")
+	}
 	code, body = call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/doublages/"+job+"/cancel", nil)
 	if code != 204 {
 		t.Fatal("cancel", code, string(body))
+	}
+	select {
+	case err := <-finished:
+		if !errors.Is(err, errDubbingLeaseLost) {
+			t.Fatal("running work did not stop", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("running work was not cancelled")
+	}
+	if err = s.DB.QueryRow(ctx, `SELECT count(*) FROM dubbing_units WHERE job_id=$1`, job).Scan(&count); err != nil || count != 1 {
+		t.Fatal("cancelled unit committed", count, err)
 	}
 	if worked, err := worker.Once(ctx); err != nil || worked {
 		t.Fatal("cancelled work restarted", worked, err)

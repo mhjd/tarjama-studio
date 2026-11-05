@@ -29,3 +29,25 @@ Commande dans un pod de qualification avec PostgreSQL isolé et
 `/test -test.run '^(TestAPIWorkerCrashRecoveryAndCancellation|TestDubbingWorkerSIGKILLReclaimsExpiredLease|TestDirectPublicationIntentIsDurableFencedAndInvisible)$' -test.count=1 -test.v`.
 Les tests créent leurs schémas isolés. Ils n'ont besoin ni de médias réels ni
 de courtier ; ils ne valident donc pas le raccordement mTLS de production.
+
+
+## État après essai intégré privé
+
+L'administrateur rapporte le passage du scénario API, modèles réels, SIGKILL
+et reprise jusqu'à publication sur un court extrait synthétique ; détails et
+réserves dans `DUBBING_API_REAL_WORKER_POD_20261105.md`. L'annulation par API
+pendant une phase en cours est également testée avec exécuteur simulé : perte
+du bail détectée, unité interrompue sans checkpoint additionnel et original
+conservé. La révocation et le nettoyage sur le courtier réel restent à qualifier.
+
+Les points bloquant une release sont : (1) profils permanents, images et montages
+administrés réellement raccordés, versions distinctes attestées et quotas
+qualifiés ; (2) essai de la commande binaire finale et de l'export original
+réel dans le parcours complet, avec annulation réelle et reprise après panne
+du nœud ; (3) qualité et synchronisation perceptive des voix et raccords, et
+validation d'un doublage représentatif long — le rendu 1 h à voix synthétique
+ne valide pas les modèles sur une heure ; (4) inventaire et nettoyage sûrs des
+pins/opérations après annulation et après suppression de projet, y compris pannes
+entrecroisées ; (5) répétition de migration/retour arrière avec la recette
+effective et une restauration représentative. La publication exige ensuite une
+instruction distincte.

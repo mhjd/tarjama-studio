@@ -239,6 +239,87 @@ func TestLiveAPIWorkerRealModelsSIGKILL(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(journal, "result.mp4"), body, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv("TARJAMA_INTEGRATED_CANCEL") == "1" {
+		if os.Getenv("TARJAMA_DUBBING_SAFE_PIN_RETIREMENT") != "1" {
+			t.Fatal("safe pin retirement required for cancellation")
+		}
+		other, second := fixtureProjectForIntegratedTest(t, s)
+		second, err = s.Mutate(ctx, other, second.ID, func(q *Project, _ pgx.Tx) error {
+			q.Stage = "ready"
+			q.ConfirmedReview = q.Version
+			q.Media = media
+			q.Duration = 6000
+			q.Width = 320
+			q.Height = 180
+			q.Segments = []Segment{{ID: "one", Start: 0, End: 6000, Arabic: "مرحبا", French: "Bonjour à tous, voici un exemple pour vérifier l’arrêt de la génération de la voix française.", Version: 1}}
+			q.MediaIdentity = &MediaIdentity{Name: media, Size: int64(len(source)), SHA256: expected, Generation: q.Generation}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherToken, otherCSRF := sessionFor(t, s, other)
+		if c, b := call(t, server, otherToken, otherCSRF, "POST", "/api/projects/"+second.ID+"/exports", map[string]any{"version": second.Version, "track": "fr", "quality": "low", "dub": true}); c != 200 {
+			t.Fatal("cancel fixture export", c, string(b))
+		}
+		var cancelJob string
+		if err = s.DB.QueryRow(ctx, `SELECT id FROM dubbing_jobs WHERE project_id=$1`, second.ID).Scan(&cancelJob); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(journal, "cancel-job.txt"), []byte(cancelJob+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if worked, e := originalWorker.Once(ctx); e != nil || !worked {
+			t.Fatal("cancel fixture original failed", e)
+		}
+		identity, e := LoadDubbingRuntimeCandidate()
+		if e != nil {
+			t.Fatal(e)
+		}
+		broker, e := (qualificationMTLSIdentity{Address: identity.Address, Socket: identity.Socket, TokenFile: identity.TokenFile, CAFile: identity.CAFile, CertFile: identity.CertFile, KeyFile: identity.KeyFile}).client()
+		if e != nil {
+			t.Fatal("candidate broker unavailable")
+		}
+		var remote string
+		for {
+			e = s.DB.QueryRow(ctx, `SELECT remote_id FROM dubbing_operations WHERE job_id=$1 AND phase='synthesize' AND remote_id<>''`, cancelJob).Scan(&remote)
+			if e == nil {
+				op, e := broker.status(ctx, remote)
+				if e == nil && op.State == "running" {
+					break
+				}
+			}
+			var state string
+			if e = s.DB.QueryRow(ctx, `SELECT state FROM dubbing_jobs WHERE id=$1`, cancelJob).Scan(&state); e != nil || state == "failed" || state == "succeeded" {
+				t.Fatal("no running synthesis to cancel", state, e)
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("waiting for active synthesis")
+			case <-time.After(200 * time.Millisecond):
+			}
+		}
+		if c, b := call(t, server, otherToken, otherCSRF, "POST", "/api/projects/"+second.ID+"/doublages/"+cancelJob+"/cancel", nil); c != 204 {
+			t.Fatal("cancel API", c, string(b))
+		}
+		for {
+			var retired bool
+			var pinState string
+			e = s.DB.QueryRow(ctx, `SELECT o.retired,p.state FROM dubbing_operations o JOIN source_pin_operations p ON p.job_id=o.job_id WHERE o.job_id=$1 AND o.remote_id=$2`, cancelJob, remote).Scan(&retired, &pinState)
+			if e == nil && retired && pinState == "retired" {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("remote cancellation or pin retirement unconfirmed", e)
+			case <-time.After(time.Second):
+			}
+		}
+		if c, _ := call(t, server, otherToken, otherCSRF, "GET", "/api/projects/"+second.ID+"/doublages/"+cancelJob, nil); c != 404 {
+			t.Fatal("cancelled download visible", c)
+		}
+		t.Log("PASS_PRIVATE_REAL_WORKER_CANCEL_AND_PIN_RETIREMENT")
+	}
 	_ = child.Process.Kill()
 	_ = child.Wait()
 	child = nil

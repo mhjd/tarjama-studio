@@ -8,7 +8,18 @@ import (
 // Candidate only. The test broker currently offers a different synthetic
 // transport profile; this profile name must be administratively installed and
 // qualified before any caller can submit it.
-const directDubbingProfile = "tarjama-direct-stream-large-test-v1"
+const legacyDirectDubbingProfile = "tarjama-direct-stream-large-test-v1"
+const directDubbingProfile = "tarjama-direct-stream-sync-v2"
+
+func directProfileForRecipe(recipe string) string {
+	if recipe == directDubbingRecipe {
+		return directDubbingProfile
+	}
+	if recipe == legacyDirectDubbingRecipe {
+		return legacyDirectDubbingProfile
+	}
+	return ""
+}
 
 type pinnedDirectRequest struct {
 	Key       string            `json:"key"`
@@ -23,7 +34,7 @@ type pinnedDirectRequest struct {
 // on recovery, stage immutable inputs and repeat all fences before publication.
 func (s *Store) preparePinnedDirectRequest(ctx context.Context, w DubbingWork, pinID string) (pinnedDirectRequest, error) {
 	var result pinnedDirectRequest
-	if s == nil || s.DB == nil || !pinIDPattern.MatchString(pinID) || w.Recipe != directDubbingRecipe || w.Phase != "assemble" || len(w.Paragraphs) < 1 || w.Ordinal != len(w.Paragraphs) {
+	if s == nil || s.DB == nil || !pinIDPattern.MatchString(pinID) || !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" || len(w.Paragraphs) < 1 || w.Ordinal != len(w.Paragraphs) {
 		return result, ErrConflict
 	}
 	key, err := dubbingOperationKey(w)
@@ -53,5 +64,5 @@ func (s *Store) preparePinnedDirectRequest(ctx context.Context, w DubbingWork, p
 	if w.Project.Media != "" && w.Project.Media != media {
 		return result, errors.New("Source différente du travail de doublage")
 	}
-	return pinnedDirectRequest{Key: key, Profile: directDubbingProfile, Params: map[string]string{}, PinID: pinID, PinSHA256: sha}, nil
+	return pinnedDirectRequest{Key: key, Profile: directProfileForRecipe(w.Recipe), Params: map[string]string{}, PinID: pinID, PinSHA256: sha}, nil
 }

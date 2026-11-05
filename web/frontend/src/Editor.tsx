@@ -1410,8 +1410,7 @@ export function Editor({
               </label>
               {voiceSettings?.available && quality !== "low" && (
                 <p className="muted">
-                  Le doublage est disponible pour le fichier léger pendant cet
-                  essai.
+                  Le doublage est disponible avec le fichier léger.
                 </p>
               )}
               {!voiceSettings?.available && (

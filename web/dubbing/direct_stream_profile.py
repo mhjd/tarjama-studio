@@ -169,7 +169,10 @@ def run(source, inputs, output):
         bounded_run(['ffmpeg', '-nostdin', '-v', 'error', '-threads', '2', '-protocol_whitelist', 'file,pipe',
             '-i', str(source), '-protocol_whitelist', 'file,pipe', '-i', str(voice), '-filter_complex_threads', '1', '-filter_complex_script', 'graph.txt',
             '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
-            '-threads', '2', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-map_metadata', '-1',
+            # Fragmented MP4 without an edit list otherwise starts x264's
+            # B-frame video two frames after audio. Keep both clocks at zero.
+            '-threads', '2', '-bf', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-map_metadata', '-1',
+            '-metadata', 'comment=Voice reference: CML-TTS, Kyutai and ai-coustics; modified and synthesized; CC BY 4.0; https://huggingface.co/kyutai/tts-voices#cml-ttsfr ; https://creativecommons.org/licenses/by/4.0/',
             '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', '-y', str(output)], cwd=tmp, timeout=MAX_SECONDS)
 
 

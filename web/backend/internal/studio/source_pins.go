@@ -312,6 +312,18 @@ func (c *SourcePinCoordinator) bind(ctx context.Context, conn *pgxpool.Conn, op 
 // ReconcilePending resumes only durable decisions; committed dubbing pins are
 // retained until the consumer explicitly retires them.
 func (c *SourcePinCoordinator) ReconcilePending(ctx context.Context) error {
+	// Acknowledging a committed direct publication proves the isolated render
+	// has finished using its pin. Cancelled or missing jobs are deliberately
+	// excluded: their remote consumers need separate cancellation evidence.
+	_, err := c.Store.DB.Exec(ctx, `UPDATE source_pin_operations pin SET state='retire_requested',updated_at=now()
+		WHERE pin.state='committed' AND pin.job_id<>'' AND EXISTS (
+		SELECT 1 FROM dubbing_jobs d JOIN dubbing_publications p ON p.dubbing_job_id=d.id
+		WHERE d.id=pin.job_id AND d.owner_id=pin.owner_id AND d.project_id=pin.project_id
+		AND d.state='succeeded' AND p.pin_id=pin.key AND p.owner_id=pin.owner_id
+		AND p.project_id=pin.project_id AND p.state IN ('committed','delete_requested','deleted') AND p.acknowledged)`)
+	if err != nil {
+		return err
+	}
 	rows, err := c.Store.DB.Query(ctx, `SELECT key FROM source_pin_operations WHERE next_attempt_at<=now() AND (state IN ('requested','bound','abort_requested','retire_requested') OR (state='committed' AND job_id='')) ORDER BY updated_at LIMIT 32`)
 	if err != nil {
 		return err

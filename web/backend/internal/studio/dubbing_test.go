@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -272,5 +274,147 @@ func TestDubbingQualificationCannotEnableProduction(t *testing.T) {
 	code, _ = call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": p.Version, "track": "fr", "quality": "low", "dub": true})
 	if code != 400 {
 		t.Fatal("activation non autorisée", code)
+	}
+}
+
+func TestDirectDubbingQualificationQueuesAfterOriginal(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	owner, p := fixture(t, s)
+	a, server := testAPI(t, s)
+	a.Config.DubbingQualification = true
+	a.Config.DubbingDirectCandidate = true
+	media := id() + ".mp4"
+	if err := os.WriteFile(filepath.Join(a.Config.Storage, media), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	project, err := s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error {
+		q.Stage = "ready"
+		q.ConfirmedReview = q.Version
+		q.Media = media
+		q.Duration = 84000
+		q.Segments = []Segment{{ID: "one", Start: 0, End: 4000, Arabic: "نص", French: "Bonjour.", Version: 1}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, csrf := sessionFor(t, s, owner)
+	code, body := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": project.Version, "track": "fr", "quality": "low", "dub": true})
+	if code != 200 {
+		t.Fatal(code, string(body))
+	}
+	var recipe, original, state string
+	if err = s.DB.QueryRow(ctx, `SELECT d.recipe,d.original_job,j.state FROM dubbing_jobs d JOIN jobs j ON j.id=d.original_job WHERE d.project_id=$1`, p.ID).Scan(&recipe, &original, &state); err != nil || recipe != directDubbingRecipe || state != "queued" {
+		t.Fatal("incorrect queued work", recipe, state, err)
+	}
+	if _, err = s.ClaimDubbing(ctx); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("dub started before original", err)
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE jobs SET state='succeeded' WHERE id=$1`, original); err != nil {
+		t.Fatal(err)
+	}
+	w, err := s.ClaimDubbing(ctx)
+	if err != nil || w.Recipe != directDubbingRecipe || w.Phase != "synthesize" {
+		t.Fatal("direct job unavailable", err)
+	}
+}
+
+func TestDubbingRecipeConflictDoesNotReuseDifferentJob(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	owner, p := fixture(t, s)
+	_, err := s.Mutate(ctx, owner, p.ID, func(q *Project, tx pgx.Tx) error {
+		for i := range q.Segments {
+			q.Segments[i].French = "Bonjour."
+		}
+		if e := enqueue(ctx, tx, owner, *q, "export_fr_low"); e != nil {
+			return e
+		}
+		var original string
+		if e := tx.QueryRow(ctx, `SELECT id FROM jobs WHERE project_id=$1`, q.ID).Scan(&original); e != nil {
+			return e
+		}
+		if e := enqueueDubbing(ctx, tx, owner, *q, original, "4482", "low"); e != nil {
+			return e
+		}
+		if e := enqueueDubbingRecipe(ctx, tx, owner, *q, original, "4482", "low", directDubbingRecipe); !errors.Is(e, ErrConflict) {
+			return errors.New("different recipe reused")
+		}
+		var recipe string
+		if e := tx.QueryRow(ctx, `SELECT recipe FROM dubbing_jobs WHERE project_id=$1`, q.ID).Scan(&recipe); e != nil {
+			return e
+		}
+		if recipe != dubbingRecipe {
+			return errors.New("recipe overwritten")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExplicitProductionReleaseQueuesDirectRecipe(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	owner, p := fixture(t, s)
+	a, server := testAPI(t, s)
+	a.Config.Mode = "production"
+	a.Config.DubbingReleaseEnabled = true
+	media := id() + ".mp4"
+	if err := os.WriteFile(filepath.Join(a.Config.Storage, media), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	project, err := s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error {
+		q.Stage = "ready"
+		q.ConfirmedReview = q.Version
+		q.Media = media
+		q.Duration = 84000
+		q.Segments = []Segment{{ID: "one", Start: 0, End: 4000, Arabic: "نص", French: "Bonjour.", Version: 1}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, csrf := sessionFor(t, s, owner)
+	code, body := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": project.Version, "track": "fr", "quality": "low", "dub": true})
+	if code != 200 {
+		t.Fatal(code, string(body))
+	}
+	var recipe string
+	if err = s.DB.QueryRow(ctx, `SELECT recipe FROM dubbing_jobs WHERE project_id=$1`, p.ID).Scan(&recipe); err != nil || recipe != directDubbingRecipe {
+		t.Fatal("direct recipe not queued", err)
+	}
+}
+
+func TestDirectDubbingWaitsForExpiredYoutubeRecovery(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	owner, p := fixture(t, s)
+	a, server := testAPI(t, s)
+	a.Config.DubbingQualification = true
+	a.Config.DubbingDirectCandidate = true
+	project, err := s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error {
+		q.Stage = "ready"
+		q.ConfirmedReview = q.Version
+		q.Media = ""
+		q.MediaExpired = true
+		q.MediaUploaded = false
+		q.URL = "https://www.youtube.com/watch?v=YuV8IY-Bgoc"
+		q.Duration = 84000
+		q.Segments = []Segment{{ID: "one", Start: 0, End: 4000, Arabic: "نص", French: "Bonjour.", Version: 1}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, csrf := sessionFor(t, s, owner)
+	code, body := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": project.Version, "track": "fr", "quality": "low", "dub": true})
+	if code != 200 {
+		t.Fatal(code, string(body))
+	}
+	if _, err = s.ClaimDubbing(ctx); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("dub started before video recovery/export", err)
 	}
 }

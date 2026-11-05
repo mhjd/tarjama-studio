@@ -53,7 +53,7 @@ func (s *Store) commitDirectPublication(ctx context.Context, w DubbingWork, in d
 			return nil
 		}
 		var valid bool
-		e = tx.QueryRow(ctx, `SELECT state='running' AND recipe=$5 AND lease=$4 AND lease_until>clock_timestamp() AND source_version=$6 AND generation=$7 FROM dubbing_jobs WHERE id=$1 AND owner_id=$2 AND project_id=$3 FOR UPDATE`, w.ID, w.Owner, w.ProjectID, w.Lease, directDubbingRecipe, w.Version, w.Generation).Scan(&valid)
+		e = tx.QueryRow(ctx, `SELECT state='running' AND recipe=$5 AND lease=$4 AND lease_until>clock_timestamp() AND source_version=$6 AND generation=$7 FROM dubbing_jobs WHERE id=$1 AND owner_id=$2 AND project_id=$3 FOR UPDATE`, w.ID, w.Owner, w.ProjectID, w.Lease, w.Recipe, w.Version, w.Generation).Scan(&valid)
 		if e != nil || !valid {
 			return ErrConflict
 		}
@@ -95,7 +95,7 @@ func (s *Store) commitDirectPublication(ctx context.Context, w DubbingWork, in d
 }
 
 func (s *Store) prepareDirectPublication(ctx context.Context, w DubbingWork, in directPublicationIntent) error {
-	if s == nil || s.DB == nil || !pinIDPattern.MatchString(in.ID) || !pinIDPattern.MatchString(in.PinID) || !safeID.MatchString(in.RemoteJobID) || w.Recipe != directDubbingRecipe || w.Phase != "assemble" || len(w.Paragraphs) < 1 || w.Ordinal != len(w.Paragraphs) || !validSHA(in.Output.SHA256) || in.Output.Size <= 0 || in.Output.Size > 8<<30 || in.OutputMS <= 0 || in.OutputFrames <= 0 {
+	if s == nil || s.DB == nil || !pinIDPattern.MatchString(in.ID) || !pinIDPattern.MatchString(in.PinID) || !safeID.MatchString(in.RemoteJobID) || !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" || len(w.Paragraphs) < 1 || w.Ordinal != len(w.Paragraphs) || !validSHA(in.Output.SHA256) || in.Output.Size <= 0 || in.Output.Size > 8<<30 || in.OutputMS <= 0 || in.OutputFrames <= 0 {
 		return errors.New("Intention de publication invalide")
 	}
 	key, err := dubbingOperationKey(w)
@@ -123,12 +123,12 @@ func (s *Store) prepareDirectPublication(ctx context.Context, w DubbingWork, in 
 			return ErrConflict
 		}
 		var complete bool
-		e = tx.QueryRow(ctx, `SELECT recipe=$2 AND (SELECT count(*) FROM dubbing_units u WHERE u.job_id=d.id AND u.phase='synthesize' AND u.ordinal>=0 AND u.ordinal<$3)=$3 AND (SELECT count(*) FROM dubbing_units u WHERE u.job_id=d.id AND u.phase='align' AND u.ordinal>=0 AND u.ordinal<$3)=$3 FROM dubbing_jobs d WHERE id=$1`, w.ID, directDubbingRecipe, len(w.Paragraphs)).Scan(&complete)
+		e = tx.QueryRow(ctx, `SELECT recipe=$2 AND (SELECT count(*) FROM dubbing_units u WHERE u.job_id=d.id AND u.phase='synthesize' AND u.ordinal>=0 AND u.ordinal<$3)=$3 AND (SELECT count(*) FROM dubbing_units u WHERE u.job_id=d.id AND u.phase='align' AND u.ordinal>=0 AND u.ordinal<$3)=$3 FROM dubbing_jobs d WHERE id=$1`, w.ID, w.Recipe, len(w.Paragraphs)).Scan(&complete)
 		if e != nil || !complete {
 			return ErrConflict
 		}
 		var renderOK bool
-		e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dubbing_operations WHERE key=$1 AND job_id=$2 AND owner_id=$3 AND project_id=$4 AND phase='assemble' AND profile=$5 AND remote_id=$6 AND NOT retired)`, in.RenderKey, w.ID, w.Owner, w.ProjectID, directDubbingProfile, in.RemoteJobID).Scan(&renderOK)
+		e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dubbing_operations WHERE key=$1 AND job_id=$2 AND owner_id=$3 AND project_id=$4 AND phase='assemble' AND profile=$5 AND remote_id=$6 AND NOT retired)`, in.RenderKey, w.ID, w.Owner, w.ProjectID, directProfileForRecipe(w.Recipe), in.RemoteJobID).Scan(&renderOK)
 		if e != nil || !renderOK {
 			return ErrConflict
 		}

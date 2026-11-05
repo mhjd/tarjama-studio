@@ -57,9 +57,7 @@ export function Voices({
       {settings && (
         <>
           <p>Choisissez la voix de vos prochaines versions doublées.</p>
-          <p className="notice">
-            {settings.message} Cette sélection de trois voix reste provisoire.
-          </p>
+          {!settings.available && <p className="notice">{settings.message}</p>}
           {settings.voices.map((v) => (
             <label className="voice-choice" key={v.id}>
               <input
@@ -78,9 +76,9 @@ export function Voices({
           <details>
             <summary>Crédits des voix</summary>
             <p>
-              Références CML-TTS, préparées par Kyutai : licence CC-BY 4.0,
-              utilisation avec attribution. Les références ont été nettoyées ;
-              le doublage utilisera une voix de synthèse.
+              Références vocales CML-TTS, préparées par Kyutai et améliorées
+              par ai-coustics, sous licence CC BY 4.0. Elles ont été nettoyées
+              et servent à générer une voix de synthèse.
             </p>
             <a
               href="https://huggingface.co/kyutai/tts-voices#cml-ttsfr"

@@ -82,7 +82,7 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 	if unit == nil {
 		return errors.New("Résultat de doublage absent")
 	}
-	if work.Recipe == directDubbingRecipe && work.Phase == "assemble" {
+	if isDirectDubbingRecipe(work.Recipe) && work.Phase == "assemble" {
 		publisher, ok := unit.(interface {
 			CommitDirect(context.Context, DubbingWork) error
 		})
@@ -101,7 +101,7 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 		return err
 	}
 	if unit.Checkpoint().RemoteID != "" {
-		if work.Recipe == directDubbingRecipe && work.Phase == "assemble" {
+		if isDirectDubbingRecipe(work.Recipe) && work.Phase == "assemble" {
 			marker, ok := store.(interface {
 				MarkDirectPublicationAcknowledged(context.Context, string) error
 			})
@@ -124,6 +124,36 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 type DubbingExecutorRouter struct {
 	Models DubbingUnitExecutor
 	Media  DubbingUnitExecutor
+}
+
+// pinnedDubbingModels acquires the same durable source pin for every model
+// unit. The checkpoint records that pin, so assembly cannot accidentally use
+// takes produced for a different source generation.
+type pinnedDubbingModels struct {
+	Pins   *SourcePinCoordinator
+	Models DubbingUnitExecutor
+}
+
+func (e pinnedDubbingModels) Prepare(ctx context.Context, w DubbingWork) (PreparedDubbingUnit, error) {
+	if e.Pins == nil || e.Models == nil || !isDirectDubbingRecipe(w.Recipe) || (w.Phase != "synthesize" && w.Phase != "align") {
+		return nil, ErrConflict
+	}
+	key, err := e.Pins.BeginDubbing(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+	state, err := e.Pins.Advance(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if state != "committed" || !e.Pins.Store.HeartbeatDubbing(ctx, w) {
+		return nil, errDubbingLeaseLost
+	}
+	unit, err := e.Models.Prepare(ctx, w)
+	if err != nil || unit == nil {
+		return unit, err
+	}
+	return pinnedDubbingUnit{PreparedDubbingUnit: unit, key: key}, nil
 }
 
 func (r DubbingExecutorRouter) Prepare(ctx context.Context, w DubbingWork) (PreparedDubbingUnit, error) {
@@ -228,7 +258,16 @@ func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 	}
 	err = runDubbingUnit(ctx, w.Store, w.Executor, work, heartbeat)
 	var provider *ProviderError
-	transient := errors.As(err, &provider) && provider.Temporary
+	accessDenied := errors.Is(err, errIsolatedAccessDenied)
+	transient := (errors.As(err, &provider) && provider.Temporary) || accessDenied
+	if accessDenied && ctx.Err() == nil {
+		// Rotation can revoke an in-flight client. Preserve its lease and
+		// checkpoint; a later turn reloads the identity. A persistent policy
+		// denial remains visible to operators and is never treated as success.
+		if _, updateErr := w.Store.DB.Exec(ctx, `UPDATE dubbing_jobs SET message='Service de doublage indisponible ; reprise automatique.',updated_at=clock_timestamp() WHERE id=$1 AND lease=$2 AND state='running'`, work.ID, work.Lease); updateErr != nil {
+			return true, updateErr
+		}
+	}
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errDubbingLeaseLost) && !errors.Is(err, errDubbingAckPending) && !transient {
 		// A checkpoint already committed changes the state/lease and cannot be
 		// marked failed here; ACK reconciliation will handle that case.

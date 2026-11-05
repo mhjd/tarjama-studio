@@ -316,6 +316,108 @@ func TestSourcePinDubbingExecutorAndLeaseLoss(t *testing.T) {
 	}
 }
 
+func TestPinnedDubbingModelReusesSourceAcrossPhases(t *testing.T) {
+	ctx := context.Background()
+	s, owner, p, fake, pins := pinFixture(t)
+	w := pinDubbingWork(t, s, owner, p)
+	if _, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs SET recipe=$2 WHERE id=$1`, w.ID, directDubbingRecipe); err != nil {
+		t.Fatal(err)
+	}
+	w.Recipe = directDubbingRecipe
+	executor := pinnedDubbingModels{Pins: pins, Models: restartWorkerExecutor{}}
+	unit, err := executor.Prepare(ctx, w)
+	if err != nil || unit == nil || unit.Checkpoint().SourcePinID == "" {
+		t.Fatal("first pinned model unit", err)
+	}
+	key := unit.Checkpoint().SourcePinID
+	if err = s.RecordDubbingUnit(ctx, w, unit.Checkpoint(), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	w, err = s.ClaimDubbing(ctx)
+	if err != nil || w.Phase != "align" {
+		t.Fatal("align phase", err)
+	}
+	unit, err = executor.Prepare(ctx, w)
+	if err != nil || unit.Checkpoint().SourcePinID != key || len(fake.entries) != 1 {
+		t.Fatal("source pin was not reused", err)
+	}
+}
+
+func TestCompletedDubbingRetiresPinOnlyAfterPublicationAck(t *testing.T) {
+	ctx := context.Background()
+	s, owner, p, fake, pins := pinFixture(t)
+	w := pinDubbingWork(t, s, owner, p)
+	key, err := pins.BeginDubbing(ctx, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, e := pins.Advance(ctx, key); e != nil || state != "committed" {
+		t.Fatal("pin", state, e)
+	}
+	_, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='succeeded' WHERE id=$1`, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.DB.Exec(ctx, `INSERT INTO dubbing_publications(id,render_key,remote_job_id,owner_id,project_id,dubbing_job_id,source_version,generation,lease_hash,pin_id,source_sha256,voice_sha256,voice_size,subtitles_sha256,subtitles_size,manifest_sha256,manifest,output_sha256,output_size,output_ms,output_frames,state) VALUES($1,'render','remote',$2,$3,$4,$5,$6,'lease',$7,'source','voice',1,'subs',1,'manifest','{}','output',1,1,1,'committed')`, id(), owner, p.ID, w.ID, w.Version, w.Generation, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = pins.ReconcilePending(ctx); err != nil || pinState(t, s, key) != "committed" {
+		t.Fatal("pin retired before ack", err)
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_publications SET acknowledged=true WHERE dubbing_job_id=$1`, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = pins.ReconcilePending(ctx); err != nil || pinState(t, s, key) != "retired" || fake.states[key] != "retired" {
+		t.Fatal("completed pin not retired", err)
+	}
+}
+
+type candidateRuntimeRenderer struct{ store *Store }
+type candidateRuntimeUnit struct{ store *Store }
+
+func (r candidateRuntimeRenderer) PreparePinned(_ context.Context, _ DubbingWork, _ string) (PreparedDubbingUnit, error) {
+	return candidateRuntimeUnit{r.store}, nil
+}
+func (u candidateRuntimeUnit) Checkpoint() DubbingCheckpoint {
+	return DubbingCheckpoint{ArtifactSHA256: strings.Repeat("a", 64)}
+}
+func (u candidateRuntimeUnit) Acknowledge(context.Context) error { return nil }
+func (u candidateRuntimeUnit) CommitDirect(ctx context.Context, w DubbingWork) error {
+	tag, err := u.store.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='succeeded',lease='',lease_until=NULL WHERE id=$1 AND lease=$2 AND state='running' AND lease_until>now()`, w.ID, w.Lease)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
+func TestDubbingRuntimeSchedulesPinnedPhases(t *testing.T) {
+	ctx := context.Background()
+	s, owner, p, fake, pins := pinFixture(t)
+	w := pinDubbingWork(t, s, owner, p)
+	if _, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs SET recipe=$2,lease_until=now()-interval '1 second' WHERE id=$1`, w.ID, directDubbingRecipe); err != nil {
+		t.Fatal(err)
+	}
+	worker := DubbingWorker{Store: s, Pins: pins, Executor: DubbingExecutorRouter{Models: pinnedDubbingModels{Pins: pins, Models: restartWorkerExecutor{}}, Media: PinnedDubbingExecutor{Pins: pins, Renderer: candidateRuntimeRenderer{s}}}, Heartbeat: time.Second}
+	for i := 0; i < 3; i++ {
+		worked, err := worker.Once(ctx)
+		if err != nil || !worked {
+			t.Fatalf("phase %d: %v", i, err)
+		}
+	}
+	var state string
+	if err := s.DB.QueryRow(ctx, `SELECT state FROM dubbing_jobs WHERE id=$1`, w.ID).Scan(&state); err != nil || state != "succeeded" {
+		t.Fatal("worker did not finish", state, err)
+	}
+	var count, distinctPins int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*),count(DISTINCT checkpoint->>'source_pin_id') FROM dubbing_units WHERE job_id=$1`, w.ID).Scan(&count, &distinctPins); err != nil || count != 2 || distinctPins != 1 || len(fake.entries) != 1 {
+		t.Fatal("phase pins differ", count, distinctPins, err)
+	}
+}
+
 func TestSourcePinCrashHelper(t *testing.T) {
 	if os.Getenv("TARJAMA_PIN_CRASH_HELPER") != "1" {
 		return

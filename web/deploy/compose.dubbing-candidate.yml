@@ -1,0 +1,48 @@
+# Review/qualification template only. Do not apply to atelier or enable the
+# public flag before separate authorization and administrator qualification.
+name: tarjama-dubbing-candidate
+services:
+  dubbing-worker:
+    profiles: [candidate-only]
+    image: ${TARJAMA_DUBBING_IMAGE:?Supply an immutable qualified image digest}
+    command: [dubbing-worker]
+    user: '10001:10001'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 1
+    mem_limit: 1g
+    pids_limit: 128
+    tmpfs: ['/tmp:size=128m,mode=1777']
+    environment:
+      APP_MODE: production
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Supply the authorized HTTPS origin}
+      DATABASE_URL_FILE: /run/tarjama/database_url
+      ENCRYPTION_KEY_FILE: /run/tarjama/encryption_key
+      TARJAMA_DUBBING_WORKER_EXPLICIT: '1'
+      TARJAMA_DUBBING_BROKER_URL: ${TARJAMA_DUBBING_BROKER_URL:?Supply the private mTLS broker URL}
+      TARJAMA_DUBBING_TOKEN_FILE: /run/tarjama/dubbing_token
+      TARJAMA_DUBBING_CA_FILE: /run/tarjama/dubbing_ca
+      TARJAMA_DUBBING_CERT_FILE: /run/tarjama/dubbing_cert
+      TARJAMA_DUBBING_KEY_FILE: /run/tarjama/dubbing_key
+      TARJAMA_DUBBING_CHECKPOINT_ROOT: /dubbing/checkpoints
+      TARJAMA_DUBBING_SOURCE_ROOT: /dubbing/source
+      TARJAMA_DUBBING_COMPOSE_ROOT: /dubbing/compose
+      TARJAMA_DUBBING_VAD_ROOT: /dubbing/vad
+      TARJAMA_DUBBING_RENDER_ROOT: /dubbing/render
+      TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT: /delivery/video
+      TARJAMA_DUBBING_AUDIO_DELIVERY_ROOT: /delivery/audio
+      GOMAXPROCS: '2'
+    volumes:
+      - dubbing-state:/dubbing
+      - dubbing-credentials:/run/tarjama:ro
+      - dubbing-video-delivery:/delivery/video:ro
+      - dubbing-audio-delivery:/delivery/audio:ro
+    networks: [dubbing-private]
+volumes:
+  dubbing-state: {external: true}
+  dubbing-credentials: {external: true}
+  dubbing-video-delivery: {external: true}
+  dubbing-audio-delivery: {external: true}
+networks:
+  dubbing-private: {external: true}

@@ -104,6 +104,14 @@ class DirectStreamTests(unittest.TestCase):
         meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-count_frames','-show_entries','stream=codec_type,nb_read_frames:format=duration','-of','json',str(out)]))
         self.assertAlmostEqual(float(meta['format']['duration']),7,delta=.15)
         self.assertEqual(int(next(s for s in meta['streams'] if s['codec_type']=='video')['nb_read_frames']),168)
+        starts=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries',
+            'stream=codec_type,start_time','-of','json',str(out)]))['streams']
+        start={s['codec_type']:float(s['start_time']) for s in starts}
+        self.assertLessEqual(abs(start['video']-start['audio']),.022)
+        tags=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries',
+            'format_tags=comment','-of','json',str(out)]))['format']['tags']
+        self.assertIn('CML-TTS',tags.get('comment',''))
+        self.assertIn('CC BY 4.0',tags.get('comment',''))
         def color(t):
             return tuple(subprocess.check_output(['ffmpeg','-nostdin','-v','error','-ss',str(t),'-i',str(out),'-frames:v','1','-vf','scale=1:1','-f','rawvideo','-pix_fmt','rgb24','-']))
         red,green,blue=color(1),color(4),color(6.5)

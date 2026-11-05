@@ -83,7 +83,7 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 		return work, errors.New("Checkpoints de doublage incohérents")
 	}
 	work.Lease = id()
-	_, err = tx.Exec(ctx, "UPDATE dubbing_jobs SET state='running',lease=$2,lease_until=now()+interval '2 minutes',updated_at=now() WHERE id=$1", work.ID, work.Lease)
+	_, err = tx.Exec(ctx, "UPDATE dubbing_jobs SET state='running',lease=$2,lease_until=now()+interval '2 minutes',message='',updated_at=now() WHERE id=$1", work.ID, work.Lease)
 	if err != nil {
 		return work, err
 	}
@@ -96,7 +96,7 @@ func (s *Store) HeartbeatDubbing(ctx context.Context, w DubbingWork) bool {
 func (s *Store) RecordDubbingUnit(ctx context.Context, w DubbingWork, c DubbingCheckpoint, elapsed time.Duration) error {
 	// A long direct render is published only by the fenced quarantine commit.
 	// The ordinary short-render checkpoint must never make it visible or ACK it.
-	if w.Recipe == directDubbingRecipe && w.Phase == "assemble" {
+	if isDirectDubbingRecipe(w.Recipe) && w.Phase == "assemble" {
 		return errors.New("Publication longue non qualifiée")
 	}
 	if len(c.ArtifactSHA256) != 64 || strings.Trim(c.ArtifactSHA256, "0123456789abcdef") != "" || c.AudioMS < 0 || c.SourceMS < 0 || c.TextChars < 0 || elapsed < 0 {
@@ -190,7 +190,7 @@ func dubbingPhases(recipe string) ([]string, error) {
 		return []string{"synthesize", "align", "render"}, nil
 	case dubbingRecipe:
 		return []string{"synthesize", "align", "extract", "render"}, nil
-	case directDubbingRecipe:
+	case directDubbingRecipe, legacyDirectDubbingRecipe:
 		return []string{"synthesize", "align"}, nil
 	default:
 		return nil, errors.New("Recette de doublage inconnue")
@@ -220,7 +220,7 @@ func (s *Store) ReconcileDubbingAcknowledgements(ctx context.Context, client *Is
 	if client == nil {
 		return errors.New("Courtier de doublage indisponible")
 	}
-	rows, err := s.DB.Query(ctx, `SELECT d.id,d.owner_id,d.project_id,u.ordinal,u.phase,u.checkpoint->>'remote_id' FROM dubbing_units u JOIN dubbing_jobs d ON d.id=u.job_id WHERE COALESCE(u.checkpoint->>'remote_id','')<>'' AND COALESCE((u.checkpoint->>'acknowledged')::boolean,false)=false AND NOT (d.recipe=$1 AND u.phase='assemble') ORDER BY d.updated_at LIMIT 32`, directDubbingRecipe)
+	rows, err := s.DB.Query(ctx, `SELECT d.id,d.owner_id,d.project_id,u.ordinal,u.phase,u.checkpoint->>'remote_id' FROM dubbing_units u JOIN dubbing_jobs d ON d.id=u.job_id WHERE COALESCE(u.checkpoint->>'remote_id','')<>'' AND COALESCE((u.checkpoint->>'acknowledged')::boolean,false)=false AND NOT (d.recipe IN ($1,$2) AND u.phase='assemble') ORDER BY d.updated_at LIMIT 32`, directDubbingRecipe, legacyDirectDubbingRecipe)
 	if err != nil {
 		return err
 	}

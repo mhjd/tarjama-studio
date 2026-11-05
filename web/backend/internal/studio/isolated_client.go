@@ -140,12 +140,17 @@ func isolatedFailureReason(message string) string {
 	}
 	return "unclassified"
 }
+
+var errIsolatedAccessDenied = errors.New("Opération isolée refusée : vérifier profil, accès et limites administrés")
+
 func brokerError(code int) error {
 	switch {
 	case code == 429 || code >= 500:
 		return mediaUnavailable()
 	case code == 409:
 		return mediaUnavailable() // same definition/key on the next turn
+	case code == 401 || code == 403:
+		return errIsolatedAccessDenied
 	default:
 		return errors.New("Opération isolée refusée : vérifier profil, accès et limites administrés")
 	}

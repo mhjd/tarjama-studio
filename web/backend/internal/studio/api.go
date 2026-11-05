@@ -454,7 +454,7 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		apiError(w, e)
 		return
 	}
-	if b.Dub && !(a.Config.Mode == "test" && a.Config.DubbingQualification) {
+	if b.Dub && !a.Config.dubbingAvailable() {
 		apiError(w, errors.New("Le doublage n’est pas encore qualifié sur ce serveur. Vous pouvez créer la vidéo avec l’audio original."))
 		return
 	}
@@ -479,15 +479,25 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		}
 		if b.Dub {
 			parts, err := dubbingParagraphs(p.Segments)
-			if err != nil || !validShortDubbingPlan(parts, p.Duration) {
+			longCandidate := a.Config.directDubbingAvailable()
+			if err != nil || (!longCandidate && !validShortDubbingPlan(parts, p.Duration)) || (longCandidate && (len(parts) == 0 || p.Duration <= 0 || p.Duration > 7200000)) {
 				return errors.New("Ce projet ne correspond pas aux limites de l’essai de doublage.")
 			}
-			if !strings.HasSuffix(p.Media, ".mp4") || !safeID.MatchString(strings.TrimSuffix(p.Media, ".mp4")) {
-				return errors.New("La vidéo doit être disponible pour l’essai de doublage.")
-			}
-			info, err := os.Lstat(storagePath(a.Config.Storage, p.Media))
-			if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 32<<20 {
-				return errors.New("La vidéo dépasse les limites de l’essai de doublage.")
+			// For a recoverable YouTube source the original export restores the
+			// media first; the direct queue cannot claim until that export succeeds.
+			recoverable := longCandidate && p.Media == "" && p.URL != "" && !p.MediaUploaded
+			if !recoverable {
+				if !strings.HasSuffix(p.Media, ".mp4") || !safeID.MatchString(strings.TrimSuffix(p.Media, ".mp4")) {
+					return errors.New("La vidéo doit être disponible pour l’essai de doublage.")
+				}
+				info, err := os.Lstat(storagePath(a.Config.Storage, p.Media))
+				limit := int64(32 << 20)
+				if longCandidate {
+					limit = MaxMediaBytes
+				}
+				if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > limit {
+					return errors.New("La vidéo dépasse les limites de l’essai de doublage.")
+				}
 			}
 		}
 		kind := "export_" + b.Track + "_" + b.Quality
@@ -517,7 +527,11 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
-			return enqueueDubbing(r.Context(), tx, who(r).User, *p, original, voice, b.Quality)
+			recipe := dubbingRecipe
+			if a.Config.directDubbingAvailable() {
+				recipe = directDubbingRecipe
+			}
+			return enqueueDubbingRecipe(r.Context(), tx, who(r).User, *p, original, voice, b.Quality, recipe)
 		}
 		return nil
 	})
@@ -768,8 +782,8 @@ func (a *API) downloadDubbing(w http.ResponseWriter, r *http.Request) {
 		apiError(w, ErrMissing)
 		return
 	}
-	if recipe == directDubbingRecipe {
-		if !a.Config.DubbingQualification || a.Config.DubbingQuarantine == "" {
+	if isDirectDubbingRecipe(recipe) {
+		if !a.Config.dubbingAvailable() || a.Config.DubbingQuarantine == "" {
 			apiError(w, ErrMissing)
 			return
 		}

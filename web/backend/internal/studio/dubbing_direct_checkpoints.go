@@ -19,7 +19,7 @@ type directTakeCheckpoint struct {
 // loadDirectTakeCheckpoints checks the durable identities, lease and pin for
 // every take. It never accepts paths from the browser or executes media tools.
 func (s *Store) loadDirectTakeCheckpoints(ctx context.Context, w DubbingWork, pinID, cache string) ([]directTakeCheckpoint, error) {
-	if cache == "" || w.Recipe != directDubbingRecipe || w.Phase != "assemble" || !pinIDPattern.MatchString(pinID) || len(w.Paragraphs) == 0 || len(w.Paragraphs) > 1000 {
+	if cache == "" || !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" || !pinIDPattern.MatchString(pinID) || len(w.Paragraphs) == 0 || len(w.Paragraphs) > 1000 {
 		return nil, ErrConflict
 	}
 	if _, err := s.preparePinnedDirectRequest(ctx, w, pinID); err != nil {

@@ -83,7 +83,7 @@ type audioHandoffIntent struct {
 }
 
 func (s *Store) prepareAudioHandoff(ctx context.Context, w DubbingWork, in audioHandoffIntent) error {
-	if w.Recipe != directDubbingRecipe || w.Phase != "assemble" || !safeID.MatchString(in.Key) || !safeID.MatchString(in.Remote) || !pinIDPattern.MatchString(in.Pin) || !validSHA(in.Manifest) || !validSHA(in.Output.SHA256) || in.Output.Size <= 0 || in.Output.Size > maxHandoffFLAC || in.Samples <= 0 || in.Samples > 7200*48000 {
+	if !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" || !safeID.MatchString(in.Key) || !safeID.MatchString(in.Remote) || !pinIDPattern.MatchString(in.Pin) || !validSHA(in.Manifest) || !validSHA(in.Output.SHA256) || in.Output.Size <= 0 || in.Output.Size > maxHandoffFLAC || in.Samples <= 0 || in.Samples > 7200*48000 {
 		return ErrConflict
 	}
 	_, err := s.Mutate(ctx, w.Owner, w.ProjectID, func(p *Project, tx pgx.Tx) error {
@@ -113,7 +113,7 @@ func (s *Store) prepareAudioHandoff(ctx context.Context, w DubbingWork, in audio
 }
 
 func (s *Store) commitAudioHandoff(ctx context.Context, w DubbingWork, in audioHandoffIntent) error {
-	if w.Recipe != directDubbingRecipe || w.Phase != "assemble" {
+	if !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" {
 		return ErrConflict
 	}
 	_, err := s.Mutate(ctx, w.Owner, w.ProjectID, func(p *Project, tx pgx.Tx) error {

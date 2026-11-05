@@ -14,7 +14,13 @@ import (
 
 const legacyDubbingRecipe = "qwen-base17-q4-fr03-whisper-base-s1-v1"
 const dubbingRecipe = "qwen-base17-q4-fr03-whisper-base-s1-window-v2"
-const directDubbingRecipe = "qwen-base17-q4-fr03-whisper-base-s1-direct-v1"
+const legacyDirectDubbingRecipe = "qwen-base17-q4-fr03-whisper-base-s1-direct-v1"
+const directDubbingRecipe = "qwen-base17-q4-fr03-whisper-base-s1-direct-v2"
+
+func isDirectDubbingRecipe(recipe string) bool {
+	return recipe == directDubbingRecipe || recipe == legacyDirectDubbingRecipe
+}
+
 const defaultVoice = "4482"
 
 type Voice struct {
@@ -56,8 +62,12 @@ func (a *API) getVoice(w http.ResponseWriter, r *http.Request) {
 	}
 	// Activation deliberately blocked until the isolated runtime and all three
 	// cloned voices are qualified. A client flag cannot enable an unqualified model.
-	available := a.Config.Mode == "test" && a.Config.DubbingQualification
-	jsonOut(w, map[string]any{"voice_id": id, "voices": voices, "available": available, "message": "Le doublage est en cours de qualification sur le serveur."})
+	available := a.Config.dubbingAvailable()
+	message := ""
+	if !available {
+		message = "Le doublage est en cours de qualification sur le serveur."
+	}
+	jsonOut(w, map[string]any{"voice_id": id, "voices": voices, "available": available, "message": message})
 }
 func (a *API) setVoice(w http.ResponseWriter, r *http.Request) {
 	var b struct {
@@ -214,8 +224,15 @@ func (s *Store) DubbingJobs(ctx context.Context, owner, pid string) ([]DubbingJo
 // Internal preparation only until the isolated executor is qualified; no API
 // can currently request this queue or cause a model download/generation.
 func enqueueDubbing(ctx context.Context, tx pgx.Tx, owner string, p Project, original, voice, quality string) error {
+	return enqueueDubbingRecipe(ctx, tx, owner, p, original, voice, quality, dubbingRecipe)
+}
+
+func enqueueDubbingRecipe(ctx context.Context, tx pgx.Tx, owner string, p Project, original, voice, quality, recipe string) error {
 	if !validVoice(voice) || (quality != "low" && quality != "high") {
 		return errors.New("Doublage invalide")
+	}
+	if recipe != dubbingRecipe && recipe != directDubbingRecipe {
+		return errors.New("Recette de doublage invalide")
 	}
 	var parentOK bool
 	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM jobs WHERE id=$1 AND owner_id=$2 AND project_id=$3 AND source_version=$4 AND generation=$5 AND kind=$6)", original, owner, p.ID, p.Version, p.Generation, "export_fr_"+quality).Scan(&parentOK); err != nil {
@@ -235,6 +252,14 @@ func enqueueDubbing(ctx context.Context, tx pgx.Tx, owner string, p Project, ori
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO dubbing_jobs(id,project_id,owner_id,original_job,source_version,generation,voice_id,quality,recipe,input) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, id(), p.ID, owner, original, p.Version, p.Generation, voice, quality, dubbingRecipe, input)
-	return err
+	_, err = tx.Exec(ctx, `INSERT INTO dubbing_jobs(id,project_id,owner_id,original_job,source_version,generation,voice_id,quality,recipe,input) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, id(), p.ID, owner, original, p.Version, p.Generation, voice, quality, recipe, input)
+	if err != nil {
+		return err
+	}
+	var same bool
+	err = tx.QueryRow(ctx, `SELECT owner_id=$2 AND original_job=$3 AND recipe=$7 FROM dubbing_jobs WHERE project_id=$1 AND source_version=$4 AND generation=$5 AND voice_id=$6 AND quality=$8`, p.ID, owner, original, p.Version, p.Generation, voice, recipe, quality).Scan(&same)
+	if err != nil || !same {
+		return ErrConflict
+	}
+	return nil
 }

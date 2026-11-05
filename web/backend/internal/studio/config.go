@@ -11,7 +11,11 @@ import (
 type Config struct {
 	// Explicit in-process test switch; never read from environment.
 	DubbingQualification bool
-	// Explicit test-only mount; never loaded from the environment.
+	// Long direct queue is explicit and in-process for qualification only.
+	DubbingDirectCandidate bool
+	// Production remains disabled unless an administrator explicitly supplies
+	// the release flag and qualified immutable delivery mount.
+	DubbingReleaseEnabled                        bool
 	DubbingQuarantine                            string
 	ReferenceCorpus                              string
 	Mode, Addr, Origin, DB, Storage, Frontend    string
@@ -20,6 +24,14 @@ type Config struct {
 	EncryptionKey                                []byte
 	GroqKey, OpenRouterKey, MediaURL, MediaToken string
 	MediaEngine, JobsURL, JobsToken, JobsCA      string
+}
+
+func (c Config) dubbingAvailable() bool {
+	return (c.Mode == "test" && c.DubbingQualification) || (c.Mode == "production" && c.DubbingReleaseEnabled)
+}
+
+func (c Config) directDubbingAvailable() bool {
+	return (c.Mode == "test" && c.DubbingQualification && c.DubbingDirectCandidate) || (c.Mode == "production" && c.DubbingReleaseEnabled)
 }
 
 func secret(name string) string {
@@ -62,6 +74,18 @@ func loadConfig(identityRequired bool) (Config, error) {
 	c.JobsCA = os.Getenv("VPS_JOBS_CA_FILE")
 	if c.Mode == "" {
 		c.Mode = "production"
+	}
+	if flag := os.Getenv("TARJAMA_DUBBING_RELEASE_ENABLED"); flag != "" && flag != "0" && flag != "1" {
+		return c, errors.New("TARJAMA_DUBBING_RELEASE_ENABLED invalide")
+	} else if flag == "1" {
+		if c.Mode != "production" {
+			return c, errors.New("Activation de doublage réservée à la production")
+		}
+		c.DubbingQuarantine = os.Getenv("TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT")
+		if err := candidateDirectory(c.DubbingQuarantine); err != nil || !dubbingReadOnlyMount(c.DubbingQuarantine) {
+			return c, errors.New("Volume de livraison du doublage en lecture seule indisponible")
+		}
+		c.DubbingReleaseEnabled = true
 	}
 	if c.Addr == "" {
 		c.Addr = "127.0.0.1:8090"

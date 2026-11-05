@@ -29,6 +29,12 @@ type restartWorkerUnit struct{}
 
 type unavailableWorkerExecutor struct{}
 
+type accessDeniedWorkerExecutor struct{}
+
+func (accessDeniedWorkerExecutor) Prepare(context.Context, DubbingWork) (PreparedDubbingUnit, error) {
+	return nil, brokerError(403)
+}
+
 func (unavailableWorkerExecutor) Prepare(context.Context, DubbingWork) (PreparedDubbingUnit, error) {
 	return nil, &ProviderError{Public: "Courtier temporairement indisponible", Temporary: true}
 }
@@ -64,6 +70,38 @@ func TestDubbingWorkerRetriesTemporaryBrokerFailure(t *testing.T) {
 	}
 	if err = s.DB.QueryRow(ctx, `SELECT count(*) FROM dubbing_units WHERE job_id=$1 AND phase='synthesize'`, w.ID).Scan(&units); err != nil || units != 1 {
 		t.Fatal("unit not committed exactly once", err)
+	}
+}
+
+func TestDubbingWorkerPreservesWorkWhenIdentityRotates(t *testing.T) {
+	ctx := context.Background()
+	s, owner, p, _, _ := pinFixture(t)
+	w := pinDubbingWork(t, s, owner, p)
+	if !errors.Is(brokerError(401), errIsolatedAccessDenied) || !errors.Is(brokerError(403), errIsolatedAccessDenied) {
+		t.Fatal("identity refusal not classified")
+	}
+	if _, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs SET lease_until=now()-interval '1 second' WHERE id=$1`, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	worker := DubbingWorker{Store: s, Executor: accessDeniedWorkerExecutor{}, Heartbeat: time.Second}
+	worked, err := worker.Once(ctx)
+	if !worked || !errors.Is(err, errIsolatedAccessDenied) {
+		t.Fatal("refusal not preserved", err)
+	}
+	var state, message string
+	if err = s.DB.QueryRow(ctx, `SELECT state,message FROM dubbing_jobs WHERE id=$1`, w.ID).Scan(&state, &message); err != nil || state != "running" || !strings.Contains(message, "reprise automatique") {
+		t.Fatal("waiting state missing", state, message, err)
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET lease_until=now()-interval '1 second' WHERE id=$1`, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	worker.Executor = restartWorkerExecutor{}
+	if worked, err = worker.Once(ctx); err != nil || !worked {
+		t.Fatal("retry failed", err)
+	}
+	var units int
+	if err = s.DB.QueryRow(ctx, `SELECT count(*) FROM dubbing_units WHERE job_id=$1`, w.ID).Scan(&units); err != nil || units != 1 {
+		t.Fatal("checkpoint repeated", err)
 	}
 }
 

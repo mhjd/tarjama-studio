@@ -68,7 +68,7 @@ func run() error {
 		return s.Migrate(migration)
 	}
 	loadConfig := studio.LoadConfig
-	if command == "worker" {
+	if command == "worker" || command == "dubbing-worker" {
 		loadConfig = studio.LoadWorkerConfig
 	}
 	c, e := loadConfig()
@@ -83,6 +83,14 @@ func run() error {
 	switch command {
 	case "worker":
 		return studio.RunWorker(ctx, s, c)
+	case "dubbing-worker":
+		dubbing, err := studio.LoadDubbingRuntimeCandidate()
+		if err != nil {
+			return err
+		}
+		return studio.RunDubbingWorkerRefreshing(ctx, func() (*studio.DubbingWorker, error) {
+			return studio.NewDubbingWorkerCandidate(s, dubbing)
+		})
 	case "import":
 		return studio.ImportCommand(ctx, s, c, os.Args[2:])
 	case "gc":

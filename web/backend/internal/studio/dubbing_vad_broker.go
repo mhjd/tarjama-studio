@@ -106,7 +106,7 @@ func validateVAD(raw []byte, inputSHA string, expectedMS int64) (VADResult, erro
 // provides an internal, complete seekable FLAC and its expected duration.
 // It does not run automatically in the public worker.
 func (v *BrokerDubbingVAD) Prepare(ctx context.Context, w DubbingWork, pinID, role, path string, durationMS int64) (*PreparedVAD, error) {
-	if v == nil || v.Store == nil || v.Client == nil || v.Root == "" || w.Recipe != directDubbingRecipe || w.Phase != "assemble" || w.Ordinal != len(w.Paragraphs) || (role != "voice" && role != "source") || durationMS <= 0 || durationMS > 28800000 {
+	if v == nil || v.Store == nil || v.Client == nil || v.Root == "" || !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" || w.Ordinal != len(w.Paragraphs) || (role != "voice" && role != "source") || durationMS <= 0 || durationMS > 28800000 {
 		return nil, errors.New("Préparation VAD indisponible")
 	}
 	if !v.Store.HeartbeatDubbing(ctx, w) {

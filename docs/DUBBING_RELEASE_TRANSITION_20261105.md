@@ -51,3 +51,9 @@ pins/opérations après annulation et après suppression de projet, y compris pa
 entrecroisées ; (5) répétition de migration/retour arrière avec la recette
 effective et une restauration représentative. La publication exige ensuite une
 instruction distincte.
+
+## Contrôles complémentaires du 5 novembre
+
+Le résultat administrateur du parcours à deux MP4 réels avec modèles et SIGKILL est consigné dans `DUBBING_API_REAL_WORKER_POD_20261105.md` ; il remplace la réserve sur l'export original **simulé** pour cet essai précis, mais non la réserve sur le courtier média de production. En parallèle, un nouveau test PostgreSQL isolé `TestDubbingMigrationPreservesExistingProjectsAndExports` a construit un schéma synthétique avec migrations 001–006, ajouté un projet et un job d'export réussi, puis appliqué deux fois les migrations jusqu'à 017 : projet et état du job inchangés. Cela ne teste pas une copie réelle, les durées de verrouillage, la recette en service ou un retour arrière opérationnel.
+
+Les tests isolés de reprise après SIGKILL, annulation pendant une unité, rejet des publications périmées et reprise du retrait après perte de réponse et suppression de projet passent. L'annulation avec courtier Qwen réel a été testée séparément ; la fermeture d'un pin avec consommateurs concurrents et la chaîne complète d'annulation avec toutes les opérations spécialisées restent à qualifier.

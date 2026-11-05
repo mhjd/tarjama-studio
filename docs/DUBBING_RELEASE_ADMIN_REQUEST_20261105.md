@@ -106,3 +106,7 @@ générées ; il ne valide pas ce démarrage. Capturer durées de file et de tra
 ressources, perte de réponse/ACK et isolement. La release publique reste bloquée
 tant que ces essais, l'attribution des voix et l'activation explicite ne sont
 pas achevés. Toute publication fera l'objet d'une instruction distincte.
+
+## Résultat long reçu
+
+Un rendu direct privé sur source réelle d'environ 1 h, voix synthétique, a été transmis et sa copie revérifiée hors courtier ; mesures et limites sont consignées dans `DUBBING_LONG_REAL_QUALIFICATION_20261105.md`. Ce résultat réduit l'incertitude sur le rendu 1080p, sans qualifier les modèles, la synchronisation perceptive ou une conférence de 2 h.

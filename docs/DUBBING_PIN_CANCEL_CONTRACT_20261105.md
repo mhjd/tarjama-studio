@@ -30,3 +30,25 @@ Tests Go/PostgreSQL isolés et courtier simulé : job actif conservé, intention
 L'administrateur a confirmé l'alignement du contrat : `202 {id,state:"closing"}` puis `200 {id,state:"retired"}`. La candidate applicative traite désormais 202 comme une attente normale avec reprise différée, sans bloquer le reste du worker ; elle ne marque pas le pin retiré avant le reçu 200. Des tests simulés supplémentaires couvrent la perte de réponse et la suppression du projet avant reprise. Le flag reste absent de la configuration publique.
 
 Un scénario local explicite `TestSafeRetirementWorkerLive` est préparé mais non exécuté pendant la qualification administrateur. Il utilise un PostgreSQL isolé, le relais mTLS de test, une fixture synthétique avec nom, taille et SHA fournis par l'administrateur, et un journal privé durable. Variables : `TARJAMA_SAFE_PIN_LIVE=1`, `TARJAMA_SOURCE_PIN_LIVE=1`, `TARJAMA_SAFE_PIN_MEDIA`, `TARJAMA_SAFE_PIN_SHA256`, `TARJAMA_SAFE_PIN_SIZE`, `TARJAMA_PIN_JOURNAL_DIR`, `TEST_DATABASE_URL`. Il exécute la réconciliation par `DubbingWorker.Once` après annulation et garde son schéma et son journal. Il ne crée pas de consommateur simultané : les courses de fermeture/admission et les SIGKILL du helper restent à la charge des tests administrateur. Ne pas exécuter avant disponibilité explicite du courtier candidat et de la fixture.
+
+## Pod de qualification du courtier candidat (5 novembre)
+
+Le scénario `TestSafeRetirementWorkerLive` vise désormais exclusivement `https://10.42.0.1:40007`, via l'identité candidate distincte. Il ne lit plus l'identité du port 40006 et ne change pas le `ServerName` : le certificat du relais candidat doit être valide pour `10.42.0.1` et signé par la CA montée. Les contrôles TLS et mTLS restent actifs. Le port 40007 est candidat, ses services sont actuellement arrêtés et leur démarrage relève de l'administrateur.
+
+Image locale de test `tarjama-dubbing-tests:safe-pin-candidate-20261105`, ID immuable local `sha256:94ea2ebcdcb96ddede3f45ee29805d0e026211f2ac1afe867a9ec779b862cae2` ; binaire `/test`. C'est une image de qualification, pas une image de service à déployer. Importer et vérifier cet ID dans le runtime isolé. Entrypoint de l'image : `/test` ; avec un outil qui remplace l'entrypoint, commande complète :
+
+```text
+/test -test.run '^TestSafeRetirementWorkerLive$' -test.count=1 -test.timeout=5m -test.v
+```
+
+Pod restricted UID/GID 10001, racine RO, pas de capacités, `/tmp` writable borné ; limite proposée pour le test Go 1 CPU / 512 Mio, PostgreSQL sidecar loopback avec ses propres limites. Aucun modèle, FFmpeg ni volume `/delivery` requis. Réseau limité au PostgreSQL isolé et au seul relais candidat `10.42.0.1:40007`. Ne pas monter la bibliothèque atelier ni les références vocales. Ne pas activer l'API publique ni toucher aux services existants.
+
+Montages :
+
+- Secret mTLS **candidat distinct**, RO sur `/run/tarjama-pin-candidate`, contenant `token`, `server.crt` (CA), `client.crt`, `client.key`, lisibles par UID/GID 10001. Ne pas monter l'identité 40006 ou une identité de production. Les secrets restent hors arguments et journaux.
+- Volume privé writable sur `/journal`, UID/GID 10001, conservé en succès comme en échec. PostgreSQL de test isolé doit lui aussi être conservé jusqu'à l'inventaire, car le scénario garde volontairement son schéma, notamment en cas de panne.
+- Fixture MP4 synthétique nommée dans la bibliothèque **privée du helper candidat** seulement. Il n'y a aucun montage du fichier dans le pod : le helper candidat l'ouvre et vérifie l'empreinte. L'administrateur fournit au test le nom simple `.mp4`, la taille et le SHA256 préalablement vérifiés ; aucun fichier réel utilisateur.
+
+Variables à fournir : `TARJAMA_SAFE_PIN_LIVE=1`, `TARJAMA_SAFE_PIN_MEDIA=<nom synthétique>`, `TARJAMA_SAFE_PIN_SHA256=<sha256>`, `TARJAMA_SAFE_PIN_SIZE=<taille en octets>`, `TARJAMA_PIN_JOURNAL_DIR=/journal` et `TEST_DATABASE_URL` par secret vers PostgreSQL sidecar. `TARJAMA_SOURCE_PIN_LIVE` n'est plus nécessaire. Le test crée un utilisateur/projet/job synthétiques dans un schéma isolé, obtient et valide le pin, annule le job puis appelle la réconciliation du vrai `DubbingWorker.Once` jusqu'au reçu terminal. Il conserve `/journal/safe-retirement-<pin>.txt` avec les identifiants opaques du schéma, pin, job et média ; conserver logs et état du courtier avant tout nettoyage.
+
+Le test ne démarre pas de consommateur de source concurrent, ne tue ni le helper ni le worker et ne qualifie pas les courses admission/retrait. Les validations de tombes, redémarrage et consommateurs rapportées par l'administrateur restent donc des preuves distinctes. Après succès, relever reçu final et état de réservation ; après échec conserver schéma, journal et diagnostic avant de décider d'un nettoyage ciblé.

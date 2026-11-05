@@ -18,7 +18,19 @@ func TestSafeRetirementWorkerLive(t *testing.T) {
 	if os.Getenv("TARJAMA_SAFE_PIN_LIVE") != "1" {
 		t.Skip("explicit private safe-retirement qualification required")
 	}
-	client := livePinClient(t)
+	// Separate tenant and credentials: never fall back to the older test
+	// broker or production, and preserve ordinary TLS hostname verification.
+	identity := qualificationMTLSIdentity{
+		Address:   "https://10.42.0.1:40007",
+		TokenFile: "/run/tarjama-pin-candidate/token",
+		CAFile:    "/run/tarjama-pin-candidate/server.crt",
+		CertFile:  "/run/tarjama-pin-candidate/client.crt",
+		KeyFile:   "/run/tarjama-pin-candidate/client.key",
+	}
+	client, err := identity.client()
+	if err != nil {
+		t.Fatal("candidate mTLS identity unavailable")
+	}
 	media, sha, journal := os.Getenv("TARJAMA_SAFE_PIN_MEDIA"), os.Getenv("TARJAMA_SAFE_PIN_SHA256"), os.Getenv("TARJAMA_PIN_JOURNAL_DIR")
 	size, sizeErr := strconv.ParseInt(os.Getenv("TARJAMA_SAFE_PIN_SIZE"), 10, 64)
 	if !pinMediaPattern.MatchString(media) || !validSHA(sha) || !filepath.IsAbs(journal) || sizeErr != nil || size <= 0 || size > MaxMediaBytes {
@@ -46,7 +58,11 @@ func TestSafeRetirementWorkerLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(journal, "safe-retirement-"+key+".txt"), []byte(fmt.Sprintf("pin=%s\njob=%s\nmedia=%s\n", key, w.ID, media)), 0600); err != nil {
+	var schema string
+	if err = s.DB.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(journal, "safe-retirement-"+key+".txt"), []byte(fmt.Sprintf("schema=%s\npin=%s\njob=%s\nmedia=%s\n", schema, key, w.ID, media)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if state, e := c.Advance(ctx, key); e != nil || state != "committed" {

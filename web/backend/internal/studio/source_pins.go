@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"regexp"
 	"time"
 
@@ -41,6 +42,9 @@ type sourcePinOperation struct {
 type SourcePinCoordinator struct {
 	Store  *Store
 	Client *IsolatedClient
+	// Qualification only: the broker must implement the versioned durable
+	// close contract before this is enabled. It is never enabled by runtime config.
+	SafeRetirement bool
 }
 
 var pinIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -184,6 +188,8 @@ func (c *SourcePinCoordinator) Advance(ctx context.Context, key string) (string,
 			}
 			if action == "abort" {
 				e = c.abortPin(ctx, key)
+			} else if c.SafeRetirement {
+				e = c.retirePinSafely(ctx, key)
 			} else {
 				e = c.Client.json(ctx, "POST", "/v1/pins/"+key+"/"+action, nil, nil)
 			}
@@ -323,6 +329,19 @@ func (c *SourcePinCoordinator) ReconcilePending(ctx context.Context) error {
 		AND p.project_id=pin.project_id AND p.state IN ('committed','delete_requested','deleted') AND p.acknowledged)`)
 	if err != nil {
 		return err
+	}
+	if c.SafeRetirement {
+		// Persist the irreversible intent before contacting the broker. Its
+		// versioned tombstone, not this query, fences in-flight remote creates.
+		_, err = c.Store.DB.Exec(ctx, `UPDATE source_pin_operations pin SET state='retire_requested',next_attempt_at=now(),updated_at=now()
+			WHERE pin.state='committed' AND pin.job_id<>'' AND NOT EXISTS (
+			SELECT 1 FROM dubbing_jobs d JOIN projects p ON p.id=d.project_id AND p.owner_id=d.owner_id
+			WHERE d.id=pin.job_id AND d.owner_id=pin.owner_id AND d.project_id=pin.project_id
+			AND d.state IN ('queued','running') AND d.source_version=(p.document->>'version')::bigint
+			AND d.generation=(p.document->>'generation')::bigint)`)
+		if err != nil {
+			return err
+		}
 	}
 	rows, err := c.Store.DB.Query(ctx, `SELECT key FROM source_pin_operations WHERE next_attempt_at<=now() AND (state IN ('requested','bound','abort_requested','retire_requested') OR (state='committed' AND job_id='')) ORDER BY updated_at LIMIT 32`)
 	if err != nil {
@@ -505,6 +524,35 @@ func (c *SourcePinCoordinator) abortPin(ctx context.Context, key string) error {
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		return errors.New("Annulation de source non confirmée")
+	}
+	return nil
+}
+
+// retirePinSafely is an uninstalled candidate protocol. A 202, a missing
+// receipt, a malformed response, or a network failure never proves quiescence.
+func (c *SourcePinCoordinator) retirePinSafely(ctx context.Context, key string) error {
+	if !pinIDPattern.MatchString(key) {
+		return errors.New("Identifiant source invalide")
+	}
+	resp, err := c.Client.do(ctx, "POST", "/v1/pins/"+key+"/retire-safe-v1", nil, 0, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return errors.New("Retrait durable de source en attente")
+	}
+	var receipt struct {
+		ID    string `json:"id"`
+		State string `json:"state"`
+	}
+	dec := json.NewDecoder(io.LimitReader(resp.Body, 4097))
+	dec.DisallowUnknownFields()
+	if err = dec.Decode(&receipt); err != nil || receipt.ID != key || receipt.State != "retired" {
+		return errors.New("Reçu de retrait source invalide")
+	}
+	if err = dec.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("Reçu de retrait source invalide")
 	}
 	return nil
 }

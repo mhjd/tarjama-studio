@@ -310,11 +310,13 @@ func (v *BrokerDubbingVAD) Prepare(ctx context.Context, w DubbingWork, pinID, ro
 
 // ReconcileDubbingVADAcks closes the narrow crash window after the durable
 // VAD checkpoint was committed and before/after the broker acknowledged it.
+// Obsolete jobs require separate cleanup and must not block active jobs or lose
+// remote evidence merely because their local cache has disappeared.
 func (s *Store) ReconcileDubbingVADAcks(ctx context.Context, client *IsolatedClient, root string) error {
 	if s == nil || client == nil {
 		return errors.New("Courtier VAD indisponible")
 	}
-	rows, err := s.DB.Query(ctx, `SELECT operation_key,remote_id,output_size,output_sha256 FROM dubbing_vad_checkpoints WHERE NOT acknowledged ORDER BY created_at LIMIT 32`)
+	rows, err := s.DB.Query(ctx, `SELECT c.operation_key,c.remote_id,c.output_size,c.output_sha256 FROM dubbing_vad_checkpoints c JOIN dubbing_jobs d ON d.id=c.job_id AND d.owner_id=c.owner_id AND d.project_id=c.project_id JOIN projects p ON p.id=d.project_id AND p.owner_id=d.owner_id WHERE NOT c.acknowledged AND d.state IN ('running','queued') AND d.source_version=(p.document->>'version')::bigint AND d.generation=(p.document->>'generation')::bigint ORDER BY c.created_at LIMIT 32`)
 	if err != nil {
 		return err
 	}

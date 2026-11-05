@@ -158,3 +158,26 @@ func TestFailedVADIsNotAcknowledgedBeforeDiagnostics(t *testing.T) {
 	}
 	_ = pins
 }
+
+// A cancelled VAD checkpoint may have lost its local cache. It must neither
+// block reconciliation of active work nor trigger a blind remote ACK.
+func TestCancelledVADDoesNotBlockActiveReconciliation(t *testing.T) {
+	s, owner, p, _, _ := pinFixture(t)
+	ctx := context.Background()
+	w := pinDubbingWork(t, s, owner, p)
+	_, err := s.DB.Exec(ctx, `INSERT INTO dubbing_vad_checkpoints(operation_key,job_id,owner_id,project_id,ordinal,role,input_sha256,input_size,duration_ms,output_sha256,output_size,remote_id) VALUES($1,$2,$3,$4,0,'voice',$5,1,1000,$5,1,'unavailable-remote')`, "vad-"+strings.Repeat("a", 64), w.ID, owner, p.ID, strings.Repeat("b", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.CancelDubbing(ctx, owner, p.ID, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	broker := newTestBroker(t)
+	if err = s.ReconcileDubbingVADAcks(ctx, broker.client, t.TempDir()); err != nil {
+		t.Fatal("obsolete VAD blocked worker", err)
+	}
+	var ack bool
+	if err = s.DB.QueryRow(ctx, `SELECT acknowledged FROM dubbing_vad_checkpoints WHERE job_id=$1`, w.ID).Scan(&ack); err != nil || ack {
+		t.Fatal("obsolete VAD incorrectly acknowledged", err)
+	}
+}

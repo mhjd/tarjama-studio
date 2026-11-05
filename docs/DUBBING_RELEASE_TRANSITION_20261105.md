@@ -81,3 +81,9 @@ L'administrateur rapporte un `pg_dump` cohérent de la base active restauré dan
 ### Réconciliation VAD après annulation
 
 La réconciliation des ACK VAD ne traite plus les checkpoints d'un job annulé, expiré ou périmé comme des travaux actifs : un cache local manquant dans ce cas ne bloque plus tous les travaux suivants. Les données distantes ne sont pas acquittées aveuglément ; leur nettoyage et la conservation des diagnostics nécessitent toujours la procédure dédiée. Tests PostgreSQL isolés et courtier simulé : checkpoint actif manquant non acquitté, échec VAD non acquitté avant diagnostic, et checkpoint annulé non bloquant et non acquitté. Cette correction postérieure à `bd8b7a6` doit être incluse dans les futures images et qualifiée ; le binaire déjà répété n'en contient pas le code.
+
+### Qualification du binaire worker réel
+
+L'administrateur rapporte le passage de la vraie commande `dubbing-worker` avec API, modèles réels, SIGKILL/reprise, second MP4 et annulation pendant synthèse suivie de la retraite du pin ; preuve et limites dans `DUBBING_REAL_COMMAND_POD_20261105.md`. Cela lève la réserve sur la commande pour le binaire et le scénario de qualification précis, mais non sur l'image finale de release ou une panne du nœud.
+
+La candidate applicative postérieure exige désormais un HTTP 200 terminal avant de considérer comme achevées les annulations et suppressions des handoffs audio et vidéo. Une réponse 202 conserve l'intention et évite un ACK prématuré ; tests sur PostgreSQL isolé et courtier simulé. Cette correction n'est pas présente dans le binaire `787ef53` de l'essai administrateur et doit être incluse et requalifiée dans l'image finale. Les anciens objets d'export restent conservés selon la politique de rétention.

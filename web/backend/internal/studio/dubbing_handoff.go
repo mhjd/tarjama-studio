@@ -32,6 +32,27 @@ func (c *IsolatedClient) directHandoff(ctx context.Context, remote string, creat
 	return receipt, nil
 }
 
+// Handoff cancellation and deletion require the broker's terminal HTTP 200.
+// In particular, a 202 must not be treated as a durable tombstone or removal.
+func (c *IsolatedClient) confirmedHandoffAction(ctx context.Context, remote, method, suffix string) error {
+	if (method != "POST" || suffix != "/handoff/cancel") && (method != "DELETE" || suffix != "/handoff") {
+		return ErrConflict
+	}
+	path, err := operationPath(remote)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, method, path+suffix, nil, 0, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return errors.New("Opération de remise non confirmée")
+	}
+	return nil
+}
+
 // requestDirectHandoffAbort records the irrevocable decision before sending
 // the broker tombstone. Replaying is safe after a lost response. A committed
 // publication must never be cancelled by this operation.
@@ -48,11 +69,7 @@ func (s *Store) requestDirectHandoffAbort(ctx context.Context, c *IsolatedClient
 		}
 		return ErrConflict
 	}
-	path, err := operationPath(remote)
-	if err != nil {
-		return err
-	}
-	if err = c.json(ctx, "POST", path+"/handoff/cancel", nil, nil); err != nil {
+	if err = c.confirmedHandoffAction(ctx, remote, "POST", "/handoff/cancel"); err != nil {
 		return err
 	}
 	_, err = s.DB.Exec(ctx, `UPDATE dubbing_publications SET state='aborted',updated_at=clock_timestamp() WHERE id=$1 AND state='abort_requested'`, publicationID)
@@ -129,22 +146,10 @@ func (s *Store) reconcileDirectHandoffDeletes(ctx context.Context, c *IsolatedCl
 		return err
 	}
 	for _, x := range items {
-		path, e := operationPath(x.remote)
-		if e != nil {
+		if e := c.confirmedHandoffAction(ctx, x.remote, "DELETE", "/handoff"); e != nil {
 			return e
 		}
-		resp, e := c.do(ctx, "DELETE", path+"/handoff", nil, 0, nil)
-		if e != nil {
-			return e
-		}
-		status := resp.StatusCode
-		resp.Body.Close()
-		// The broker contract confirms removal with 200. A 202 does not
-		// establish that the link has disappeared; retain the intent.
-		if status != 200 {
-			return errors.New("Suppression de la remise non confirmée")
-		}
-		if _, e = s.DB.Exec(ctx, `UPDATE dubbing_publications SET state='deleted',updated_at=clock_timestamp() WHERE id=$1 AND state='delete_requested'`, x.id); e != nil {
+		if _, e := s.DB.Exec(ctx, `UPDATE dubbing_publications SET state='deleted',updated_at=clock_timestamp() WHERE id=$1 AND state='delete_requested'`, x.id); e != nil {
 			return e
 		}
 	}

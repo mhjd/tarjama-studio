@@ -68,7 +68,7 @@ func TestDirectAbortPersistsBeforeRemoteAndRecovers(t *testing.T) {
 		}
 		attempts++
 		if attempts == 1 {
-			http.Error(w, "temporary", 503)
+			w.WriteHeader(202)
 			return
 		}
 		w.WriteHeader(200)
@@ -206,5 +206,32 @@ func TestDirectHandoffSurvivesAckUntilRetentionExpires(t *testing.T) {
 	}
 	if err = s.DB.QueryRow(ctx, `SELECT state FROM dubbing_jobs WHERE id=$1`, w.ID).Scan(&state); err != nil || state != "expired" {
 		t.Fatal("job not expired", state, err)
+	}
+}
+
+func TestHandoffTerminalResponseRequiredForAudioAndVideo(t *testing.T) {
+	for _, tc := range []struct{ method, suffix string }{{"POST", "/handoff/cancel"}, {"DELETE", "/handoff"}} {
+		t.Run(tc.method, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != tc.method || r.URL.Path != "/v1/jobs/job1"+tc.suffix {
+					t.Error("unexpected action")
+				}
+				calls++
+				if calls == 1 {
+					w.WriteHeader(202)
+					return
+				}
+				w.WriteHeader(200)
+			}))
+			defer server.Close()
+			client := &IsolatedClient{URL: server.URL, Token: "test", HTTP: server.Client()}
+			if err := client.confirmedHandoffAction(context.Background(), "job1", tc.method, tc.suffix); err == nil {
+				t.Fatal("pending accepted as terminal")
+			}
+			if err := client.confirmedHandoffAction(context.Background(), "job1", tc.method, tc.suffix); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

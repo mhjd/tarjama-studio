@@ -252,12 +252,9 @@ func (b *brokerComposeAudio) reconcileAudioHandoffAborts(ctx context.Context) er
 		return err
 	}
 	for _, x := range pending {
-		path, e := operationPath(x.remote)
-		if e != nil {
-			return e
-		}
+		var e error
 		if x.state == "abort_requested" {
-			if e = b.Client.json(ctx, "POST", path+"/handoff/cancel", nil, nil); e != nil {
+			if e = b.Client.confirmedHandoffAction(ctx, x.remote, "POST", "/handoff/cancel"); e != nil {
 				return e
 			}
 			if _, e = b.Store.DB.Exec(ctx, `UPDATE dubbing_audio_handoffs SET state='aborted',updated_at=clock_timestamp() WHERE operation_key=$1 AND remote_id=$2 AND state='abort_requested'`, x.key, x.remote); e != nil {
@@ -307,14 +304,10 @@ func (b *brokerComposeAudio) reconcileAudioHandoffDeletes(ctx context.Context) e
 		return err
 	}
 	for _, x := range pending {
-		path, e := operationPath(x.remote)
-		if e != nil {
+		if e := b.Client.confirmedHandoffAction(ctx, x.remote, "DELETE", "/handoff"); e != nil {
 			return e
 		}
-		if e = b.Client.json(ctx, "DELETE", path+"/handoff", nil, nil); e != nil {
-			return e
-		}
-		if _, e = b.Store.DB.Exec(ctx, `UPDATE dubbing_audio_handoffs SET state='deleted',updated_at=clock_timestamp() WHERE operation_key=$1 AND remote_id=$2 AND state='delete_requested' AND acknowledged`, x.key, x.remote); e != nil {
+		if _, e := b.Store.DB.Exec(ctx, `UPDATE dubbing_audio_handoffs SET state='deleted',updated_at=clock_timestamp() WHERE operation_key=$1 AND remote_id=$2 AND state='delete_requested' AND acknowledged`, x.key, x.remote); e != nil {
 			return e
 		}
 	}

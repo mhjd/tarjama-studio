@@ -5,13 +5,15 @@
   "application_source_commit": "aec6a29c86bb5c94e96f1fe80f3283458d0f89ff",
   "context_manifest_sha256": "801bcc8c2acf01dc919bf5e0a2304dc712226216fb45d1a8560ef425e123d3db",
   "web": {
-    "candidate_local_image_id": "sha256:aa72ecbf6f82f889fae06b9216c5d340fc16a6ea2565ea5769d9b7964de991d4",
+    "candidate_oci_digest_or_docker_id": "sha256:aa72ecbf6f82f889fae06b9216c5d340fc16a6ea2565ea5769d9b7964de991d4",
+    "candidate_cri_config_id": "sha256:0223a6e58f4d3c4ca3a0dc0efe5cdbaee8a3e221b52bf6d4e68e1c100892a518",
     "candidate_imported_reference": "docker.io/library/tarjama-web:dubbing-candidate-aec6a29",
     "candidate_qualified_oci_reference": "preview.local/atelier/dubbing-web@sha256:aa72ecbf6f82f889fae06b9216c5d340fc16a6ea2565ea5769d9b7964de991d4",
     "prior_k3s_manifest": "sha256:6c10eaae8915fb4eb56c5f892aa3d39331d304b2374c5236b9c8d5bb520acb0e"
   },
   "worker": {
-    "candidate_local_image_id": "sha256:3b40127480a90c7c93a8fbc12595970d66673f81e2ec5ad55da77b811f53009e",
+    "candidate_oci_digest_or_docker_id": "sha256:3b40127480a90c7c93a8fbc12595970d66673f81e2ec5ad55da77b811f53009e",
+    "candidate_cri_config_id": "sha256:15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629",
     "candidate_imported_reference": "docker.io/library/tarjama-worker:dubbing-candidate-aec6a29",
     "candidate_qualified_oci_reference": "preview.local/atelier/dubbing-worker@sha256:3b40127480a90c7c93a8fbc12595970d66673f81e2ec5ad55da77b811f53009e",
     "prior_k3s_manifest": "sha256:04ebb99ade53f09d3c11ad190707fb4bb2a1ac49d8133bc2235516d72ba5d88a"

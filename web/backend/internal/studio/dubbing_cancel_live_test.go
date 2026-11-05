@@ -21,7 +21,7 @@ func TestDubbingCancelRunningLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := testStore(t)
+	s := realConferenceStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	owner, p := fixture(t, s)
@@ -49,6 +49,10 @@ func TestDubbingCancelRunningLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("preserving job and remote diagnostics job=%s", job)
+			return
+		}
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		_ = s.CancelDubbing(cleanup, owner, p.ID, job)
@@ -82,6 +86,7 @@ func TestDubbingCancelRunningLive(t *testing.T) {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+	t.Logf("qualification job=%s remote=%s", job, remote)
 	if err = s.CancelDubbing(ctx, owner, p.ID, job); err != nil {
 		t.Fatal(err)
 	}

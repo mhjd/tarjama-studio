@@ -109,9 +109,19 @@ func TestLiveAPIWorkerRealModelsSIGKILL(t *testing.T) {
 	if err = s.DB.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
-	// The original render is simulated; this scenario targets the dubbing worker.
-	if _, err = s.DB.Exec(ctx, `UPDATE jobs SET state='succeeded' WHERE id=$1`, original); err != nil {
-		t.Fatal(err)
+	// Render the original for real through the normal queue and LocalMedia.
+	// LocalMedia is confined to this isolated test pod and synthetic fixture.
+	originalWorker := &Worker{Store: s, Config: api.Config, Media: LocalMedia{Test: true}}
+	if worked, e := originalWorker.Once(ctx); e != nil || !worked {
+		t.Fatal("original export failed", e)
+	}
+	var originalState string
+	if err = s.DB.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1`, original).Scan(&originalState); err != nil || originalState != "succeeded" {
+		t.Fatal("original job not ready", originalState, err)
+	}
+	originalURL := "/api/projects/" + p.ID + "/exports/" + original
+	if c, b := call(t, server, token, csrf, "GET", originalURL, nil); c != 200 || len(b) < 100 {
+		t.Fatal("original unavailable before dubbing", c, len(b))
 	}
 	evidence := fmt.Sprintf("schema=%s\nproject=%s\njob=%s\nmedia=%s\n", schema, p.ID, job, media)
 	if err = os.WriteFile(filepath.Join(journal, "integrated-identities.txt"), []byte(evidence), 0600); err != nil {
@@ -167,6 +177,9 @@ func TestLiveAPIWorkerRealModelsSIGKILL(t *testing.T) {
 		}
 	}
 	waitFor("synthesize")
+	if c, b := call(t, server, token, csrf, "GET", originalURL, nil); c != 200 || len(b) < 100 {
+		t.Fatal("original unavailable while dubbing", c, len(b))
+	}
 	if err = child.Process.Signal(syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +211,9 @@ func TestLiveAPIWorkerRealModelsSIGKILL(t *testing.T) {
 	code, body = call(t, server, token, csrf, "GET", "/api/projects/"+p.ID+"/doublages/"+job, nil)
 	if code != 200 || len(body) < 100 || len(body) > 32<<20 {
 		t.Fatal("published video unavailable", code, len(body))
+	}
+	if c, b := call(t, server, token, csrf, "GET", originalURL, nil); c != 200 || len(b) < 100 {
+		t.Fatal("original unavailable after dubbing", c, len(b))
 	}
 	sha := sha256.Sum256(body)
 	if err = os.WriteFile(filepath.Join(journal, "result.sha256"), []byte(hex.EncodeToString(sha[:])+"\n"), 0600); err != nil {

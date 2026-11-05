@@ -1,5 +1,7 @@
 # Qualification des images dérivées et retour arrière
 
+**Actualisation finale :** les images ont depuis été importées pour qualification, la migration du binaire exact répétée sur copie représentative et le parcours privé web dérivé/modèles réels/worker exact rapporté PASS. Les sections initiales restent l'historique de préparation ; la synthèse actuelle et les limitations sont dans `DUBBING_DERIVED_INACTIVE_RELEASE_20261105.md`.
+
 Préparation hors production. Les images candidates ne sont pas encore fournies ; ne pas interpréter cette fiche comme un résultat de leur qualification. Le contexte `/srv/vps-storage/tts-release-build-20261105/derived-context-aec6a29` est en cours d'utilisation par l'administrateur et n'a pas été modifié. Son manifeste vérifié reste `801bcc8c2acf01dc919bf5e0a2304dc712226216fb45d1a8560ef425e123d3db`. Tout changement applicatif ultérieur impose un nouveau contexte, de nouvelles empreintes et un nouveau build, pas une modification de ce contexte.
 
 ## Contrôle hors réseau des images

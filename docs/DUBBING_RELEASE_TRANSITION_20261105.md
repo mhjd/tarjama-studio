@@ -1,5 +1,7 @@
 # Plan de transition de la candidate doublage — sans activation
 
+**Actualisation finale du 5 novembre :** le parcours privé avec image web dérivée, binaire worker exact, modèles réels, deux exports, SIGKILL/reprise et annulation est rapporté PASS par l'administrateur. Les anciens paragraphes ci-dessous sont conservés comme historique et leurs réserves sur cet essai précis sont supersédées. Voir `DUBBING_DERIVED_INACTIVE_RELEASE_20261105.md` pour le reçu, la recette inactive, les limites exactes et le retour arrière à qualifier. Aucune activation ni migration réelle n'est autorisée.
+
 Ce document prépare une revue ; aucune commande ci-dessous ne doit être exécutée sur l'atelier actif sans instruction distincte. Point de départ applicatif `6d5dc17`, suivi des commits de qualification. La recette `web/deploy/compose.dubbing-candidate.yml` est un modèle isolé, pas la recette effective de production. Les adaptations administrateur, Keycloak et réseau en vigueur doivent être reprises dans toute recette finale ; ne pas remplacer la recette active par une ancienne copie.
 
 ## Préparation et compatibilité

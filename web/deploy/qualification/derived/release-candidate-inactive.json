@@ -6,18 +6,29 @@
   "context_manifest_sha256": "801bcc8c2acf01dc919bf5e0a2304dc712226216fb45d1a8560ef425e123d3db",
   "web": {
     "candidate_local_image_id": "sha256:aa72ecbf6f82f889fae06b9216c5d340fc16a6ea2565ea5769d9b7964de991d4",
+    "candidate_imported_reference": "docker.io/library/tarjama-web:dubbing-candidate-aec6a29",
     "prior_k3s_manifest": "sha256:6c10eaae8915fb4eb56c5f892aa3d39331d304b2374c5236b9c8d5bb520acb0e"
   },
   "worker": {
     "candidate_local_image_id": "sha256:3b40127480a90c7c93a8fbc12595970d66673f81e2ec5ad55da77b811f53009e",
+    "candidate_imported_reference": "docker.io/library/tarjama-worker:dubbing-candidate-aec6a29",
     "prior_k3s_manifest": "sha256:04ebb99ade53f09d3c11ad190707fb4bb2a1ac49d8133bc2235516d72ba5d88a"
   },
   "expected_binary_sha256": "ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc",
   "dubbing_api_enabled": false,
   "dubbing_worker_enabled": false,
   "migration_authorized": false,
+  "private_real_models_receipt": {
+    "status": "pass-reported-by-admin",
+    "web_image": "derived candidate aa72ecbf",
+    "worker": "exact candidate binary in qualification image, not derived worker filesystem",
+    "media": "synthetic 6 seconds",
+    "dubbed_mp4_bytes": 206151,
+    "dubbed_mp4_sha256": "6c4c74538a732a48e0eac324e52405c3c3b5466ad181f05f8632b484549fbe39",
+    "runtime_seconds": 114.83
+  },
   "notes": [
-    "Local image IDs are not asserted to be Kubernetes manifest digests.",
+    "Imported tags and local image IDs must be correlated with immutable Kubernetes runtime references before use.",
     "Preserve the effective administrative recipe, identity, egress, storage, policies and other services.",
     "Publication, production migration and enablement require a separate instruction."
   ]

@@ -25,14 +25,18 @@ Ce banc est une **candidate à exécuter par l'administrateur**, pas une release
 
 ## Commande exacte
 
-Depuis la racine du dépôt au commit indiqué dans la passation, définir `KUBE_CONTEXT`, `QUAL_NAMESPACE`, `QUAL_SCHEMA` et `QUAL_POSTGRES_IMAGE` selon les prérequis ci-dessus. Aucun de ces quatre paramètres ne contient de secret ; ne pas fournir d'URL ou de mot de passe dans la ligne de commande. L'image PostgreSQL doit être une référence `...@sha256:<64 hex>` importée sur le nœud.
+Depuis la racine du dépôt au commit indiqué dans la passation, définir `KUBE_CONTEXT`, `QUAL_NAMESPACE` et `QUAL_SCHEMA` selon les prérequis ci-dessus. Aucun de ces paramètres ne contient de secret ; ne pas fournir d'URL ou de mot de passe dans la ligne de commande. L'administrateur indique avoir importé l'image PostgreSQL suivante ; vérifier sa référence effective dans le runtime du nœud avant usage :
 
 ```sh
-python3 web/deploy/qualification/derived-pod/execute.py --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --schema "$QUAL_SCHEMA" --postgres-image "$QUAL_POSTGRES_IMAGE"
-python3 web/deploy/qualification/derived-pod/execute.py --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --schema "$QUAL_SCHEMA" --postgres-image "$QUAL_POSTGRES_IMAGE" --run
+QUAL_POSTGRES_IMAGE='docker.io/library/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73'
 ```
 
-La première commande est un précontrôle en lecture seule. La seconde le répète puis crée, dans cet ordre, le ConfigMap, la policy et le pod. Elle attend le conteneur `runner`, montre son journal et retourne son code. En cas d'échec, de refus ou de timeout, conserver le namespace, la base éphémère, les volumes, les journaux et l'état du courtier pour diagnostic avant toute suppression. Inspecter aussi les journaux `web`, `postgres`, `issuer` et les événements du pod. La durée du pod est bornée à 35 min, celle du test à 30 min. Les limites sont 2 CPU / 1 Gio pour le runner, 1 CPU / 512 Mio pour chacun de web et PostgreSQL et 250 millicpu / 128 Mio pour l'issuer ; le courtier et Qwen gardent leurs propres quotas. La mémoire totale du pod n'est donc pas limitée à 1 Gio.
+```sh
+python3 web/deploy/qualification/derived-pod/execute.py --kubectl-backend k3s --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --schema "$QUAL_SCHEMA" --postgres-image "$QUAL_POSTGRES_IMAGE"
+python3 web/deploy/qualification/derived-pod/execute.py --kubectl-backend k3s --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --schema "$QUAL_SCHEMA" --postgres-image "$QUAL_POSTGRES_IMAGE" --run
+```
+
+Sur ce VPS, `--kubectl-backend k3s` utilise `k3s kubectl` sans shell. L'option `--kubectl-backend kubectl` (par défaut) reste disponible sur une machine disposant de `kubectl` autonome. La première commande est un précontrôle en lecture seule. La seconde le répète puis crée, dans cet ordre, le ConfigMap, la policy et le pod. Elle attend le conteneur `runner`, montre son journal et retourne son code. En cas d'échec, de refus ou de timeout, conserver le namespace, la base éphémère, les volumes, les journaux et l'état du courtier pour diagnostic avant toute suppression. Inspecter aussi les journaux `web`, `postgres`, `issuer` et les événements du pod. La durée du pod est bornée à 35 min, celle du test à 30 min. Les limites sont 2 CPU / 1 Gio pour le runner, 1 CPU / 512 Mio pour chacun de web et PostgreSQL et 250 millicpu / 128 Mio pour l'issuer ; le courtier et Qwen gardent leurs propres quotas. La mémoire totale du pod n'est donc pas limitée à 1 Gio.
 
 Attendus : `PASS_PRIVATE_API_REAL_MODELS_WORKER_SIGKILL` et `PASS_PRIVATE_REAL_WORKER_CANCEL_AND_PIN_RETIREMENT`, empreintes et taille du second MP4, premier MP4 disponible avant/pendant/après, pin et handoffs inventoriés. Le premier rendu est effectué par `LocalMedia` dans l'image de test ; le binaire worker est celui des images candidates, exécuté dans l'image de test, pas dans l'image worker finale. Le bail est expiré artificiellement. Le proxy de test réécrit l'Origin, les sessions sont injectées en base. Aucun de ces points ne qualifie Keycloak, les protections navigateur, une panne de nœud ou une conférence longue. Aucune preuve de réussite ne doit être revendiquée avant exécution.
 

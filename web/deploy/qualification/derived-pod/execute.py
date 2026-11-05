@@ -7,8 +7,10 @@ import sys
 import time
 import manifest
 
+KUBECTL_COMMAND = ("kubectl",)
+
 def call(context, args, data=None):
-    p = subprocess.run(["kubectl", "--context", context] + args, input=data, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.run([*KUBECTL_COMMAND, "--context", context, *args], input=data, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if p.returncode:
         raise RuntimeError("kubectl operation failed: " + " ".join(args[:3]) + ": " + p.stderr.strip())
     return p.stdout
@@ -17,13 +19,16 @@ def get(context, namespace, kind, name):
     return json.loads(call(context, ["-n", namespace, "get", kind, name, "-o", "json"]))
 
 def main():
+    global KUBECTL_COMMAND
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--context", required=True)
+    p.add_argument("--kubectl-backend", choices=("kubectl", "k3s"), default="kubectl", help="use standalone kubectl or k3s kubectl")
     p.add_argument("--namespace", required=True)
     p.add_argument("--schema", required=True)
     p.add_argument("--postgres-image", required=True)
     p.add_argument("--run", action="store_true", help="create the private pod after preflight")
     a = p.parse_args()
+    KUBECTL_COMMAND = ("k3s", "kubectl") if a.kubectl_backend == "k3s" else ("kubectl",)
     objects = manifest.render(a.namespace, a.schema, a.postgres_image)["items"]
     ns = json.loads(call(a.context, ["get", "namespace", a.namespace, "-o", "json"]))
     if ns.get("metadata", {}).get("labels", {}).get("pod-security.kubernetes.io/enforce") != "restricted":

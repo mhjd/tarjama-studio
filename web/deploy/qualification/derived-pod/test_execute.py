@@ -1,6 +1,7 @@
 import json
 import sys
 import unittest
+import subprocess
 from unittest.mock import patch
 import execute
 
@@ -35,5 +36,16 @@ class ExecuteTests(unittest.TestCase):
         with patch.object(sys, "argv", ARGS + ["--run"]), patch.object(execute, "call", self.fake): execute.main()
         created = [json.loads(data)["kind"] for args, data in self.calls if args[0] == "create"]
         self.assertEqual(created, ["ConfigMap", "NetworkPolicy", "Pod"])
+
+    def test_k3s_arguments_are_not_interpreted_by_a_shell(self):
+        with patch.object(sys, "argv", ARGS + ["--kubectl-backend", "k3s"]), patch.object(execute, "call", self.fake): execute.main()
+        with patch.object(execute.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="ok", stderr="")) as run:
+            self.assertEqual(execute.call("test", ["get", "pods"]), "ok")
+        self.assertEqual(run.call_args.args[0], ["k3s", "kubectl", "--context", "test", "get", "pods"])
+        self.assertNotIn("shell", run.call_args.kwargs)
+
+    def test_standalone_backend_remains_available(self):
+        with patch.object(sys, "argv", ARGS), patch.object(execute, "call", self.fake): execute.main()
+        self.assertEqual(execute.KUBECTL_COMMAND, ("kubectl",))
 
 if __name__ == "__main__": unittest.main()

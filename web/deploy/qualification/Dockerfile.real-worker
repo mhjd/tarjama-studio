@@ -1,0 +1,7 @@
+# Build with the separately qualified local test image as `base` build context.
+# The build context contains only the two prebuilt, checksum-verified binaries.
+FROM base
+COPY --chmod=0755 test /test
+COPY --chmod=0755 worker /worker/tarjama
+USER 10001:10001
+ENTRYPOINT ["/test"]

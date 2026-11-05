@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -137,8 +138,24 @@ func TestLiveAPIWorkerRealModelsSIGKILL(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		c := exec.Command(binary, "-test.run=^TestLiveAPIWorkerChild$", "-test.count=1")
-		c.Env = append(os.Environ(), "TARJAMA_INTEGRATED_CHILD=1", "TARJAMA_INTEGRATED_SCHEMA="+schema)
+		var c *exec.Cmd
+		if os.Getenv("TARJAMA_INTEGRATED_REAL_COMMAND") == "1" {
+			workerBinary := os.Getenv("TARJAMA_INTEGRATED_WORKER_BIN")
+			if workerBinary != "/worker/tarjama" {
+				f.Close()
+				t.Fatal("fixed worker binary required")
+			}
+			dsn, err := integratedWorkerDSN(os.Getenv("TEST_DATABASE_URL"), schema)
+			if err != nil {
+				f.Close()
+				t.Fatal("isolated worker database configuration invalid")
+			}
+			c = exec.Command(workerBinary, "dubbing-worker")
+			c.Env = append(os.Environ(), "APP_MODE=test", "PUBLIC_ORIGIN=http://127.0.0.1:8090", "ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "ENCRYPTION_KEY_FILE=", "DATABASE_URL_FILE=", "DATABASE_URL="+dsn)
+		} else {
+			c = exec.Command(binary, "-test.run=^TestLiveAPIWorkerChild$", "-test.count=1")
+			c.Env = append(os.Environ(), "TARJAMA_INTEGRATED_CHILD=1", "TARJAMA_INTEGRATED_SCHEMA="+schema)
+		}
 		c.Stdout = f
 		c.Stderr = f
 		if e = c.Start(); e != nil {
@@ -265,4 +282,39 @@ func integratedRetainedStore(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { pool.Close(); admin.Close(); t.Logf("isolated schema retained: %s", schema) })
 	return s
+}
+
+// Only a PostgreSQL URL for a test-generated schema is accepted. Credentials
+// stay in the child environment and never appear in arguments or logs.
+func integratedWorkerDSN(raw, schema string) (string, error) {
+	if !strings.HasPrefix(schema, "test_") || !safeID.MatchString(schema) {
+		return "", fmt.Errorf("invalid schema")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Hostname() != "127.0.0.1" {
+		return "", fmt.Errorf("isolated loopback database required")
+	}
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+func TestIntegratedWorkerDSNRequiresIsolatedLoopback(t *testing.T) {
+	for _, raw := range []string{"postgres://u:p@db.internal/test", "postgres://u:p@127.0.0.2/test", "not-a-url"} {
+		if _, err := integratedWorkerDSN(raw, "test_abc"); err == nil {
+			t.Fatal("unsafe database accepted")
+		}
+	}
+	if _, err := integratedWorkerDSN("postgres://u:p@127.0.0.1/test", "public"); err == nil {
+		t.Fatal("unsafe schema accepted")
+	}
+	result, err := integratedWorkerDSN("postgres://u:p@127.0.0.1/test?sslmode=disable", "test_abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := pgxpool.ParseConfig(result)
+	if err != nil || parsed.ConnConfig.RuntimeParams["search_path"] != "test_abc" {
+		t.Fatal("schema fence lost", err)
+	}
 }

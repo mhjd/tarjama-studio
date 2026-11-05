@@ -1,0 +1,12 @@
+# REVIEW ONLY: requires audited, immutable active base; do not deploy.
+FROM preview.local/atelier/web@sha256:04ebb99ade53f09d3c11ad190707fb4bb2a1ac49d8133bc2235516d72ba5d88a
+USER 0
+# Reject unexpected links before replacing only application-owned directories.
+RUN test -d /app && test ! -L /app && test ! -L /usr/local/bin/tarjama && \
+    test ! -L /app/frontend && test ! -L /app/subtitle-layout && \
+    rm -rf /app/frontend /app/subtitle-layout && \
+    mkdir -p /app/frontend /app/subtitle-layout
+COPY --chown=10001:10001 --chmod=0755 tarjama /usr/local/bin/tarjama
+COPY --chown=10001:10001 frontend/ /app/frontend/
+COPY --chown=10001:10001 --chmod=0755 subtitle-layout/ /app/subtitle-layout/
+USER 10001

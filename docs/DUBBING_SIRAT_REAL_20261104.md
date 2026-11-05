@@ -178,3 +178,25 @@ reproduit le début vidéo à 0,083417 s avec les réglages x264 usuels. Avec
 supprime pas ce décalage dans cet essai. Cela oriente vers l'interaction des
 images B et du muxage, sans prouver le comportement de tous les lecteurs ni
 qualifier un changement de réglage, de qualité ou de performance.
+
+
+## Rejeu de synchronisation, 5 novembre 2026
+
+Résultat transmis par l'administrateur : pod restreint PASS sur une nouvelle
+session Sirat avec l'image de synchronisation identifiée par le préfixe
+`sha256:67147e7…`, dans le seul courtier privé. Le MP4 contient 1 608 images ;
+le décodage intégral des deux pistes a réussi. Les deux pistes commencent à
+`0,000000 s`, contre `0,083438 s` pour le début vidéo du rendu précédent.
+Le fichier résultant dure 67,105366 s et mesure 9 017 785 octets, SHA256
+`d1892198fcd4b0a88d1908714d54911529064a12503bb3c83edf9fa73375beb4`.
+L'ancien MP4 a été conservé. Ce constat qualifie le début des pistes de ce
+rendu ; il ne prouve pas l'absence de dérive ou la qualité perceptive sur
+toute la conférence. Le résultat privé n'est pas lisible par le compte de
+l'agent applicatif : ces mesures et ce SHA sont rapportés par l'administrateur,
+sans revérification indépendante ici. Le digest complet de l'image du courtier
+et son rapport avec l'image locale candidate restent à consigner.
+
+L'écoute du raccord où une pause a été mesurée, la vérification de la
+synchronisation en milieu et fin et la qualification longue restent ouvertes.
+Le parcours utilisait des prises préexistantes et ne qualifie pas à lui seul
+le lancement des modèles par la commande worker de release.

@@ -19,7 +19,13 @@ Sirat hors graphe complet, l'ancien encodage produisait 395 Kio et la variante
 455 Kio : ceci n'est ni une estimation de taille pour une conférence entière,
 ni une validation perceptive. Le profil de test n'a pas été modifié ici. Installer cette image sous un **nouveau** profil `tarjama-direct-stream-sync-v2` ; conserver `tarjama-direct-stream-large-test-v1` avec son image précédente pour la reprise des travaux v1. Les nouvelles demandes utilisent une recette v2 distincte.
 
-Qualifier en environnement privé cette image sur la même fixture Sirat et sur
+Le rejeu privé Sirat annoncé par l'administrateur a depuis réussi : les deux
+pistes commencent à 0 s, 1 608 images et décodage intégral ; voir
+`DUBBING_SIRAT_REAL_20261104.md`. Consigner le digest complet de l'image
+effectivement importée (préfixe rapporté `sha256:67147e7…`) et son lien avec
+l'image locale avant de qualifier la chaîne de release.
+
+Qualifier en environnement privé la dérive et la qualité sur cette fixture et sur
 une conférence longue représentative : temps, débit, espace physique, CPU/RAM,
 images perdues, timestamps audio/vidéo, écoute, qualité et synchronisation aux
 frontières et à la fin. Comparer aussi la taille avec l'ancienne image. Un

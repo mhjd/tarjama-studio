@@ -1,0 +1,12 @@
+# REVIEW ONLY: bind `base` to the verified local image; prevent builder network.
+FROM base
+USER 0
+# Reject unexpected links before replacing only application-owned directories.
+RUN test -d /app && test ! -L /app && test ! -L /usr/local/bin/tarjama && \
+    test ! -L /app/frontend && test ! -L /app/subtitle-layout && \
+    rm -rf /app/frontend /app/subtitle-layout && \
+    mkdir -p /app/frontend /app/subtitle-layout
+COPY --chown=10001:10001 --chmod=0755 tarjama /usr/local/bin/tarjama
+COPY --chown=10001:10001 frontend/ /app/frontend/
+COPY --chown=10001:10001 --chmod=0755 subtitle-layout/ /app/subtitle-layout/
+USER 10001:10001

@@ -34,3 +34,17 @@ Comparer avant/après les migrations enregistrées, empreintes et comptes `users
 - Une restauration complète de base pourrait écraser les écritures intervenues depuis la sauvegarde ; elle nécessite une procédure de récupération revue avec l'administrateur et ne doit jamais être automatique. Le retour arrière ne doit pas supprimer des projets ni des médias des utilisateurs.
 
 L'activation, l'application de migration sur l'atelier et toute publication publique exigent toujours une instruction distincte. Le plan ne les autorise pas.
+
+## Résultat des candidates `aec6a29`
+
+L'administrateur rapporte un premier build échoué avant toute couche : BuildKit a tenté un `HEAD` vers `preview.local` malgré `--pull=false` et un digest chargé. Le rejeu a utilisé des tags locaux dont les IDs ont été vérifiés et un contexte nommé hors réseau, sans activation. Les images disponibles sont : web `sha256:aa72ecbf6f82f889fae06b9216c5d340fc16a6ea2565ea5769d9b7964de991d4`, worker `sha256:3b40127480a90c7c93a8fbc12595970d66673f81e2ec5ad55da77b811f53009e`.
+
+Le contrôle `qualify-derived-images.py` a réussi sur les deux IDs : configuration héritée, tous les fichiers frontend et S1 attendus sans ancien fichier ni symlink, empreinte du binaire, S1 dans les deux images et corpus/outillage coranique worker inchangés. La commande `migrate` de l'image web a réussi deux fois sur PostgreSQL **synthétique** jetable (17 migrations enregistrées). La commande `dubbing-worker` de l'image worker refuse de démarrer sans opt-in explicite. Ces résultats ne testent ni Keycloak réel, ni export réel, ni migration sur la copie représentative avec ce binaire, ni sécurité complète des couches.
+
+La comparaison `git diff aec6a29 HEAD -- web/backend web/frontend web/dubbing web/deploy/keycloak` est vide au moment de cette qualification. `154de6c` (confirmation terminale des handoffs), `68237e7` (réconciliation VAD) et les correctifs précédents sont des ancêtres de `aec6a29` ; ils sont donc inclus dans le code du contexte, et le binaire dans les deux images a le SHA256 attendu `ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc`. Les commits ultérieurs à `aec6a29` ajoutaient uniquement des recettes, tests ou documents, pas de changement applicatif à reconstruire. Cette conclusion doit être recontrôlée sur le commit final choisi ; elle ne remplace pas la qualification de l'image et ne couvre pas d'éventuels changements d'infrastructure.
+
+## Recette BuildKit hors réseau
+
+`web/deploy/qualification/derived/Dockerfile.offline` versionne la recette à contexte nommé `base`, identique aux deux recettes épinglées après leur ligne `FROM`. Ce fichier seul **n'épingle pas la base**. Avant et après un build, vérifier les tags locaux fournis au contexte nommé contre le manifeste/config de l'archive OCI auditée et leur rôle web/worker, ainsi que les SHA du contexte. Un tag est mutable : contrôler également qu'il n'a pas changé durant la construction, sinon écarter la sortie. Conserver en preuves la résolution du contexte, les commandes et digests résultants.
+
+`--network none` contraint les étapes `RUN`, mais ne suffit pas à prouver qu'un résolveur de métadonnées BuildKit n'accède pas au réseau. Utiliser le constructeur réellement isolé et la méthode de contexte nommé qualifiée par l'administrateur ; ne pas supposer qu'un digest local ou `--pull=false` empêche un `HEAD`. La résolution par registre doit être bloquée par les protections du constructeur, sans les élargir. Aucun build ni changement de production n'est autorisé par cette fiche.

@@ -32,6 +32,13 @@ func TestDubbingCandidateWiresSamePrivateClient(t *testing.T) {
 	if !ok || renderer.Client != client || renderer.Source != w.SourceAudio || renderer.AudioDeliveryRoot != cfg.AudioDeliveryRoot || renderer.Quarantine != cfg.QuarantineRoot {
 		t.Fatal("inconsistent render wiring")
 	}
+	if w.Pins.SafeRetirement {
+		t.Fatal("safe pin retirement enabled by default")
+	}
+	cfg.SafePinRetirement = true
+	if !newDubbingWorkerCandidateWithClient(s, cfg, client).Pins.SafeRetirement {
+		t.Fatal("safe pin option not wired")
+	}
 	if w.Broker != client || w.ComposeAudio.Client != client || w.Pins.Client != client {
 		t.Fatal("reconciliation client differs")
 	}
@@ -74,6 +81,15 @@ func TestDubbingRuntimeRequiresExplicitCompleteConfiguration(t *testing.T) {
 	if _, err := LoadDubbingRuntimeCandidate(); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("TARJAMA_DUBBING_SAFE_PIN_RETIREMENT", "1")
+	if cfg, err := LoadDubbingRuntimeCandidate(); err != nil || !cfg.SafePinRetirement {
+		t.Fatal("explicit safe pin option failed", err)
+	}
+	t.Setenv("TARJAMA_DUBBING_SAFE_PIN_RETIREMENT", "bad")
+	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
+		t.Fatal("invalid safe pin option accepted")
+	}
+	t.Setenv("TARJAMA_DUBBING_SAFE_PIN_RETIREMENT", "")
 	t.Setenv("TARJAMA_DUBBING_BROKER_SOCKET", filepath.Join(dir, "socket"))
 	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
 		t.Fatal("ambiguous broker accepted")

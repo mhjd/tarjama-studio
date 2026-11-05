@@ -13,6 +13,7 @@ type DubbingRuntimeCandidate struct {
 	Address, Socket, TokenFile, CAFile, CertFile, KeyFile string
 	CheckpointRoot, SourceRoot, ComposeRoot, VADRoot      string
 	RenderInputRoot, QuarantineRoot, AudioDeliveryRoot    string
+	SafePinRetirement                                     bool
 }
 
 // LoadDubbingRuntimeCandidate is used only by the explicitly invoked separate
@@ -26,6 +27,13 @@ func LoadDubbingRuntimeCandidate() (DubbingRuntimeCandidate, error) {
 		Address: os.Getenv("TARJAMA_DUBBING_BROKER_URL"), Socket: os.Getenv("TARJAMA_DUBBING_BROKER_SOCKET"),
 		TokenFile: os.Getenv("TARJAMA_DUBBING_TOKEN_FILE"), CAFile: os.Getenv("TARJAMA_DUBBING_CA_FILE"), CertFile: os.Getenv("TARJAMA_DUBBING_CERT_FILE"), KeyFile: os.Getenv("TARJAMA_DUBBING_KEY_FILE"),
 		CheckpointRoot: os.Getenv("TARJAMA_DUBBING_CHECKPOINT_ROOT"), SourceRoot: os.Getenv("TARJAMA_DUBBING_SOURCE_ROOT"), ComposeRoot: os.Getenv("TARJAMA_DUBBING_COMPOSE_ROOT"), VADRoot: os.Getenv("TARJAMA_DUBBING_VAD_ROOT"), RenderInputRoot: os.Getenv("TARJAMA_DUBBING_RENDER_ROOT"), QuarantineRoot: os.Getenv("TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT"), AudioDeliveryRoot: os.Getenv("TARJAMA_DUBBING_AUDIO_DELIVERY_ROOT"),
+	}
+	switch os.Getenv("TARJAMA_DUBBING_SAFE_PIN_RETIREMENT") {
+	case "", "0":
+	case "1":
+		cfg.SafePinRetirement = true
+	default:
+		return DubbingRuntimeCandidate{}, errors.New("Configuration du retrait sécurisé invalide")
 	}
 	if (cfg.Address == "") == (cfg.Socket == "") {
 		return DubbingRuntimeCandidate{}, errors.New("Adresse de doublage invalide")
@@ -78,7 +86,7 @@ func NewDubbingWorkerCandidate(s *Store, cfg DubbingRuntimeCandidate) (*DubbingW
 }
 
 func newDubbingWorkerCandidateWithClient(s *Store, cfg DubbingRuntimeCandidate, client *IsolatedClient) *DubbingWorker {
-	pins := &SourcePinCoordinator{Store: s, Client: client}
+	pins := &SourcePinCoordinator{Store: s, Client: client, SafeRetirement: cfg.SafePinRetirement}
 	source := &brokerSourceAudio{Store: s, Client: client, Root: cfg.SourceRoot, AllowWindowQualification: true}
 	vad := &BrokerDubbingVAD{Store: s, Client: client, Root: cfg.VADRoot}
 	compose := &brokerComposeAudio{Store: s, Client: client, Root: cfg.ComposeRoot, AudioDeliveryRoot: cfg.AudioDeliveryRoot}

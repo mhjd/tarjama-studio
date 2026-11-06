@@ -11,10 +11,11 @@ spec = importlib.util.spec_from_file_location("derived_manifest", HERE.parent / 
 base = importlib.util.module_from_spec(spec); spec.loader.exec_module(base)
 MEDIA = "137c057111f14904aba9086d91713665.mp4"
 SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
-WEB = "preview.local/atelier/dubbing-web@sha256:aa72ecbf6f82f889fae06b9216c5d340fc16a6ea2565ea5769d9b7964de991d4"
-WORKER = "preview.local/atelier/dubbing-worker@sha256:3b40127480a90c7c93a8fbc12595970d66673f81e2ec5ad55da77b811f53009e"
+WEB = "preview.local/atelier/dubbing-web-long@sha256:10894ea2db9936237061e1f385d238541abf066f6a9d0881cc8acc129f29b785"
+WORKER = "preview.local/atelier/dubbing-worker-long@sha256:466e6ba306d5343f87a4536cde0b826405d8069a051a0dc8b3ecdfbb5d387eb3"
 TEST = "preview.local/atelier/dubbing-qualifier@sha256:9e5f9068efe6ea73e71e00b32467a9e8300affccb9e731a92c12c1058d8ff98d"
 POSTGRES = "docker.io/library/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+APP_BINARY_SHA = "b0096c75568a1afa1672d9ca06248ff493af7257de3d1aefe8f61f5c4e73a92b"
 SQL_SHA = "a98693f6f359ce28bac433f3d53cb11b10d5c3eebc0e11dd1873d66e5fbdfb52"
 IDENTITY_SHA = "68964e263e2e09f31f550bde1fab56fd23b52c8c0dfa05b04b5522ba86edb5f0"
 
@@ -41,19 +42,19 @@ assert u.scheme in ('postgres','postgresql') and u.hostname=='127.0.0.1' and u.u
     issuer = c("issuer", TEST, ["python3", "/code/issuer.py"], [], [code, m("oidc", "/oidc", True)], "250m", "128Mi")
     seed = c("seed", POSTGRES, ["/bin/sh", "/code/seed.sh"], [{"name":"PGPASSWORD","valueFrom":{"secretKeyRef":{"name":"long-app","key":"postgres-password"}}}], [coord, code, m("db", "/pg"), m("fixture", "/fixture", True), tmp], "500m", "256Mi")
     wait_schema = "i=0; until [ -f /coord/schema ]; do i=$((i+1)); [ $i -lt 180 ] || exit 1; sleep 1; done; "
-    migrate = c("migrate", WEB, ["/bin/sh", "-c", "set -eu; "+wait_schema+"python3 /code/dsn_guard.py; /usr/local/bin/tarjama migrate; touch /coord/migrated"], [e("DATABASE_URL_FILE", "/app-secrets/database-url")], [coord, code, app, tmp], "1", "512Mi")
+    migrate = c("migrate", WEB, ["/bin/sh", "-c", "set -eu; echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c -; "+wait_schema+"python3 /code/dsn_guard.py; /usr/local/bin/tarjama migrate; touch /coord/migrated"], [e("DATABASE_URL_FILE", "/app-secrets/database-url")], [coord, code, app, tmp], "1", "512Mi")
     # Even a retained DB can contain queued work. A recreated pod must remain
     # idle until the operator explicitly opens the coordinated window.
     wait_ready = "until [ -f /coord/workers-enabled ]; do sleep 1; done; "
     web_values = {"APP_MODE":"production", "LISTEN_ADDR":"127.0.0.1:18100", "PUBLIC_ORIGIN":"https://tarjama.test", "OIDC_ISSUER":"https://127.0.0.1:18443", "OIDC_CLIENT_ID":"qualification", "OIDC_CLIENT_SECRET_FILE":"/app-secrets/oidc-client-secret", "DATABASE_URL_FILE":"/app-secrets/database-url", "ENCRYPTION_KEY_FILE":"/app-secrets/encryption-key", "STORAGE_DIR":"/shared/storage", "TARJAMA_DUBBING_RELEASE_ENABLED":"1", "TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT":"/delivery", "SSL_CERT_FILE":"/oidc/tls.crt"}
-    web_script = "echo 'ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc  /usr/local/bin/tarjama' | sha256sum -c - || exit 1; i=0; while [ $i -lt 180 ]; do /usr/local/bin/tarjama api; i=$((i+1)); sleep 2; done; exit 1"
+    web_script = "echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c - || exit 1; i=0; while [ $i -lt 180 ]; do /usr/local/bin/tarjama api; i=$((i+1)); sleep 2; done; exit 1"
     common_storage = [m("storage", "/shared/storage"), source_file]
     web = c("web", WEB, ["/bin/sh", "-c", web_script], [e(k,v) for k,v in web_values.items()], [app, m("oidc", "/oidc", True), m("delivery", "/delivery", True), *common_storage, tmp], "1", "512Mi")
     worker_values = {"APP_MODE":"test", "PUBLIC_ORIGIN":"http://127.0.0.1:8090", "DATABASE_URL_FILE":"/app-secrets/database-url", "ENCRYPTION_KEY_FILE":"/app-secrets/encryption-key", "STORAGE_DIR":"/shared/storage", "MEDIA_URL":"http://127.0.0.1:18103", "MEDIA_TOKEN_FILE":"/media-secret/token"}
-    ordinary = c("worker", WORKER, ["/bin/sh", "-c", wait_ready+"exec /usr/local/bin/tarjama worker"], [e(k,v) for k,v in worker_values.items()], [coord, app, m("media-token", "/media-secret", True), *common_storage, tmp], "1", "512Mi")
+    ordinary = c("worker", WORKER, ["/bin/sh", "-c", wait_ready+"echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c - || exit 1; exec /usr/local/bin/tarjama worker"], [e(k,v) for k,v in worker_values.items()], [coord, app, m("media-token", "/media-secret", True), *common_storage, tmp], "1", "512Mi")
     dub_values = {"APP_MODE":"test", "PUBLIC_ORIGIN":"http://127.0.0.1:8090", "DATABASE_URL_FILE":"/app-secrets/database-url", "ENCRYPTION_KEY_FILE":"/app-secrets/encryption-key", "STORAGE_DIR":"/shared/storage", "TARJAMA_DUBBING_WORKER_EXPLICIT":"1", "TARJAMA_DUBBING_SAFE_PIN_RETIREMENT":"1", "TARJAMA_DUBBING_BROKER_URL":"https://10.42.0.1:40007", "TARJAMA_DUBBING_TOKEN_FILE":"/run/vps-tts-test-client/token", "TARJAMA_DUBBING_CA_FILE":"/run/vps-tts-test-client/server.crt", "TARJAMA_DUBBING_CERT_FILE":"/run/vps-tts-test-client/client.crt", "TARJAMA_DUBBING_KEY_FILE":"/run/vps-tts-test-client/client.key", "TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT":"/delivery", "TARJAMA_DUBBING_AUDIO_DELIVERY_ROOT":"/delivery"}
     for k in ("CHECKPOINT", "SOURCE", "COMPOSE", "VAD", "RENDER"): dub_values["TARJAMA_DUBBING_"+k+"_ROOT"]="/journal/"+("checkpoints" if k=="CHECKPOINT" else k.lower())
-    dubbing = c("dubbing-worker", WORKER, ["/bin/sh", "-c", wait_ready+"exec /usr/local/bin/tarjama dubbing-worker"], [e(k,v) for k,v in dub_values.items()], [coord, app, m("mtls", "/run/vps-tts-test-client", True), m("delivery", "/delivery", True), m("journal", "/journal"), *common_storage, tmp], "2", "1Gi")
+    dubbing = c("dubbing-worker", WORKER, ["/bin/sh", "-c", wait_ready+"echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c - || exit 1; exec /usr/local/bin/tarjama dubbing-worker"], [e(k,v) for k,v in dub_values.items()], [coord, app, m("mtls", "/run/vps-tts-test-client", True), m("delivery", "/delivery", True), m("journal", "/journal"), *common_storage, tmp], "2", "1Gi")
     media_script = "echo 'ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc  /worker/tarjama' | sha256sum -c - || exit 1; exec /worker/tarjama media"
     media = c("media", TEST, ["/bin/sh", "-c", media_script], [e("APP_MODE", "test"), e("LISTEN_ADDR", "127.0.0.1:18103"), e("MEDIA_TOKEN_FILE", "/media-secret/token"), e("TMPDIR", "/scratch"), e("SUBTITLE_LAYOUT_SCRIPT", "/layout/main.py")], [m("media-token", "/media-secret", True), m("scratch", "/scratch"), tmp], "2", "1Gi")
     runner = c("runner", TEST, ["python3", "/code/boot.py"], [], [code, coord, app, m("oidc", "/oidc", True), m("mtls", "/run/vps-tts-test-client", True), m("media-token", "/media-secret", True), m("pin", "/pin-receipt", True), m("fixture", "/fixture", True), m("source", "/source", True), m("delivery", "/delivery", True), m("journal", "/journal"), m("scratch", "/scratch"), *common_storage, tmp], "1", "512Mi")

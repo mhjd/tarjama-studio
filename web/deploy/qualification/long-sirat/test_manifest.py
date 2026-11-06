@@ -26,6 +26,13 @@ class LongManifestTests(unittest.TestCase):
         self.assertFalse(pod["spec"]["automountServiceAccountToken"])
         self.assertNotIn("hostNetwork", pod["spec"])
         self.assertEqual(len(pod["spec"]["containers"]), 9)
+        containers = {c["name"]: c for c in pod["spec"]["containers"]}
+        self.assertEqual(containers["web"]["image"], "preview.local/atelier/dubbing-web-long@sha256:10894ea2db9936237061e1f385d238541abf066f6a9d0881cc8acc129f29b785")
+        for name in ("worker", "dubbing-worker"):
+            self.assertEqual(containers[name]["image"], "preview.local/atelier/dubbing-worker-long@sha256:466e6ba306d5343f87a4536cde0b826405d8069a051a0dc8b3ecdfbb5d387eb3")
+        for name in ("web", "worker", "dubbing-worker", "migrate"):
+            self.assertIn("b0096c75568a1afa1672d9ca06248ff493af7257de3d1aefe8f61f5c4e73a92b", " ".join(containers[name]["command"]))
+        self.assertIn("ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc", " ".join(containers["media"]["command"]))
         for c in pod["spec"]["containers"]:
             self.assertTrue(c["securityContext"]["readOnlyRootFilesystem"])
             self.assertEqual(c["imagePullPolicy"], "Never")
@@ -65,7 +72,7 @@ class LongManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d); gate = root/"workers-enabled"; started = root/"started"
             worker = next(c for c in pod["spec"]["containers"] if c["name"] == "worker")
-            wait = worker["command"][2].split("exec ", 1)[0].replace("/coord/workers-enabled", str(gate))
+            wait = worker["command"][2].split("echo '", 1)[0].replace("/coord/workers-enabled", str(gate))
             process = subprocess.Popen(["/bin/sh", "-c", wait + "printf started > " + str(started)])
             try:
                 time.sleep(.2); self.assertFalse(started.exists()); self.assertIsNone(process.poll())

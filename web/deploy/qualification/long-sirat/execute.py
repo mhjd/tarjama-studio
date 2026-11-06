@@ -125,7 +125,7 @@ def main():
     for name in ("seed", "migrate"):
         if status.get(name, {}).get("state", {}).get("terminated", {}).get("exitCode") != 0:
             raise RuntimeError("qualification initialization not completed: " + name)
-    for name, digest in (("web", "0223a6e58f4d3c4ca3a0dc0efe5cdbaee8a3e221b52bf6d4e68e1c100892a518"), ("worker", "15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629"), ("dubbing-worker", "15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629")):
+    for name, digest in (("web", "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e"), ("worker", "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"), ("dubbing-worker", "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0")):
         entry = status.get(name, {})
         if not entry.get("state", {}).get("running") or not entry.get("imageID", "").endswith(digest): raise RuntimeError("candidate image runtime identity unconfirmed: " + name)
     call(["-n", a.namespace, "exec", "long-sirat", "-c", "runner", "--", "test", "-f", "/coord/ready"])

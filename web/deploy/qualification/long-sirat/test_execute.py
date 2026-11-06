@@ -10,7 +10,7 @@ import manifest
 ARGS = ["execute.py", "--context", "isolated", "--namespace", "tts-long-abcd1234"]
 
 class ExecuteTests(unittest.TestCase):
-    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False
+    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False
     def fake(self, args, input=None, capture=True, **kwargs):
         self.calls.append((args, input))
         if args[:2] == ["get", "namespace"]: return json.dumps({"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"restricted"}}})
@@ -29,7 +29,8 @@ class ExecuteTests(unittest.TestCase):
                 pod = manifest.render("tts-long-abcd1234")["items"][2]
                 if self.tamper: pod["spec"]["volumes"][7]["persistentVolumeClaim"]["claimName"] = "other"
                 statuses = []
-                for name, sha in (("web","0223a6e58f4d3c4ca3a0dc0efe5cdbaee8a3e221b52bf6d4e68e1c100892a518"), ("worker","15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629"), ("dubbing-worker","15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629")):
+                for name, sha in (("web","d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e"), ("worker","6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"), ("dubbing-worker","6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0")):
+                    if self.old_image and name == "dubbing-worker": sha = "15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629"
                     statuses.append({"name":name,"state":{"running":{"startedAt":"2026-11-06T00:00:00Z"}},"imageID":"sha256:"+sha})
                 for name in ("postgres", "issuer", "media", "runner"):
                     statuses.append({"name":name,"state":{"running":{"startedAt":"2026-11-06T00:00:00Z"}}})
@@ -84,6 +85,11 @@ class ExecuteTests(unittest.TestCase):
         with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
             with self.assertRaises(RuntimeError): execute.main()
         self.assertFalse(any("exec" in args for args, _ in self.calls))
+        self.calls.clear(); self.tamper = False; self.old_image = True
+        with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+            with self.assertRaisesRegex(RuntimeError, "runtime identity"): execute.main()
+        self.assertFalse(any("exec" in args for args, _ in self.calls))
+        self.old_image = False
         self.calls.clear(); self.tamper = False
         with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
         self.assertEqual(sum("exec" in args for args, _ in self.calls), 2)

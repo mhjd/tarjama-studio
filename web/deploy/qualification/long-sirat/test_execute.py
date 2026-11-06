@@ -51,7 +51,7 @@ class ExecuteTests(unittest.TestCase):
         enc = lambda data: base64.b64encode(data).decode()
         token, csrf = "a"*64, "b"*32
         sql = (hashlib.sha256(token.encode()).hexdigest()+csrf).encode(); identity = b"synthetic"
-        receipt = {"id":"a"*32,"owner":execute.boot.OWNER,"project":execute.boot.PROJECT,"media":execute.boot.MEDIA,"generation":1,"size":execute.boot.SIZE,"sha256":execute.boot.SHA,"state":"committed"}
+        receipt = {"id":"a"*32,"owner":execute.boot.OWNER,"project":execute.boot.PROJECT,"media":execute.boot.MEDIA,"generation":1,"size":execute.boot.SIZE,"sha256":execute.boot.SHA,"stage":"committed"}
         values = {"long-fixture":{"fixture.sql":enc(sql),"identity.json":enc(identity),"cookie.txt":enc(("tarjama_session="+token).encode()),"csrf.txt":enc(csrf.encode())},"long-pin-receipt":{"receipt.json":enc(json.dumps(receipt).encode())},"long-media-token":{"token":enc(b"x"*32)},"long-app":{"database-url":enc(("postgres://qualification:pw@127.0.0.1/qualification?search_path="+manifest.SCHEMA).encode()),"postgres-password":enc(b"pw"),"encryption-key":enc(base64.b64encode(b"x"*32)),"oidc-client-secret":enc(b"synthetic")}}
         with patch.object(manifest, "SQL_SHA", hashlib.sha256(sql).hexdigest()), patch.object(manifest, "IDENTITY_SHA", hashlib.sha256(identity).hexdigest()):
             execute.validate_secret_values(values)

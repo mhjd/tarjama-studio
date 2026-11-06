@@ -28,7 +28,7 @@ def validate_receipt(receipt):
     expected = {"owner": OWNER, "project": PROJECT, "media": MEDIA, "generation": 1, "size": SIZE, "sha256": SHA}
     if not all(receipt.get(k) == v for k, v in expected.items()): raise ValueError("pin receipt identity mismatch")
     if not re.fullmatch(r"[a-f0-9]{32}", receipt.get("id", "")): raise ValueError("invalid pin id")
-    if receipt.get("state") != "committed": raise ValueError("pin must be committed")
+    if receipt.get("stage") != "committed": raise ValueError("pin must be committed")
 
 def verify_live_pin():
     receipt = json.loads(pathlib.Path("/pin-receipt/receipt.json").read_text())

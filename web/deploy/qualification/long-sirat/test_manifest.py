@@ -11,12 +11,14 @@ import boot
 import manifest
 
 class LongManifestTests(unittest.TestCase):
-    def test_receipt_requires_every_identity_and_committed_state(self):
-        r = {"id": "a"*32, "owner": boot.OWNER, "project": boot.PROJECT, "media": boot.MEDIA, "generation": 1, "size": boot.SIZE, "sha256": boot.SHA, "state": "committed"}
+    def test_receipt_requires_every_identity_and_committed_stage(self):
+        r = {"id": "a"*32, "owner": boot.OWNER, "project": boot.PROJECT, "media": boot.MEDIA, "generation": 1, "size": boot.SIZE, "sha256": boot.SHA, "stage": "committed"}
         boot.validate_receipt(r)
-        for key, bad in (("owner", "b"*32), ("project", "b"*32), ("media", "other.mp4"), ("generation", 2), ("size", 1), ("sha256", "f"*64), ("state", "ready"), ("id", "bad")):
+        for key, bad in (("owner", "b"*32), ("project", "b"*32), ("media", "other.mp4"), ("generation", 2), ("size", 1), ("sha256", "f"*64), ("stage", "ready"), ("id", "bad")):
             wrong = dict(r); wrong[key] = bad
             with self.assertRaises(ValueError): boot.validate_receipt(wrong)
+        old = dict(r); del old["stage"]; old["state"] = "committed"
+        with self.assertRaises(ValueError): boot.validate_receipt(old)
 
     def test_private_inactive_mounts_and_images(self):
         config, policy, pod = manifest.render("tts-long-abcd1234")["items"]

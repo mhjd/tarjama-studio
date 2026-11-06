@@ -40,9 +40,11 @@ def main():
     parser.add_argument("--context", required=True)
     parser.add_argument("--namespace", required=True)
     parser.add_argument("--kubectl-backend", choices=("k3s", "kubectl"), default="k3s")
-    parser.add_argument("--action", choices=("preflight", "create", "run"), default="preflight")
+    parser.add_argument("--action", choices=("preflight", "create", "recreate", "run"), default="preflight")
     parser.add_argument("--confirmed-window", action="store_true")
+    parser.add_argument("--resume", action="store_true", help="follow existing jobs without creating new ones")
     a = parser.parse_args()
+    if a.resume and a.action != "run": parser.error("--resume is valid only for run")
     objects = manifest.render(a.namespace)["items"]
     cmd = ["k3s", "kubectl"] if a.kubectl_backend == "k3s" else ["kubectl"]
     def call(args, input=None, capture=True):
@@ -67,15 +69,29 @@ def main():
         if quantity_bytes(pvc.get("status", {}).get("capacity", {}).get("storage")) < minimum: raise RuntimeError("PVC capacity too small: " + name)
     for kind in ("pods", "services", "networkpolicies"):
         items = json.loads(call(["-n", a.namespace, "get", kind, "-o", "json"])).get("items", [])
-        allowed = {"pods": {"long-sirat"}, "services": set(), "networkpolicies": {"long-sirat-only"}}[kind] if a.action == "run" else set()
+        if a.action == "run": allowed = {"pods": {"long-sirat"}, "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
+        elif a.action == "recreate": allowed = {"pods": set(), "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
+        else: allowed = set()
         if {x["metadata"]["name"] for x in items} != allowed: raise RuntimeError("namespace has unexpected " + kind)
-    if a.action != "run" and call(["-n", a.namespace, "get", "configmap", "long-sirat-code", "--ignore-not-found", "-o", "name"]).strip():
+    if a.action in ("preflight", "create") and call(["-n", a.namespace, "get", "configmap", "long-sirat-code", "--ignore-not-found", "-o", "name"]).strip():
         raise RuntimeError("qualification configmap already exists")
     print("PASS_ADMIN_PRECHECK: isolated namespace, synthetic fixture/DSN consistency and PVC capacities; verify provenance, physical reserves, image IDs and CNI separately.", flush=True)
     if a.action == "preflight": return
     if a.action == "create":
         for obj in objects: call(["create", "-f", "-"], input=json.dumps(obj))
         print("Private pod created; it seeds the synthetic DB and validates the pin, but enqueues no job. Check runner logs for PASS_LONG_PREPARED_NO_JOB.", flush=True)
+        return
+    def verify_config_policy():
+        configmap = get("configmap", "long-sirat-code")
+        if configmap.get("immutable") is not True or configmap.get("data") != objects[0]["data"]: raise RuntimeError("qualification code differs")
+        policy = get("networkpolicy", "long-sirat-only")
+        actual_policy, expected_policy = policy.get("spec", {}), objects[1]["spec"]
+        if actual_policy.get("podSelector", {}) != expected_policy["podSelector"] or actual_policy.get("ingress", []) != [] or actual_policy.get("egress", []) != expected_policy["egress"] or set(actual_policy.get("policyTypes", [])) != {"Ingress", "Egress"}:
+            raise RuntimeError("qualification network policy differs")
+    if a.action == "recreate":
+        verify_config_policy()
+        call(["create", "-f", "-"], input=json.dumps(objects[2]))
+        print("Private pod recreated; persistent database and journal are retained, no job is enqueued. Review runner logs before resume.", flush=True)
         return
     if not a.confirmed_window: raise RuntimeError("--confirmed-window required for long processing")
     pod = get("pod", "long-sirat")
@@ -101,12 +117,7 @@ def main():
         if security.get("privileged", False) or security.get("capabilities", {}).get("add") or security.get("procMount", "Default") != "Default": raise RuntimeError("unsafe container security: " + wanted["name"])
         for field in ("image", "imagePullPolicy", "command", "env", "volumeMounts", "securityContext", "resources"):
             if not contains(found.get(field), wanted.get(field)): raise RuntimeError("pod differs from qualified manifest: " + wanted["name"] + "/" + field)
-    configmap = get("configmap", "long-sirat-code")
-    if configmap.get("immutable") is not True or configmap.get("data") != objects[0]["data"]: raise RuntimeError("qualification code differs")
-    policy = get("networkpolicy", "long-sirat-only")
-    actual_policy, expected_policy = policy.get("spec", {}), objects[1]["spec"]
-    if actual_policy.get("podSelector", {}) != expected_policy["podSelector"] or actual_policy.get("ingress", []) != [] or actual_policy.get("egress", []) != expected_policy["egress"] or set(actual_policy.get("policyTypes", [])) != {"Ingress", "Egress"}:
-        raise RuntimeError("qualification network policy differs")
+    verify_config_policy()
     status = {s["name"]: s for s in pod.get("status", {}).get("containerStatuses", [])}
     for name in ("postgres", "issuer", "web", "worker", "dubbing-worker", "media", "runner"):
         if not status.get(name, {}).get("state", {}).get("running"):
@@ -119,7 +130,9 @@ def main():
         if not entry.get("state", {}).get("running") or not entry.get("imageID", "").endswith(digest): raise RuntimeError("candidate image runtime identity unconfirmed: " + name)
     call(["-n", a.namespace, "exec", "long-sirat", "-c", "runner", "--", "test", "-f", "/coord/ready"])
     print("Starting coordinated private long test; preserve journal and broker state on any failure.", flush=True)
-    call(["-n", a.namespace, "exec", "-i", "long-sirat", "-c", "runner", "--", "python3", "/code/launch.py", "--confirmed-window"], capture=False)
+    launch = ["-n", a.namespace, "exec", "-i", "long-sirat", "-c", "runner", "--", "python3", "/code/launch.py", "--confirmed-window"]
+    if a.resume: launch.append("--resume")
+    call(launch, capture=False)
 
 if __name__ == "__main__":
     try: main()

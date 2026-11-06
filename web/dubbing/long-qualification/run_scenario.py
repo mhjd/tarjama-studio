@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Drive one fenced synthetic long project in an isolated qualification pod."""
 import argparse
+import hashlib
 import json
 import os
 import pathlib
@@ -20,11 +21,14 @@ def main():
     p.add_argument("--fixture-dir", required=True)
     p.add_argument("--events", required=True, help="new private JSONL evidence file")
     p.add_argument("--deadline-seconds", type=int, required=True)
+    p.add_argument("--poll-seconds", type=int, default=10)
     p.add_argument("--execute", action="store_true", help="enqueue the synthetic export and dubbing")
+    p.add_argument("--resume", action="store_true", help="follow the same existing jobs without enqueuing")
     a = p.parse_args()
     api = urllib.parse.urlsplit(a.api_base)
     if api.scheme != "http" or api.hostname != "127.0.0.1" or api.port is None or api.path not in ("", "/") or api.query or api.fragment or api.username or api.password: p.error("loopback API required")
     if not 0 < a.deadline_seconds <= 43200: p.error("deadline must be at most 12 hours")
+    if not 1 <= a.poll_seconds <= 60: p.error("poll interval must be 1–60 seconds")
     root = pathlib.Path(a.fixture_dir)
     identity = json.loads((root / "identity.json").read_text())
     pid = identity.get("project", "")
@@ -49,24 +53,53 @@ def main():
     project = request("GET", path)
     doc, jobs = project["project"], project["jobs"] or []
     dub = request("GET", path + "/doublages") or []
-    if doc.get("id") != pid or doc.get("version") != 1 or doc.get("generation") != 1 or doc.get("media") != identity.get("media") or (doc.get("media_identity") or {}).get("sha256") != identity.get("source_sha256") or jobs or dub:
-        raise ValueError("fixture changed or already has jobs")
+    media_identity = doc.get("media_identity") or {}
+    if doc.get("id") != pid or doc.get("version") != 1 or doc.get("generation") != 1 or doc.get("media") != identity.get("media") or media_identity.get("name") != identity.get("media") or media_identity.get("size") != identity.get("source_size") or media_identity.get("generation") != 1 or media_identity.get("sha256") != identity.get("source_sha256") or doc.get("duration_ms") != identity.get("duration_ms") or not isinstance(doc.get("segments"), list) or len(doc["segments"]) != identity.get("segments_count"):
+        raise ValueError("fixture changed")
+    def segment_sha(project):
+        return hashlib.sha256(json.dumps(project.get("segments"), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    segment_identity = segment_sha(doc)
+    history = []
+    if a.resume:
+        if len(jobs) != 1 or jobs[0].get("kind") != "export_fr_low" or len(dub) != 1 or dub[0].get("source_version") != 1 or dub[0].get("generation") != 1:
+            raise ValueError("resume requires exactly the original jobs")
+        history_fd = os.open(a.events, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(history_fd, "rb") as history_file: history_bytes = history_file.read(2*1024*1024+1)
+        if len(history_bytes) > 2*1024*1024: raise ValueError("event history too large")
+        history = [json.loads(line) for line in history_bytes.splitlines()]
+        starts = [event for event in history if event.get("event") == "start_intent"]
+        if len(starts) != 1 or type(starts[0].get("deadline_unix")) is not int or starts[0].get("segments_sha256") != segment_identity or any(event.get("event") == "stopped" for event in history):
+            raise ValueError("resume requires an uncancelled start intent")
+        for event in history:
+            if event.get("original_id") not in (None, jobs[0].get("id")) or event.get("dubbing_id") not in (None, dub[0].get("id")):
+                raise ValueError("event history job mismatch")
+    elif jobs or dub:
+        raise ValueError("fixture already has jobs")
     print("PASS_SYNTHETIC_PROJECT_PREFLIGHT; no job launched", flush=True)
     if not a.execute: return
-    fd = os.open(a.events, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = os.open(a.events, os.O_WRONLY | os.O_NOFOLLOW | (os.O_APPEND if a.resume else os.O_CREAT | os.O_EXCL), 0o600)
     start = time.monotonic()
-    with os.fdopen(fd, "w") as events:
+    with os.fdopen(fd, "a" if a.resume else "w") as events:
         def record(name, **fields):
             events.write(json.dumps({"event": name, "elapsed_seconds": round(time.monotonic()-start, 3), **fields}) + "\n")
             events.flush(); os.fsync(events.fileno())
         original_id = dub_id = None
-        available_before = available_during = False
+        available_before = any(event.get("event") == "original_available_before_completion" for event in history)
+        available_during = any(event.get("event") == "original_available_during_dubbing" for event in history)
         try:
-            request("POST", path + "/exports", {"version": 1, "track": "fr", "quality": "low", "dub": True})
-            record("queued")
-            while time.monotonic() - start < a.deadline_seconds:
+            if a.resume:
+                deadline_unix = starts[0]["deadline_unix"]
+                record("resumed", original_id=jobs[0]["id"], dubbing_id=dub[0]["id"])
+            else:
+                deadline_unix = int(time.time()) + a.deadline_seconds
+                record("start_intent", deadline_unix=deadline_unix, segments_sha256=segment_identity)
+                request("POST", path + "/exports", {"version": 1, "track": "fr", "quality": "low", "dub": True})
+                record("queued")
+            completed_revalidation = bool(a.resume and any(event.get("event") == "both_available" for event in history) and jobs[0].get("state") == "succeeded" and dub[0].get("state") == "succeeded")
+            while time.time() < deadline_unix or completed_revalidation:
+                completed_revalidation = False
                 project = request("GET", path)
-                if project["project"].get("version") != 1 or project["project"].get("generation") != 1: raise ValueError("fixture became stale")
+                if project["project"].get("version") != 1 or project["project"].get("generation") != 1 or segment_sha(project["project"]) != segment_identity: raise ValueError("fixture became stale")
                 # Public Job JSON omits source_version and generation; the
                 # empty initial job list and project version fence are checked.
                 originals = [j for j in (project["jobs"] or []) if j.get("kind") == "export_fr_low"]
@@ -89,10 +122,11 @@ def main():
                         stream_check.available(url, cookie)
                         if not (available_before and available_during): raise ValueError("availability before/during not observed")
                         stream_check.available(base + path + "/doublages/" + dub_id, cookie)
-                        record("both_available", original_id=original_id, dubbing_id=dub_id)
+                        event = "both_available_revalidated" if any(e.get("event") == "both_available" for e in history) else "both_available"
+                        record(event, original_id=original_id, dubbing_id=dub_id)
                         print("PASS_LONG_AVAILABILITY; run stream_check after for both MP4s", flush=True)
                         return
-                time.sleep(2)
+                time.sleep(a.poll_seconds)
             raise TimeoutError("qualification deadline exceeded")
         except BaseException as e:
             record("stopped", error=type(e).__name__, original_id=original_id, dubbing_id=dub_id)

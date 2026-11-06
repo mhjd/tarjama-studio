@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import re
+import stat
 import ssl
 import time
 import urllib.request
@@ -43,19 +44,24 @@ def verify_live_pin():
     validate_receipt(live)
     if live["id"] != receipt["id"]: raise SystemExit("live pin mismatch")
 
-def verify_source():
-    source = pathlib.Path("/source") / MEDIA
-    target = pathlib.Path("/shared/storage") / MEDIA
-    mounts = pathlib.Path("/proc/self/mountinfo").read_text().splitlines()
+def verify_source(source=None, target=None, mountinfo=None):
+    source = source or pathlib.Path("/source") / MEDIA
+    target = target or pathlib.Path("/shared/storage") / MEDIA
+    mounts = (mountinfo or pathlib.Path("/proc/self/mountinfo")).read_text().splitlines()
     if not any(line.split()[4] == str(target) and "ro" in line.split()[5].split(",") for line in mounts): raise SystemExit("application source is not a read-only mount")
-    before, mounted = source.stat(), target.stat()
-    if before.st_size != SIZE or mounted.st_size != SIZE: raise SystemExit("source size mismatch")
-    if (before.st_dev, before.st_ino) != (mounted.st_dev, mounted.st_ino): raise SystemExit("storage source is not the pinned source inode")
-    digest = hashlib.sha256()
-    with source.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024*1024), b""): digest.update(chunk)
-    after = source.stat()
-    if digest.hexdigest() != SHA or (before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns): raise SystemExit("source mismatch or changed")
+    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before, mounted = os.fstat(fd), target.lstat()
+        if not stat.S_ISREG(before.st_mode) or not stat.S_ISREG(mounted.st_mode) or before.st_size != SIZE or mounted.st_size != SIZE: raise SystemExit("source size or type mismatch")
+        if (before.st_dev, before.st_ino) != (mounted.st_dev, mounted.st_ino): raise SystemExit("storage source is not the pinned source inode")
+        digest = hashlib.sha256()
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            for chunk in iter(lambda: stream.read(1024*1024), b""): digest.update(chunk)
+        after, source_name, target_name = os.fstat(fd), source.lstat(), target.lstat()
+        identity = lambda v: (v.st_dev, v.st_ino, v.st_size, v.st_mtime_ns, v.st_ctime_ns)
+        if digest.hexdigest() != SHA or any(identity(v) != identity(before) for v in (after, source_name, target_name)): raise SystemExit("source mismatch or changed")
+    finally:
+        os.close(fd)
 
 def verify_resources():
     for path, minimum in (("/shared/storage", 3*1024**3), ("/scratch", 3*1024**3), ("/journal", 512*1024**2)):
@@ -83,7 +89,7 @@ def main():
         try:
             with urllib.request.urlopen("https://127.0.0.1:18443/.well-known/openid-configuration", context=context, timeout=2) as response:
                 if json.load(response)["issuer"] != "https://127.0.0.1:18443": raise ValueError("wrong synthetic issuer")
-            with urllib.request.urlopen("http://127.0.0.1:18100/healthz", timeout=2) as response:
+            with urllib.request.urlopen("http://127.0.0.1:18100/readyz", timeout=2) as response:
                 if response.status != 204: raise ValueError("API unavailable")
             break
         except OSError:

@@ -2,8 +2,12 @@ import http.server
 import importlib.util
 import os
 import pathlib
+import signal
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -44,6 +48,37 @@ class StreamTests(unittest.TestCase):
                     result = check.check_video(url, "tarjama_session=" + "a"*32, directory, 1024*1024)
                     self.assertEqual(result["bytes"], len(b"synthetic-test-data")*4096)
                     with self.assertRaises(ValueError): check.check_video(url, "tarjama_session=" + "a"*32, directory, 1024)
+        finally:
+            server.shutdown(); server.server_close(); thread.join()
+
+    def test_sigterm_stops_decoder_processes(self):
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                for name in ("ffmpeg", "ffprobe"):
+                    path = root/name
+                    path.write_text("#!/usr/bin/python3\nimport os,time,pathlib\npathlib.Path(os.environ['TEST_PID_DIR']," + repr(name+".pid") + ").write_text(str(os.getpid()))\ntime.sleep(60)\n")
+                    path.chmod(0o700)
+                cookie = root/"cookie"; cookie.write_text("tarjama_session="+"a"*32)
+                base = f"http://127.0.0.1:{server.server_port}/api/projects/"+"a"*32
+                args = [sys.executable, str(pathlib.Path(__file__).with_name("stream_check.py")), "--phase", "after", "--original-url", base+"/exports/"+"b"*32, "--dubbed-url", base+"/doublages/"+"c"*32, "--cookie-file", str(cookie), "--disk-path", directory, "--output", str(root/"result.json"), "--deadline-seconds", "30"]
+                process = subprocess.Popen(args, env=dict(os.environ, PATH=directory, TEST_PID_DIR=directory), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                try:
+                    until = time.monotonic()+8
+                    while time.monotonic()<until:
+                        if all((root/(name+".pid")).is_file() for name in ("ffmpeg", "ffprobe")): break
+                        if process.poll() is not None: self.fail("checker exited before signal")
+                        time.sleep(.05)
+                    else: self.fail("decoder processes did not start")
+                    pids = [int((root/(name+".pid")).read_text()) for name in ("ffmpeg", "ffprobe")]
+                    process.send_signal(signal.SIGTERM); process.communicate(timeout=8)
+                    self.assertFalse((root/"result.json").exists())
+                    for pid in pids:
+                        with self.assertRaises(ProcessLookupError): os.kill(pid, 0)
+                finally:
+                    if process.poll() is None: process.kill(); process.communicate()
         finally:
             server.shutdown(); server.server_close(); thread.join()
 

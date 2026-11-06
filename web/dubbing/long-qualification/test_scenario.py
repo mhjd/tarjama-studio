@@ -1,10 +1,12 @@
 import http.server
+import hashlib
 import json
 import pathlib
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 SCRIPT = pathlib.Path(__file__).with_name("run_scenario.py")
@@ -15,6 +17,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     polls = 0
     posts = 0
     fail = False
+    block_completion = False
+    mutate_segments = False
     def log_message(self, *args): pass
     def send_json(self, value):
         data = json.dumps(value).encode(); self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(data)
@@ -24,11 +28,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         project = "/api/projects/" + PID
         if self.path == project:
             jobs = [{"id": ORIGINAL, "kind": "export_fr_low", "state": "succeeded"}] if type(self).started else []
-            return self.send_json({"project": {"id": PID, "version": 1, "generation": 1, "media": "d"*32+".mp4", "media_identity": {"sha256": "e"*64}}, "jobs": jobs})
+            media = "d"*32+".mp4"
+            segment = "changed" if type(self).started and type(self).mutate_segments else "x"
+            return self.send_json({"project": {"id": PID, "version": 1, "generation": 1, "media": media, "duration_ms": 1000, "segments": [{"id":segment}], "media_identity": {"name":media,"size":100,"generation":1,"sha256":"e"*64}}, "jobs": jobs})
         if self.path == project + "/doublages":
             if not type(self).started: return self.send_json([])
             type(self).polls += 1
-            state = "failed" if type(self).fail else ("running" if type(self).polls == 1 else "succeeded")
+            state = "failed" if type(self).fail else ("running" if type(self).block_completion or type(self).polls == 1 else "succeeded")
             return self.send_json([{"id": DUB, "source_version": 1, "generation": 1, "state": state}])
         if self.path in (project + "/exports/" + ORIGINAL, project + "/doublages/" + DUB):
             self.send_response(200); self.send_header("Content-Type", "video/mp4"); self.end_headers(); self.wfile.write(b"x"); return
@@ -36,22 +42,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 class ScenarioTests(unittest.TestCase):
     def test_preflight_and_synthetic_lifecycle(self):
-        Handler.started = False; Handler.polls = 0; Handler.posts = 0; Handler.fail = False
+        Handler.started = False; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.block_completion = False; Handler.mutate_segments = False
         server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
         try:
             with tempfile.TemporaryDirectory() as d:
                 root = pathlib.Path(d)
-                (root/"identity.json").write_text(json.dumps({"project": PID, "schema": "test_"+"f"*32, "version": 1, "media": "d"*32+".mp4", "source_sha256": "e"*64}))
+                (root/"identity.json").write_text(json.dumps({"project": PID, "schema": "test_"+"f"*32, "version": 1, "media": "d"*32+".mp4", "source_sha256": "e"*64,"source_size":100,"duration_ms":1000,"segments_count":1}))
                 (root/"cookie.txt").write_text("tarjama_session=" + "a"*32)
                 (root/"csrf.txt").write_text("f"*32)
-                args = [sys.executable, str(SCRIPT), "--api-base", f"http://127.0.0.1:{server.server_port}", "--fixture-dir", d, "--events", str(root/"events.jsonl"), "--deadline-seconds", "15"]
+                args = [sys.executable, str(SCRIPT), "--api-base", f"http://127.0.0.1:{server.server_port}", "--fixture-dir", d, "--events", str(root/"events.jsonl"), "--deadline-seconds", "15", "--poll-seconds", "1"]
                 subprocess.run(args, check=True, capture_output=True)
                 self.assertEqual(Handler.posts, 0)
                 result = subprocess.run(args+["--execute"], check=True, capture_output=True, text=True, timeout=15)
                 self.assertIn("PASS_LONG_AVAILABILITY", result.stdout)
                 events = [json.loads(line)["event"] for line in (root/"events.jsonl").read_text().splitlines()]
-                self.assertEqual(events, ["queued", "original_available_before_completion", "original_available_during_dubbing", "both_available"])
+                self.assertEqual(events, ["start_intent", "queued", "original_available_before_completion", "original_available_during_dubbing", "both_available"])
+                post_count = Handler.posts
+                resumed = subprocess.run(args+["--execute", "--resume"], check=True, capture_output=True, text=True, timeout=15)
+                self.assertIn("PASS_LONG_AVAILABILITY", resumed.stdout)
+                self.assertEqual(Handler.posts, post_count)
+                events = [json.loads(line)["event"] for line in (root/"events.jsonl").read_text().splitlines()]
+                self.assertEqual(events[-2:], ["resumed", "both_available_revalidated"])
                 Handler.started = False; Handler.polls = 0; Handler.posts = 0; Handler.fail = True
                 failed = list(args); failed[failed.index(str(root/"events.jsonl"))] = str(root/"failure.jsonl")
                 result = subprocess.run(failed+["--execute"], capture_output=True, text=True, timeout=15)
@@ -59,6 +71,87 @@ class ScenarioTests(unittest.TestCase):
                 failed_events = [json.loads(line)["event"] for line in (root/"failure.jsonl").read_text().splitlines()]
                 self.assertIn("dubbing_cancel_requested", failed_events)
                 self.assertIn("original_cancel_requested", failed_events)
+                Handler.started = False; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.mutate_segments = True
+                changed = list(args); changed[changed.index(str(root/"events.jsonl"))] = str(root/"changed.jsonl")
+                result = subprocess.run(changed+["--execute"], capture_output=True, text=True, timeout=15)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("fixture became stale", result.stderr)
+                changed_events = [json.loads(line)["event"] for line in (root/"changed.jsonl").read_text().splitlines()]
+                self.assertIn("dubbing_cancel_requested", changed_events)
+        finally:
+            server.shutdown(); server.server_close(); thread.join()
+
+    def test_sigkill_then_resume_without_new_job(self):
+        Handler.started = False; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.block_completion = True; Handler.mutate_segments = False
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                root = pathlib.Path(d)
+                (root/"identity.json").write_text(json.dumps({"project": PID, "schema": "test_"+"f"*32, "version": 1, "media": "d"*32+".mp4", "source_sha256": "e"*64,"source_size":100,"duration_ms":1000,"segments_count":1}))
+                (root/"cookie.txt").write_text("tarjama_session=" + "a"*32)
+                (root/"csrf.txt").write_text("f"*32)
+                path = root/"events.jsonl"
+                args = [sys.executable, str(SCRIPT), "--api-base", f"http://127.0.0.1:{server.server_port}", "--fixture-dir", d, "--events", str(path), "--deadline-seconds", "30", "--poll-seconds", "1", "--execute"]
+                process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                try:
+                    deadline = time.monotonic()+10
+                    while time.monotonic() < deadline:
+                        if path.exists() and '"original_available_during_dubbing"' in path.read_text(): break
+                        if process.poll() is not None: self.fail("pilot ended before crash")
+                        time.sleep(.05)
+                    else: self.fail("availability not observed")
+                    process.kill(); process.wait(timeout=3)
+                finally:
+                    if process.poll() is None: process.kill(); process.wait()
+                    process.communicate()
+                previous_posts = Handler.posts
+                Handler.block_completion = False
+                resumed = subprocess.run(args+["--resume"], check=True, capture_output=True, text=True, timeout=10)
+                self.assertIn("PASS_LONG_AVAILABILITY", resumed.stdout)
+                self.assertEqual(Handler.posts, previous_posts)
+                events = [json.loads(line)["event"] for line in path.read_text().splitlines()]
+                self.assertIn("resumed", events); self.assertIn("both_available", events)
+        finally:
+            server.shutdown(); server.server_close(); thread.join()
+
+    def test_resume_does_not_extend_deadline(self):
+        Handler.started = True; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.block_completion = True; Handler.mutate_segments = False
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                root = pathlib.Path(d)
+                (root/"identity.json").write_text(json.dumps({"project": PID, "schema": "test_"+"f"*32, "version": 1, "media": "d"*32+".mp4", "source_sha256": "e"*64,"source_size":100,"duration_ms":1000,"segments_count":1}))
+                (root/"cookie.txt").write_text("tarjama_session=" + "a"*32); (root/"csrf.txt").write_text("f"*32)
+                segment_sha=hashlib.sha256(json.dumps([{"id":"x"}],sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+                events = root/"events.jsonl"; events.write_text(json.dumps({"event":"start_intent","deadline_unix":int(time.time())-1,"segments_sha256":segment_sha})+"\n")
+                args = [sys.executable, str(SCRIPT), "--api-base", f"http://127.0.0.1:{server.server_port}", "--fixture-dir", d, "--events", str(events), "--deadline-seconds", "300", "--execute", "--resume"]
+                result = subprocess.run(args, capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                kinds = [json.loads(line)["event"] for line in events.read_text().splitlines()]
+                self.assertIn("stopped", kinds); self.assertIn("dubbing_cancel_requested", kinds)
+                self.assertNotIn("queued", kinds)
+        finally:
+            server.shutdown(); server.server_close(); thread.join()
+
+    def test_completed_job_can_be_revalidated_after_deadline(self):
+        Handler.started = True; Handler.polls = 10; Handler.posts = 0; Handler.fail = False; Handler.block_completion = False; Handler.mutate_segments = False
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                root = pathlib.Path(d)
+                (root/"identity.json").write_text(json.dumps({"project": PID, "schema": "test_"+"f"*32, "version": 1, "media": "d"*32+".mp4", "source_sha256": "e"*64,"source_size":100,"duration_ms":1000,"segments_count":1}))
+                (root/"cookie.txt").write_text("tarjama_session=" + "a"*32); (root/"csrf.txt").write_text("f"*32)
+                segment_sha=hashlib.sha256(json.dumps([{"id":"x"}],sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+                events = root/"events.jsonl"
+                history = [{"event":"start_intent","deadline_unix":int(time.time())-1,"segments_sha256":segment_sha}, {"event":"original_available_before_completion","original_id":ORIGINAL,"dubbing_id":DUB}, {"event":"original_available_during_dubbing","original_id":ORIGINAL,"dubbing_id":DUB}, {"event":"both_available","original_id":ORIGINAL,"dubbing_id":DUB}]
+                events.write_text("".join(json.dumps(event)+"\n" for event in history))
+                args = [sys.executable, str(SCRIPT), "--api-base", f"http://127.0.0.1:{server.server_port}", "--fixture-dir", d, "--events", str(events), "--deadline-seconds", "300", "--execute", "--resume"]
+                result = subprocess.run(args, check=True, capture_output=True, text=True, timeout=10)
+                self.assertIn("PASS_LONG_AVAILABILITY", result.stdout)
+                self.assertEqual(Handler.posts, 0)
         finally:
             server.shutdown(); server.server_close(); thread.join()
 

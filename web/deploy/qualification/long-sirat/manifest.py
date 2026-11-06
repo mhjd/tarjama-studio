@@ -20,7 +20,7 @@ IDENTITY_SHA = "68964e263e2e09f31f550bde1fab56fd23b52c8c0dfa05b04b5522ba86edb5f0
 
 def render(namespace):
     if not re.fullmatch(r"tts-long-[a-z0-9]{8,20}", namespace): raise ValueError("fresh tts-long- namespace required")
-    scripts = {name: (HERE / name).read_text() for name in ("boot.py", "launch.py")}
+    scripts = {name: (HERE / name).read_text() for name in ("boot.py", "launch.py", "seed.sh")}
     scripts["issuer.py"] = (HERE.parent / "derived-pod" / "issuer.py").read_text()
     for name in ("run_scenario.py", "stream_check.py", "sample_resources.py"):
         scripts[name] = (HERE.parents[2] / "dubbing" / "long-qualification" / name).read_text()
@@ -39,11 +39,12 @@ assert u.scheme in ('postgres','postgresql') and u.hostname=='127.0.0.1' and u.u
     code = m("code", "/code", True); app = m("app", "/app-secrets", True); coord = m("coord", "/coord"); tmp = m("tmp", "/tmp")
     pg = c("postgres", POSTGRES, ["docker-entrypoint.sh", "postgres", "-c", "listen_addresses=127.0.0.1"], [e("POSTGRES_USER", "qualification"), e("POSTGRES_DB", "qualification"), {"name":"POSTGRES_PASSWORD","valueFrom":{"secretKeyRef":{"name":"long-app","key":"postgres-password"}}}, e("PGDATA", "/pg/data")], [m("db", "/pg"), m("pgsocket", "/var/run/postgresql"), tmp], "1", "512Mi")
     issuer = c("issuer", TEST, ["python3", "/code/issuer.py"], [], [code, m("oidc", "/oidc", True)], "250m", "128Mi")
-    seed_script = "set -eu; i=0; until pg_isready -h 127.0.0.1 -U qualification -d qualification >/dev/null; do i=$((i+1)); [ $i -lt 120 ] || exit 1; sleep 1; done; tables=$(psql -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U qualification -d qualification -c \"SELECT count(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema')\"); [ \"$tables\" = 0 ] || exit 1; psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U qualification -d qualification -c 'CREATE SCHEMA "+SCHEMA+"'; touch /coord/schema; i=0; until [ -f /coord/migrated ]; do i=$((i+1)); [ $i -lt 180 ] || exit 1; sleep 1; done; echo '"+SQL_SHA+"  /fixture/fixture.sql' | sha256sum -c -; echo '"+IDENTITY_SHA+"  /fixture/identity.json' | sha256sum -c -; psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U qualification -d qualification -f /fixture/fixture.sql; touch /coord/seeded"
-    seed = c("seed", POSTGRES, ["/bin/sh", "-c", seed_script], [{"name":"PGPASSWORD","valueFrom":{"secretKeyRef":{"name":"long-app","key":"postgres-password"}}}], [coord, m("fixture", "/fixture", True), tmp], "500m", "256Mi")
+    seed = c("seed", POSTGRES, ["/bin/sh", "/code/seed.sh"], [{"name":"PGPASSWORD","valueFrom":{"secretKeyRef":{"name":"long-app","key":"postgres-password"}}}], [coord, code, m("db", "/pg"), m("fixture", "/fixture", True), tmp], "500m", "256Mi")
     wait_schema = "i=0; until [ -f /coord/schema ]; do i=$((i+1)); [ $i -lt 180 ] || exit 1; sleep 1; done; "
     migrate = c("migrate", WEB, ["/bin/sh", "-c", "set -eu; "+wait_schema+"python3 /code/dsn_guard.py; /usr/local/bin/tarjama migrate; touch /coord/migrated"], [e("DATABASE_URL_FILE", "/app-secrets/database-url")], [coord, code, app, tmp], "1", "512Mi")
-    wait_ready = "i=0; until [ -f /coord/ready ]; do i=$((i+1)); [ $i -lt 600 ] || exit 1; sleep 1; done; "
+    # Even a retained DB can contain queued work. A recreated pod must remain
+    # idle until the operator explicitly opens the coordinated window.
+    wait_ready = "until [ -f /coord/workers-enabled ]; do sleep 1; done; "
     web_values = {"APP_MODE":"production", "LISTEN_ADDR":"127.0.0.1:18100", "PUBLIC_ORIGIN":"https://tarjama.test", "OIDC_ISSUER":"https://127.0.0.1:18443", "OIDC_CLIENT_ID":"qualification", "OIDC_CLIENT_SECRET_FILE":"/app-secrets/oidc-client-secret", "DATABASE_URL_FILE":"/app-secrets/database-url", "ENCRYPTION_KEY_FILE":"/app-secrets/encryption-key", "STORAGE_DIR":"/shared/storage", "TARJAMA_DUBBING_RELEASE_ENABLED":"1", "TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT":"/delivery", "SSL_CERT_FILE":"/oidc/tls.crt"}
     web_script = "echo 'ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc  /usr/local/bin/tarjama' | sha256sum -c - || exit 1; i=0; while [ $i -lt 180 ]; do /usr/local/bin/tarjama api; i=$((i+1)); sleep 2; done; exit 1"
     common_storage = [m("storage", "/shared/storage"), source_file]

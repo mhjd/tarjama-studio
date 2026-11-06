@@ -8,6 +8,7 @@ import os
 import pathlib
 import re
 import resource
+import signal
 import subprocess
 import threading
 import time
@@ -162,6 +163,9 @@ def check_video(url, cookie, disk_path, max_bytes, deadline_seconds=14400):
             thread.join(timeout=2)
 
 def main():
+    def terminate(_signal, _frame):
+        raise KeyboardInterrupt("stream verification terminated")
+    signal.signal(signal.SIGTERM, terminate)
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--original-url", required=True)
     p.add_argument("--dubbed-url")

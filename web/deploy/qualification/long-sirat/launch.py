@@ -1,30 +1,83 @@
 #!/usr/bin/env python3
-"""Explicit coordinated launch; never used by pod startup."""
+"""Explicit coordinated start/resume; never used by pod startup."""
+import fcntl
 import json
 import os
 import pathlib
 import re
+import signal
+import stat
 import subprocess
 import sys
 import boot
 
-if sys.argv != ["/code/launch.py", "--confirmed-window"]:
-    raise SystemExit("explicit --confirmed-window required")
-if not pathlib.Path("/coord/ready").is_file(): raise SystemExit("pod preflight missing")
-boot.verify_live_pin()
-boot.verify_source()
-boot.verify_resources()
-lock = os.open("/journal/long-launch.once", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-os.close(lock)
-base = "http://127.0.0.1:18100"
-scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", "/journal/scenario.jsonl", "--deadline-seconds", "36000"]
-subprocess.run(scenario, check=True)
-subprocess.run(scenario + ["--execute"], check=True)
-events = [json.loads(line) for line in pathlib.Path("/journal/scenario.jsonl").read_text().splitlines()]
-last = [e for e in events if e.get("event") == "both_available"]
-if len(last) != 1: raise SystemExit("missing final event")
-original, dubbed = last[0]["original_id"], last[0]["dubbing_id"]
-if not all(re.fullmatch(r"[a-f0-9]{32}", x) for x in (original, dubbed)): raise SystemExit("invalid export IDs")
-project = "9576d4fbe4eb7521b2c1f8644d79b944"
-subprocess.run(["python3", "/code/stream_check.py", "--phase", "after", "--original-url", f"{base}/api/projects/{project}/exports/{original}", "--dubbed-url", f"{base}/api/projects/{project}/doublages/{dubbed}", "--cookie-file", "/fixture/cookie.txt", "--disk-path", "/scratch", "--output", "/journal/streams-after.json", "--deadline-seconds", "14400"], check=True)
-print("PASS_PRIVATE_LONG_STREAMS; compare SHA to broker receipts and review quality", flush=True)
+PROJECT = "9576d4fbe4eb7521b2c1f8644d79b944"
+SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
+
+def run_checked(command, lock):
+    child = subprocess.Popen(command, pass_fds=(lock,))
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+    def forward(_sig, _frame):
+        if child.poll() is None: child.send_signal(signal.SIGTERM)
+    try:
+        for sig in previous: signal.signal(sig, forward)
+        code = child.wait()
+    finally:
+        for sig, handler in previous.items(): signal.signal(sig, handler)
+    if code: raise subprocess.CalledProcessError(code, command)
+
+def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord")):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv not in (["--confirmed-window"], ["--confirmed-window", "--resume"]):
+        raise SystemExit("explicit --confirmed-window required")
+    resume = "--resume" in argv
+    if not (coord / "ready").is_file(): raise SystemExit("pod preflight missing")
+    boot.verify_live_pin(); boot.verify_source(); boot.verify_resources()
+    lock = os.open(journal / "long-active.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: raise SystemExit("another long pilot is active")
+        marker = journal / "long-launch.once"
+        expected = {"version": 1, "project": PROJECT, "schema": SCHEMA}
+        if resume:
+            fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd) as src:
+                if json.load(src) != expected: raise SystemExit("launch marker differs")
+        base = "http://127.0.0.1:18100"
+        scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", str(journal / "scenario.jsonl"), "--deadline-seconds", "36000"]
+        if resume: scenario.append("--resume")
+        run_checked(scenario, lock)
+        if not resume:
+            fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w") as out:
+                json.dump(expected, out); out.write("\n"); out.flush(); os.fsync(out.fileno())
+        # This ephemeral gate is absent after pod creation/recreation, even if
+        # retained PostgreSQL contains queued jobs. It is opened only here.
+        gate = coord / "workers-enabled"
+        try:
+            fd = os.open(gate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            fd = os.open(gate, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode): raise SystemExit("invalid worker gate")
+        finally: os.close(fd)
+        run_checked(scenario + ["--execute"], lock)
+        events = [json.loads(line) for line in (journal / "scenario.jsonl").read_text().splitlines()]
+        last = [e for e in events if e.get("event") == "both_available"]
+        if len(last) != 1: raise SystemExit("missing or duplicated final event")
+        original, dubbed = last[0]["original_id"], last[0]["dubbing_id"]
+        if not all(re.fullmatch(r"[a-f0-9]{32}", x) for x in (original, dubbed)): raise SystemExit("invalid export IDs")
+        report = journal / "streams-after.json"
+        if report.exists():
+            fd = os.open(report, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd) as src: saved = json.load(src)
+            if saved.get("phase") != "after" or saved.get("project_id") != PROJECT or saved.get("original_export_id") != original or saved.get("dubbed_export_id") != dubbed or not all(re.fullmatch(r"[a-f0-9]{64}", saved.get(k, {}).get("sha256", "")) and saved[k].get("bytes", 0) > 0 for k in ("original", "dubbed")):
+                raise SystemExit("existing stream report invalid; preserve for review")
+            print("PASS_PREVIOUS_STREAM_REPORT_REVALIDATED", flush=True)
+        else:
+            run_checked(["python3", "/code/stream_check.py", "--phase", "after", "--original-url", f"{base}/api/projects/{PROJECT}/exports/{original}", "--dubbed-url", f"{base}/api/projects/{PROJECT}/doublages/{dubbed}", "--cookie-file", "/fixture/cookie.txt", "--disk-path", "/scratch", "--output", str(report), "--deadline-seconds", "14400"], lock)
+        print("PASS_PRIVATE_LONG_STREAMS; compare SHA to broker receipts and review quality", flush=True)
+    finally:
+        os.close(lock)
+
+if __name__ == "__main__": main()

@@ -1,0 +1,76 @@
+import fcntl
+import json
+import os
+import pathlib
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+import launch
+
+class LaunchTests(unittest.TestCase):
+    def test_lock_is_held_by_child_after_parent_closes_descriptor(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d)/"lock"
+            fd = os.open(path, os.O_RDWR|os.O_CREAT, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX|fcntl.LOCK_NB)
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], pass_fds=(fd,))
+            os.close(fd)
+            second = os.open(path, os.O_RDWR)
+            try:
+                with self.assertRaises(BlockingIOError): fcntl.flock(second, fcntl.LOCK_EX|fcntl.LOCK_NB)
+                child.kill(); child.wait(timeout=3)
+                fcntl.flock(second, fcntl.LOCK_EX|fcntl.LOCK_NB)
+            finally:
+                if child.poll() is None: child.kill(); child.wait()
+                os.close(second)
+
+    def test_lock_resume_and_reuse_of_completed_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d); journal = root/"journal"; journal.mkdir(); coord = root/"coord"; coord.mkdir(); (coord/"ready").touch()
+            calls = []
+            original, dubbed = "a"*32, "b"*32
+            def fake_run(cmd, lock):
+                self.assertGreaterEqual(lock, 0)
+                calls.append(cmd)
+                if "/code/run_scenario.py" in cmd and "--execute" in cmd:
+                    (journal/"scenario.jsonl").write_text(json.dumps({"event":"both_available","original_id":original,"dubbing_id":dubbed})+"\n")
+                if "/code/stream_check.py" in cmd:
+                    (journal/"streams-after.json").write_text(json.dumps({"phase":"after","project_id":launch.PROJECT,"original_export_id":original,"dubbed_export_id":dubbed,"original":{"sha256":"c"*64,"bytes":1},"dubbed":{"sha256":"d"*64,"bytes":1}}))
+            with patch.object(launch.boot, "verify_live_pin"), patch.object(launch.boot, "verify_source"), patch.object(launch.boot, "verify_resources"), patch.object(launch, "run_checked", side_effect=fake_run):
+                lock = os.open(journal/"long-active.lock", os.O_RDWR|os.O_CREAT, 0o600)
+                fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
+                try:
+                    with self.assertRaises(SystemExit): launch.main(["--confirmed-window"], journal, coord)
+                    self.assertEqual(calls, [])
+                    self.assertFalse((coord/"workers-enabled").exists())
+                finally: os.close(lock)
+                launch.main(["--confirmed-window"], journal, coord)
+                self.assertTrue((coord/"workers-enabled").is_file())
+                self.assertEqual(sum("/code/stream_check.py" in c for c in calls), 1)
+                calls.clear()
+                launch.main(["--confirmed-window", "--resume"], journal, coord)
+                self.assertTrue(all("--resume" in c for c in calls))
+                self.assertFalse(any("/code/stream_check.py" in c for c in calls))
+
+    def test_sigterm_is_forwarded_to_pilot(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d); ready = root/"ready"; stopped = root/"stopped"
+            code = "import pathlib,signal,time,sys; signal.signal(signal.SIGTERM,lambda a,b:(pathlib.Path(sys.argv[2]).touch(),sys.exit(7))); pathlib.Path(sys.argv[1]).touch(); time.sleep(60)"
+            fd = os.open(root/"lock", os.O_RDWR|os.O_CREAT, 0o600)
+            def interrupt_when_ready():
+                limit = time.monotonic()+5
+                while time.monotonic()<limit and not ready.exists(): time.sleep(.01)
+                if ready.exists(): os.kill(os.getpid(), signal.SIGTERM)
+            timer = threading.Thread(target=interrupt_when_ready, daemon=True); timer.start()
+            try:
+                with self.assertRaises(subprocess.CalledProcessError): launch.run_checked([sys.executable,"-c",code,str(ready),str(stopped)], fd)
+                self.assertTrue(stopped.exists())
+            finally:
+                os.close(fd); timer.join(timeout=1)
+
+if __name__ == "__main__": unittest.main()

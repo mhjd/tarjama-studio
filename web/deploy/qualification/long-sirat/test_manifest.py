@@ -1,5 +1,12 @@
 import json
+import hashlib
+import os
+import pathlib
+import subprocess
+import tempfile
+import time
 import unittest
+from unittest.mock import patch
 import boot
 import manifest
 
@@ -32,9 +39,38 @@ class LongManifestTests(unittest.TestCase):
         self.assertIn("PASS_LONG_PREPARED_NO_JOB", config["data"]["boot.py"])
         self.assertIn("--confirmed-window", config["data"]["launch.py"])
         self.assertNotIn("launch.py", next(c for c in pod["spec"]["containers"] if c["name"] == "runner")["command"])
+        for name in ("worker", "dubbing-worker"):
+            container = next(c for c in pod["spec"]["containers"] if c["name"] == name)
+            self.assertIn("/coord/workers-enabled", " ".join(container["command"]))
         json.dumps([config, policy, pod])
 
     def test_rejects_nonqualification_namespace(self):
         with self.assertRaises(ValueError): manifest.render("atelier")
+
+    def test_readonly_mount_same_inode_and_sha_are_required(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d); source = root/"source"; target = root/"target"; mounts = root/"mountinfo"
+            source.write_bytes(b"synthetic source"); os.link(source, target)
+            mounts.write_text("1 0 0:1 / " + str(target) + " ro - ext4 /dev/sda ro\n")
+            with patch.object(boot, "SIZE", source.stat().st_size), patch.object(boot, "SHA", hashlib.sha256(source.read_bytes()).hexdigest()):
+                boot.verify_source(source, target, mounts)
+                mounts.write_text("1 0 0:1 / " + str(target) + " rw - ext4 /dev/sda rw\n")
+                with self.assertRaises(SystemExit): boot.verify_source(source, target, mounts)
+                mounts.write_text("1 0 0:1 / " + str(target) + " ro - ext4 /dev/sda ro\n")
+                target.unlink(); target.write_bytes(source.read_bytes())
+                with self.assertRaises(SystemExit): boot.verify_source(source, target, mounts)
+
+    def test_retained_jobs_do_not_start_before_window_gate(self):
+        pod = manifest.render("tts-long-abcd1234")["items"][2]
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d); gate = root/"workers-enabled"; started = root/"started"
+            worker = next(c for c in pod["spec"]["containers"] if c["name"] == "worker")
+            wait = worker["command"][2].split("exec ", 1)[0].replace("/coord/workers-enabled", str(gate))
+            process = subprocess.Popen(["/bin/sh", "-c", wait + "printf started > " + str(started)])
+            try:
+                time.sleep(.2); self.assertFalse(started.exists()); self.assertIsNone(process.poll())
+                gate.touch(); self.assertEqual(process.wait(timeout=3), 0); self.assertTrue(started.is_file())
+            finally:
+                if process.poll() is None: process.kill(); process.wait()
 
 if __name__ == "__main__": unittest.main()

@@ -10,7 +10,7 @@ import manifest
 ARGS = ["execute.py", "--context", "isolated", "--namespace", "tts-long-abcd1234"]
 
 class ExecuteTests(unittest.TestCase):
-    def setUp(self): self.calls = []; self.running = False; self.tamper = False
+    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False
     def fake(self, args, input=None, capture=True, **kwargs):
         self.calls.append((args, input))
         if args[:2] == ["get", "namespace"]: return json.dumps({"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"restricted"}}})
@@ -19,7 +19,7 @@ class ExecuteTests(unittest.TestCase):
         if len(args) >= 4 and args[2] == "get":
             kind = args[3]
             if kind in ("pods", "services", "networkpolicies"):
-                names = ({"pods":["long-sirat"], "services":[], "networkpolicies":["long-sirat-only"]}[kind] if self.running else [])
+                names = ({"pods":["long-sirat"], "services":[], "networkpolicies":["long-sirat-only"]}[kind] if self.running else ({"pods":[], "services":[], "networkpolicies":["long-sirat-only"]}[kind] if self.recreate else []))
                 return json.dumps({"items":[{"metadata":{"name":name}} for name in names]})
             if kind == "pvc": return '{"status":{"phase":"Bound","capacity":{"storage":"16Gi"}}}'
             if kind == "secret":
@@ -87,5 +87,20 @@ class ExecuteTests(unittest.TestCase):
         self.calls.clear(); self.tamper = False
         with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
         self.assertEqual(sum("exec" in args for args, _ in self.calls), 2)
+        self.calls.clear()
+        with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window", "--resume"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
+        launch_calls = [args for args, _ in self.calls if "/code/launch.py" in args]
+        self.assertEqual(len(launch_calls), 1)
+        self.assertIn("--resume", launch_calls[0])
+
+    def test_recreate_creates_only_pod_and_preserves_resources(self):
+        def run_subprocess(cmd, **kwargs):
+            from subprocess import CompletedProcess
+            i = cmd.index("--context")
+            return CompletedProcess(cmd, 0, stdout=self.fake(cmd[i+2:], kwargs.get("input")), stderr="")
+        self.recreate = True
+        with patch.object(sys, "argv", ARGS+["--action", "recreate"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
+        self.assertEqual([json.loads(data)["kind"] for args, data in self.calls if args[0] == "create"], ["Pod"])
+        self.assertFalse(any("delete" in args or "exec" in args for args, _ in self.calls))
 
 if __name__ == "__main__": unittest.main()

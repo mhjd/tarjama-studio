@@ -17,6 +17,8 @@ OWNER = "b8c904f88e9ee1ae6d21bdd19a688368"
 PROJECT = "9576d4fbe4eb7521b2c1f8644d79b944"
 SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
 SIZE = 315186658
+# Stop early enough to leave a 1 GiB buffer above Tarjama's 10 GiB floor.
+RESERVE_STOP_BYTES = 11 * 1024**3
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -67,6 +69,12 @@ def verify_resources():
     for path, minimum in (("/shared/storage", 3*1024**3), ("/scratch", 3*1024**3), ("/journal", 512*1024**2)):
         stat = os.statvfs(path)
         if stat.f_bavail * stat.f_frsize < minimum: raise SystemExit("insufficient qualification filesystem headroom: " + path)
+    verify_reserve()
+
+def verify_reserve(path="/delivery"):
+    fs = os.statvfs(path)
+    if fs.f_bavail * fs.f_frsize <= RESERVE_STOP_BYTES:
+        raise SystemExit("qualification disk reserve threshold reached")
 
 def main():
     end = time.monotonic() + 300

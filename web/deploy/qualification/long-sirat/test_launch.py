@@ -34,7 +34,7 @@ class LaunchTests(unittest.TestCase):
             root = pathlib.Path(d); journal = root/"journal"; journal.mkdir(); coord = root/"coord"; coord.mkdir(); (coord/"ready").touch()
             calls = []
             original, dubbed = "a"*32, "b"*32
-            def fake_run(cmd, lock):
+            def fake_run(cmd, lock, monitor_path=None):
                 self.assertGreaterEqual(lock, 0)
                 calls.append(cmd)
                 if "/code/run_scenario.py" in cmd and "--execute" in cmd:
@@ -72,5 +72,18 @@ class LaunchTests(unittest.TestCase):
                 self.assertTrue(stopped.exists())
             finally:
                 os.close(fd); timer.join(timeout=1)
+
+    def test_reserve_drop_stops_child_and_requests_cancellation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d); stopped = root/"stopped"
+            code = "import pathlib,signal,time,sys; signal.signal(signal.SIGTERM,lambda a,b:(pathlib.Path(sys.argv[1]).touch(),sys.exit(7))); time.sleep(60)"
+            fd = os.open(root/"lock", os.O_RDWR|os.O_CREAT, 0o600)
+            try:
+                with patch.object(launch.boot, "verify_reserve", side_effect=[None, SystemExit("low disk")]):
+                    with self.assertRaises(SystemExit):
+                        launch.run_checked([sys.executable, "-c", code, str(stopped)], fd, "/delivery")
+                self.assertTrue(stopped.exists())
+            finally:
+                os.close(fd)
 
 if __name__ == "__main__": unittest.main()

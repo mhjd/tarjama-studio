@@ -14,14 +14,30 @@ import boot
 PROJECT = "9576d4fbe4eb7521b2c1f8644d79b944"
 SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
 
-def run_checked(command, lock):
+def run_checked(command, lock, monitor_path=None):
+    if monitor_path is not None:
+        boot.verify_reserve(monitor_path)
     child = subprocess.Popen(command, pass_fds=(lock,))
     previous = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
     def forward(_sig, _frame):
         if child.poll() is None: child.send_signal(signal.SIGTERM)
     try:
         for sig in previous: signal.signal(sig, forward)
-        code = child.wait()
+        while True:
+            try:
+                code = child.wait(timeout=2 if monitor_path is not None else None)
+                break
+            except subprocess.TimeoutExpired:
+                try:
+                    boot.verify_reserve(monitor_path)
+                except (OSError, SystemExit):
+                    print("DISK_RESERVE_STOP: requesting graceful cancellation; reconcile remote jobs", file=sys.stderr, flush=True)
+                    child.send_signal(signal.SIGTERM)
+                    try:
+                        child.wait(timeout=60)
+                    except subprocess.TimeoutExpired:
+                        child.kill(); child.wait()
+                    raise SystemExit("qualification stopped: disk reserve unavailable or below threshold")
     finally:
         for sig, handler in previous.items(): signal.signal(sig, handler)
     if code: raise subprocess.CalledProcessError(code, command)
@@ -61,7 +77,7 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode): raise SystemExit("invalid worker gate")
         finally: os.close(fd)
-        run_checked(scenario + ["--execute"], lock)
+        run_checked(scenario + ["--execute"], lock, "/delivery")
         events = [json.loads(line) for line in (journal / "scenario.jsonl").read_text().splitlines()]
         last = [e for e in events if e.get("event") == "both_available"]
         if len(last) != 1: raise SystemExit("missing or duplicated final event")
@@ -75,7 +91,7 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
                 raise SystemExit("existing stream report invalid; preserve for review")
             print("PASS_PREVIOUS_STREAM_REPORT_REVALIDATED", flush=True)
         else:
-            run_checked(["python3", "/code/stream_check.py", "--phase", "after", "--original-url", f"{base}/api/projects/{PROJECT}/exports/{original}", "--dubbed-url", f"{base}/api/projects/{PROJECT}/doublages/{dubbed}", "--cookie-file", "/fixture/cookie.txt", "--disk-path", "/scratch", "--output", str(report), "--deadline-seconds", "14400"], lock)
+            run_checked(["python3", "/code/stream_check.py", "--phase", "after", "--original-url", f"{base}/api/projects/{PROJECT}/exports/{original}", "--dubbed-url", f"{base}/api/projects/{PROJECT}/doublages/{dubbed}", "--cookie-file", "/fixture/cookie.txt", "--disk-path", "/scratch", "--output", str(report), "--deadline-seconds", "14400"], lock, "/delivery")
         print("PASS_PRIVATE_LONG_STREAMS; compare SHA to broker receipts and review quality", flush=True)
     finally:
         os.close(lock)

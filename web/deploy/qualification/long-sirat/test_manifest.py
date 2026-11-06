@@ -73,4 +73,11 @@ class LongManifestTests(unittest.TestCase):
             finally:
                 if process.poll() is None: process.kill(); process.wait()
 
+    def test_reserve_threshold_requires_margin_above_ten_gib(self):
+        from types import SimpleNamespace
+        with patch.object(boot.os, "statvfs", return_value=SimpleNamespace(f_bavail=11, f_frsize=1024**3)):
+            with self.assertRaises(SystemExit): boot.verify_reserve("/synthetic")
+        with patch.object(boot.os, "statvfs", return_value=SimpleNamespace(f_bavail=12, f_frsize=1024**3)):
+            boot.verify_reserve("/synthetic")
+
 if __name__ == "__main__": unittest.main()

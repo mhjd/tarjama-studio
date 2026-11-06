@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "status": "source-and-structure-checked; long-application-scenario-not-yet-run",
+  "source": {
+    "path_private": "/home/codex/.tarjama-sirat-grouping-input/source.mp4",
+    "bytes": 315186658,
+    "sha256": "81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa",
+    "reported_duration_ms": 3612829,
+    "note": "Duration must be independently checked with ffprobe; file hash alone does not establish a broker pin."
+  },
+  "segments": {
+    "path_private": "/home/codex/.tarjama-sirat-grouping-input/segments.json",
+    "sha256": "06b8344d739b7eb8564b6ee6bbd7e5d6b92400eca3b17de72323e7371231817c",
+    "count": 966,
+    "last_end_ms": 3611274,
+    "snapshot_project_version": 6,
+    "linguistic_and_audio_sync_verified": false
+  },
+  "limits": {
+    "duration_ms_max": 7200000,
+    "source_bytes_max": 17179869184,
+    "mp4_output_bytes_max_per_file": 8589934592,
+    "voice_flac_bytes_max": 805306368,
+    "qualification_profile_not_production": true
+  },
+  "voice_default": "4482",
+  "admin_reported_qualification_copy": {
+    "media": "137c057111f14904aba9086d91713665.mp4",
+    "bytes": 315186658,
+    "sha256": "81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa",
+    "report_only_not_independently_read": true
+  },
+  "prepared_fixture": {
+    "path_private": "/srv/vps-storage/tts-release-build-20261105/voice-review-20261105/long-sirat-fixture-v2-20261106",
+    "schema": "test_0854aafda71fef1cbda41f5ae1221908",
+    "project": "9576d4fbe4eb7521b2c1f8644d79b944",
+    "owner": "b8c904f88e9ee1ae6d21bdd19a688368",
+    "generation": 1,
+    "sql_executed": false
+  },
+  "first_export_availability_checks": ["before", "during", "after"],
+  "dependent_on": ["private source pin and matching immutable receipt", "private broker identity and delivery mount", "representative quotas and disk reservation", "isolated synthetic project seeded with matching timecoded texts", "application-level long-job driver and measured runtime", "independent listening and subtitle review"]
+}

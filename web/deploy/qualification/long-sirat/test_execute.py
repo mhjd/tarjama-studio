@@ -115,6 +115,11 @@ class ExecuteTests(unittest.TestCase):
         launch_calls = [args for args, _ in self.calls if "/code/launch.py" in args]
         self.assertEqual(len(launch_calls), 1)
         self.assertIn("--resume", launch_calls[0])
+        self.calls.clear()
+        with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window", "--resume", "--resume-recovered"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
+        launch_calls = [args for args, _ in self.calls if "/code/launch.py" in args]
+        self.assertEqual(len(launch_calls), 1)
+        self.assertIn("--resume-recovered", launch_calls[0])
 
     def test_recreate_creates_only_pod_and_preserves_resources(self):
         def run_subprocess(cmd, **kwargs):

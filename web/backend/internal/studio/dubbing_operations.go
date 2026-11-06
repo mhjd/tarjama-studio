@@ -96,8 +96,9 @@ func (s *Store) ReconcileDubbingOperations(ctx context.Context, client *Isolated
 			continue
 		}
 		if item.remote == "" {
-			switch item.profile {
-			case "tarjama-tts-vad-test-v1", dubbingVADProfile, "tarjama-tts-qwen-v1", "tarjama-tts-whisper-v1", "tarjama-tts-extract-window-v1", "tarjama-tts-render-unit-v1", "tarjama-tts-assemble-1-v1", "tarjama-tts-assemble-2-v1", "tarjama-tts-assemble-3-v1":
+			switch {
+			case validDubbingQwenProfile(item.profile):
+			case item.profile == "tarjama-tts-vad-test-v1", item.profile == dubbingVADProfile, item.profile == "tarjama-tts-whisper-v1", item.profile == "tarjama-tts-extract-window-v1", item.profile == "tarjama-tts-render-unit-v1", item.profile == "tarjama-tts-assemble-1-v1", item.profile == "tarjama-tts-assemble-2-v1", item.profile == "tarjama-tts-assemble-3-v1":
 			default:
 				return errors.New("Profil de doublage inconnu")
 			}

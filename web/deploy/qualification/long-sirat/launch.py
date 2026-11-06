@@ -44,7 +44,7 @@ def run_checked(command, lock, monitor_path=None):
 
 def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord")):
     argv = sys.argv[1:] if argv is None else argv
-    if argv not in (["--confirmed-window"], ["--confirmed-window", "--resume"]):
+    if argv not in (["--confirmed-window"], ["--confirmed-window", "--resume"], ["--confirmed-window", "--resume", "--resume-recovered"]):
         raise SystemExit("explicit --confirmed-window required")
     resume = "--resume" in argv
     if not (coord / "ready").is_file(): raise SystemExit("pod preflight missing")
@@ -62,6 +62,7 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
         base = "http://127.0.0.1:18100"
         scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", str(journal / "scenario.jsonl"), "--deadline-seconds", "36000"]
         if resume: scenario.append("--resume")
+        if "--resume-recovered" in argv: scenario.append("--resume-recovered")
         run_checked(scenario, lock)
         if not resume:
             fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

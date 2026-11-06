@@ -81,6 +81,19 @@ func TestDubbingRuntimeRequiresExplicitCompleteConfiguration(t *testing.T) {
 	if _, err := LoadDubbingRuntimeCandidate(); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("TARJAMA_DUBBING_QWEN_PROFILE", "tarjama-tts-qwen-4cpu-v1")
+	if cfg, err := LoadDubbingRuntimeCandidate(); err != nil || cfg.QwenProfile != "tarjama-tts-qwen-4cpu-v1" {
+		t.Fatal("qualified alternate profile rejected", err)
+	}
+	candidate := newDubbingWorkerCandidateWithClient(nil, DubbingRuntimeCandidate{QwenProfile: "tarjama-tts-qwen-4cpu-v1"}, nil)
+	router := candidate.Executor.(DubbingExecutorRouter)
+	models := router.Models.(pinnedDubbingModels).Models.(*BrokerDubbingExecutor)
+	if models.QwenProfile != "tarjama-tts-qwen-4cpu-v1" { t.Fatal("alternate profile not wired to executor") }
+	t.Setenv("TARJAMA_DUBBING_QWEN_PROFILE", "../../untrusted")
+	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
+		t.Fatal("invalid alternate profile accepted")
+	}
+	t.Setenv("TARJAMA_DUBBING_QWEN_PROFILE", "")
 	t.Setenv("TARJAMA_DUBBING_SAFE_PIN_RETIREMENT", "1")
 	if cfg, err := LoadDubbingRuntimeCandidate(); err != nil || !cfg.SafePinRetirement {
 		t.Fatal("explicit safe pin option failed", err)

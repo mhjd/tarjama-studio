@@ -83,6 +83,8 @@ func run() error {
 	switch command {
 	case "worker":
 		return studio.RunWorker(ctx, s, c)
+	case "dubbing-recovery-qualification":
+		return studio.DubbingRecoveryQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-worker":
 		dubbing, err := studio.LoadDubbingRuntimeCandidate()
 		if err != nil {

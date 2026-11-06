@@ -56,6 +56,9 @@ class LaunchTests(unittest.TestCase):
                 launch.main(["--confirmed-window", "--resume"], journal, coord)
                 self.assertTrue(all("--resume" in c for c in calls))
                 self.assertFalse(any("/code/stream_check.py" in c for c in calls))
+                calls.clear()
+                launch.main(["--confirmed-window", "--resume", "--resume-recovered"], journal, coord)
+                self.assertTrue(all("--resume-recovered" in c for c in calls))
 
     def test_sigterm_is_forwarded_to_pilot(self):
         with tempfile.TemporaryDirectory() as d:

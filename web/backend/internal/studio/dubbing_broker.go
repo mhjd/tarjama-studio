@@ -30,7 +30,15 @@ type BrokerDubbingExecutor struct {
 	Root           string
 	Poll           time.Duration
 	LoadCheckpoint func(context.Context, DubbingWork) (DubbingCheckpoint, error)
+	QwenProfile    string
 }
+
+var dubbingQwenProfilePattern = regexp.MustCompile(`^tarjama-tts-qwen(?:-[a-z0-9]+)*-v[0-9]+$`)
+
+func validDubbingQwenProfile(profile string) bool {
+	return len(profile) <= 96 && dubbingQwenProfilePattern.MatchString(profile)
+}
+
 type dubbingRemote struct {
 	ID, State       string
 	Inputs, Outputs map[string]inputFingerprint
@@ -63,6 +71,12 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 	}
 	var inputAudioMS int64
 	profile := "tarjama-tts-qwen-v1"
+	if e.QwenProfile != "" {
+		if !validDubbingQwenProfile(e.QwenProfile) {
+			return nil, errors.New("Profil vocal invalide")
+		}
+		profile = e.QwenProfile
+	}
 	params := map[string]string{"voice_id": w.Voice}
 	inputs := map[string][]byte{"text.txt": text}
 	output := "audio.wav"

@@ -36,7 +36,10 @@ func (s *Store) loadDirectTakeCheckpoints(ctx context.Context, w DubbingWork, pi
 			if err != nil {
 				return nil, err
 			}
-			if cp.SourcePinID != pinID || !validSHA(cp.ArtifactSHA256) || cp.AudioMS <= 0 {
+			if cp.SourcePinID != pinID && !s.recoveryAllowsHistoricalPin(ctx, w, cp.SourcePinID, pinID) {
+				return nil, ErrConflict
+			}
+			if !validSHA(cp.ArtifactSHA256) || cp.AudioMS <= 0 {
 				return nil, ErrConflict
 			}
 			key, err := dubbingOperationKey(prev)

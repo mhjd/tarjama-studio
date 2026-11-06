@@ -18,6 +18,14 @@ func dubbingOperationKey(w DubbingWork) (string, error) {
 		Version, Generation                                        int64
 		Ordinal                                                    int
 	}{"tarjama-dubbing-v1", w.ID, w.Owner, w.ProjectID, w.Voice, w.Quality, w.Recipe, w.Phase, w.Version, w.Generation, w.Ordinal}
+	// Only the interrupted phase receives a new broker identity; old keys and
+	// file paths for every completed phase are unchanged.
+	if w.RecoveryToken != "" && w.Ordinal == w.RecoveryOrdinal && w.Phase == w.RecoveryPhase {
+		if !pinIDPattern.MatchString(w.RecoveryToken) {
+			return "", errors.New("Identité de reprise invalide")
+		}
+		identity.Domain += "/recovery/" + w.RecoveryToken
+	}
 	data, err := json.Marshal(identity)
 	if err != nil {
 		return "", err

@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -115,5 +116,13 @@ func TestCancelledTakeAuditThirtyFourCompletedPairs(t *testing.T) {
 	got, err := auditCancelledTakes(w, pin, root, rows)
 	if err != nil || got.Synthesized != 34 || got.Aligned != 34 || got.NextOrdinal != 34 || got.NextPhase != "synthesize" {
 		t.Fatal(got, err)
+	}
+}
+
+func TestRecoveryQualificationCommandRejectsProduction(t *testing.T) {
+	t.Setenv("APP_MODE", "production")
+	err := DubbingRecoveryQualificationCommand(context.Background(), nil, []string{"--confirmed-private-copy", strings.Repeat("a", 32), strings.Repeat("b", 32), "/tmp/checkpoints"})
+	if err == nil {
+		t.Fatal("production mode accepted")
 	}
 }

@@ -24,7 +24,9 @@ def main():
     p.add_argument("--poll-seconds", type=int, default=10)
     p.add_argument("--execute", action="store_true", help="enqueue the synthetic export and dubbing")
     p.add_argument("--resume", action="store_true", help="follow the same existing jobs without enqueuing")
+    p.add_argument("--resume-recovered", action="store_true", help="follow an explicitly prepared cancelled job")
     a = p.parse_args()
+    if a.resume_recovered and not a.resume: p.error("--resume-recovered requires --resume")
     api = urllib.parse.urlsplit(a.api_base)
     if api.scheme != "http" or api.hostname != "127.0.0.1" or api.port is None or api.path not in ("", "/") or api.query or api.fragment or api.username or api.password: p.error("loopback API required")
     if not 0 < a.deadline_seconds <= 43200: p.error("deadline must be at most 12 hours")
@@ -68,8 +70,14 @@ def main():
         if len(history_bytes) > 2*1024*1024: raise ValueError("event history too large")
         history = [json.loads(line) for line in history_bytes.splitlines()]
         starts = [event for event in history if event.get("event") == "start_intent"]
-        if len(starts) != 1 or type(starts[0].get("deadline_unix")) is not int or starts[0].get("segments_sha256") != segment_identity or any(event.get("event") == "stopped" for event in history):
+        stopped = any(event.get("event") == "stopped" for event in history)
+        if len(starts) != 1 or type(starts[0].get("deadline_unix")) is not int or starts[0].get("segments_sha256") != segment_identity or (stopped and not a.resume_recovered):
             raise ValueError("resume requires an uncancelled start intent")
+        if a.resume_recovered and (not stopped or dub[0].get("recovery_prepared") is not True or dub[0].get("state") not in ("queued", "running", "succeeded")):
+            raise ValueError("cancelled job has not been explicitly prepared for recovery")
+        recoveries = [event for event in history if event.get("event") == "recovery_intent"]
+        if len(recoveries) > 1 or any(type(event.get("deadline_unix")) is not int for event in recoveries):
+            raise ValueError("invalid recovery history")
         for event in history:
             if event.get("original_id") not in (None, jobs[0].get("id")) or event.get("dubbing_id") not in (None, dub[0].get("id")):
                 raise ValueError("event history job mismatch")
@@ -89,6 +97,9 @@ def main():
         try:
             if a.resume:
                 deadline_unix = starts[0]["deadline_unix"]
+                if a.resume_recovered:
+                    deadline_unix = recoveries[0]["deadline_unix"] if recoveries else int(time.time()) + a.deadline_seconds
+                    if not recoveries: record("recovery_intent", deadline_unix=deadline_unix, original_id=jobs[0]["id"], dubbing_id=dub[0]["id"])
                 record("resumed", original_id=jobs[0]["id"], dubbing_id=dub[0]["id"])
             else:
                 deadline_unix = int(time.time()) + a.deadline_seconds

@@ -3,6 +3,7 @@ package studio
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"testing"
 )
 
@@ -28,6 +29,34 @@ func TestDubbingOperationKeyBindsSnapshot(t *testing.T) {
 	w.Phase = "arbitrary"
 	if _, err := dubbingOperationKey(w); err == nil {
 		t.Fatal("invalid phase accepted")
+	}
+}
+
+func TestDubbingRecoveryKeyChangesOnlyInterruptedPhase(t *testing.T) {
+	w := DubbingWork{ID: "job", Owner: "owner", ProjectID: "project", Voice: "4482", Quality: "low", Recipe: directDubbingRecipe, Version: 1, Generation: 1, Phase: "synthesize", Ordinal: 34}
+	old, err := dubbingOperationKey(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.RecoveryOrdinal, w.RecoveryPhase, w.RecoveryToken = 34, "synthesize", strings.Repeat("a", 32)
+	retry, err := dubbingOperationKey(w)
+	if err != nil || retry == old {
+		t.Fatal("interrupted phase did not receive a new key", err)
+	}
+	w.Ordinal = 33
+	before, err := dubbingOperationKey(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.RecoveryToken = ""
+	after, err := dubbingOperationKey(w)
+	if err != nil || before != after {
+		t.Fatal("completed key changed", err)
+	}
+	w.Ordinal = 34
+	w.RecoveryToken = "invalid"
+	if _, err = dubbingOperationKey(w); err == nil {
+		t.Fatal("invalid recovery token accepted")
 	}
 }
 

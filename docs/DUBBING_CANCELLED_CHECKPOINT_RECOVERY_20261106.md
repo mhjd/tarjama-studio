@@ -1,5 +1,7 @@
 # Reprise d'un doublage annulé — préparation privée
 
+**Actualisation :** la section « Candidat préparé après réception de la copie » en fin de document remplace les réserves initiales sur l’absence d’implémentation ; les vérifications réelles restantes y sont précisées.
+
 **Ne pas relancer `tts-long-1cf38c09` avec `--resume`, ne pas remettre son job en file et ne pas modifier ses preuves.** L'administrateur rapporte l'annulation explicite du job et la présence de 34 `audio.wav` avec checkpoints d'alignement ; l'état précis des lignes, du pin et des fichiers n'est pas lisible depuis le compte applicatif. Ces chiffres ne sont pas une qualification des fichiers. Le SIGTERM du lanceur a déclenché une annulation, pas une pause réversible.
 
 ## Ce que fait actuellement l'application
@@ -25,3 +27,28 @@ Tests Go isolés `TestCancelledTakeAudit*` : 34 paires **synthétiques** vérifi
 ## Blocage actuel et limites
 
 La primitive d'audit ne branche pas le worker, ne crée ni nouvelle tentative ni pin, et ne modifie pas la base. Il manque le snapshot privé, la preuve des états du pin et de l'opération annulée, ainsi que l'implémentation et la qualification transactionnelles des étapes 3–5. Il serait dangereux d'affirmer que la reprise des 34 prises est déjà opérationnelle. Aucun job, test IA, suppression ou modification de production n'a été effectué pour ce document.
+
+## Candidat préparé après réception de la copie
+
+La copie du 6 novembre a été vérifiée : empreinte du dump et 102 fichiers d'inventaire conformes ; PostgreSQL jetable restauré depuis ce dump, sans accès réseau externe. La base indique un job annulé, 34 synthèses et 34 alignements acquittés (ordinals 0–33), pin historique `retired`, et synthèse 34 réconciliée côté application. Le contrôle interne sur la copie a vérifié les 68 empreintes, identités, durées et textes alignés ; les 34 WAV ont été décodés intégralement et leurs manifestes vérifiés pour voix 4482 et recette : 1 129,52 s d'audio au total. L'administrateur rapporte que le GET mTLS du job `91eef9208ec9d3bcff1bd011f49694c1` sur le listener privé **40007** retourne `acknowledged` ; l'identité ne doit pas être utilisée sur 40008.
+
+Le candidat ajoute la migration 018, un enregistrement transactionnel de reprise et la commande **privée** `dubbing-recovery-qualification`. Le contrôle exige `APP_MODE=test`, base `qualification` et schéma `test_<32 hex>`, job annulé, export original disponible, projet/paragraphes/source/voix inchangés, pin historique retiré, 68 checkpoints acquittés et vérifiés, ancienne opération réconciliée et GET mTLS terminal. Le même jeton de reprise rend les appels répétés idempotents ; un autre jeton est refusé. Une seule nouvelle clé est produite pour la synthèse interrompue, et les anciennes clés des prises achevées restent identiques. Un nouveau pin vérifié des mêmes octets doit être créé par le worker avant utilisation des anciennes prises ; le lien n'est accepté qu'avec la même identité/version/empreinte et un bail courant. Aucun ancien checkpoint ou reçu n'est modifié.
+
+Le pilote privé peut suivre ensuite le même job via `--resume --resume-recovered` : il exige le marqueur de reprise fourni par l'API, conserve les IDs et textes, ne crée pas de job supplémentaire et écrit une nouvelle échéance durable unique pour ce nouvel essai. Il conserve l'historique d'annulation et refuse de suivre un job non préparé. Ces options ne doivent pas être utilisées sur les images anciennes.
+
+### Exécution future sur copie privée uniquement — pas encore lancée
+
+1. Faire construire et qualifier les nouvelles images web/worker incluant la migration 018 ; fixer leurs digests et imageIDs dans le manifeste du pilote. Le profil candidat `tarjama-tts-qwen-4cpu-v1` n'est pas encore activé ni qualifié pour une prise longue. Après qualification administrateur, le worker privé peut recevoir `TARJAMA_DUBBING_QWEN_PROFILE=tarjama-tts-qwen-4cpu-v1` ; en l'absence de cette variable il conserve le profil initial `tarjama-tts-qwen-v1`. Le manifeste vocal doit toujours attester la même voix, empreinte de référence et recette de modèle.
+2. Restaurer le dump dans une base **jetable distincte**, montée dans un namespace privé, conserver les originaux et monter les checkpoints vérifiés ; maintenir tous les workers derrière leur barrière et le courtier sous ses garde-fous. Appliquer `tarjama migrate` uniquement à cette copie ; ne pas migrer l'atelier. Vérifier le premier MP4, la source scellée, les volumes, reçus, espace libre et les capacités physiques. Le nouveau ConfigMap de pilote est immuable : recréer uniquement les ressources privées nécessaires après inventaire administrateur, sans écraser les preuves précédentes.
+3. Dans un conteneur de qualification privé avec la configuration DB/mTLS et les répertoires exigés par `LoadDubbingRuntimeCandidate`, `APP_MODE=test`, workers encore arrêtés, appeler :
+
+   ```sh
+   tarjama dubbing-recovery-qualification --confirmed-private-copy <job-synthetique> <jeton-reprise-hex-32> /journal/checkpoints
+   ```
+
+   Le jeton est une identité aléatoire non secrète à conserver pour toute répétition. Cette commande **met le job de la copie en file**, mais ne lance pas le worker ; ne l'exécuter que lorsque sa barrière est fermée. Un GET 404, une opération encore active, un pin non réconcilié ou un fichier différent bloque la préparation ; ne pas effacer de tombes pour contourner ce refus. Après contrôle du résultat, le même jeton peut être répété sans créer une autre tentative.
+4. Uniquement après instruction et créneau coordonnés distincts, démarrer le suivi privé avec `execute.py --action run --confirmed-window --resume --resume-recovered` et surveiller mémoire, CPU, espace et courtier. Le mécanisme de nouvelle échéance ne s'applique qu'à cette reprise explicitement préparée ; un redémarrage conserve son échéance. Contrôler que l'ordinal 34 est la première synthèse soumise, que les 34 précédentes ne sont pas renvoyées, puis que les deux MP4, synchronisation et nettoyage sont corrects. Aucun traitement long n'a été lancé par la présente préparation.
+
+Un essai sur restauration jetable avec le vrai jeu de 68 checkpoints et un courtier **simulé** a vérifié : erreur 503 sans écriture, préparation, répétition idempotente, refus d'un autre jeton, 68 checkpoints inchangés, prochaine synthèse ordinal 34 avec nouvelle clé, passage simulé à l'alignement, lien avec un nouveau pin synthétique et refus après changement de version. Le suivi de pilote a été testé avec API simulée sans nouveau POST. Ce n'est pas un essai de reprise réel sur le courtier, ni une preuve de rendu complet, de panne de nœud ou d'admission 4 CPU. Les binaires et profils reconstruits restent à qualifier, aucune publication n'est autorisée.
+
+Un binaire candidat non déployé, construit depuis les changements de reprise avec `CGO_ENABLED=0` et Go 1.27.3, est disponible sur l'annexe à `/srv/vps-storage/tts-release-build-20261105/tarjama-recovery-candidate`, SHA256 `b2df1465bb49f5efeb2ef6ff427fb4686608743ac6303d05993dffe27b6ae2ce`. Ce n'est pas une image OCI ni une preuve de compatibilité avec le courtier permanent ; sa construction et la répétition de migration sur une copie représentative ne remplacent pas la qualification administrateur des images finales. Le profil 4 CPU reste candidat, le garde mémoire reste inchangé.

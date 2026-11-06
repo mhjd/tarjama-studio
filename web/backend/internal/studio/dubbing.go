@@ -192,20 +192,21 @@ func dubbingParagraphs(segments []Segment) ([]DubbingParagraph, error) {
 }
 
 type DubbingJob struct {
-	ID         string `json:"id"`
-	State      string `json:"state"`
-	Voice      string `json:"voice_id"`
-	Version    int64  `json:"source_version"`
-	Generation int64  `json:"generation"`
-	Quality    string `json:"quality"`
-	Message    string `json:"message"`
-	Completed  int    `json:"completed_units"`
+	ID               string `json:"id"`
+	State            string `json:"state"`
+	Voice            string `json:"voice_id"`
+	Version          int64  `json:"source_version"`
+	Generation       int64  `json:"generation"`
+	Quality          string `json:"quality"`
+	Message          string `json:"message"`
+	Completed        int    `json:"completed_units"`
+	RecoveryPrepared bool   `json:"recovery_prepared,omitempty"`
 	// No ETA is invented from the single 18 October TTS-only observation.
 	Estimate *int64 `json:"remaining_seconds"`
 }
 
 func (s *Store) DubbingJobs(ctx context.Context, owner, pid string) ([]DubbingJob, error) {
-	rows, err := s.DB.Query(ctx, `SELECT d.id,d.state,d.voice_id,d.source_version,d.generation,d.quality,d.message,(SELECT count(*) FROM dubbing_units u WHERE u.job_id=d.id) FROM dubbing_jobs d WHERE d.owner_id=$1 AND d.project_id=$2 ORDER BY d.created_at`, owner, pid)
+	rows, err := s.DB.Query(ctx, `SELECT d.id,d.state,d.voice_id,d.source_version,d.generation,d.quality,d.message,(SELECT count(*) FROM dubbing_units u WHERE u.job_id=d.id),EXISTS(SELECT 1 FROM dubbing_recoveries r WHERE r.job_id=d.id AND r.owner_id=d.owner_id AND r.project_id=d.project_id) FROM dubbing_jobs d WHERE d.owner_id=$1 AND d.project_id=$2 ORDER BY d.created_at`, owner, pid)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +214,7 @@ func (s *Store) DubbingJobs(ctx context.Context, owner, pid string) ([]DubbingJo
 	out := []DubbingJob{}
 	for rows.Next() {
 		var j DubbingJob
-		if err = rows.Scan(&j.ID, &j.State, &j.Voice, &j.Version, &j.Generation, &j.Quality, &j.Message, &j.Completed); err != nil {
+		if err = rows.Scan(&j.ID, &j.State, &j.Voice, &j.Version, &j.Generation, &j.Quality, &j.Message, &j.Completed, &j.RecoveryPrepared); err != nil {
 			return nil, err
 		}
 		out = append(out, j)

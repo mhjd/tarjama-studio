@@ -19,6 +19,8 @@ type DubbingWork struct {
 	Paragraphs                                          []DubbingParagraph
 	Ordinal                                             int
 	Phase                                               string
+	RecoveryOrdinal                                     int
+	RecoveryPhase, RecoveryToken                        string
 }
 type DubbingCheckpoint struct {
 	ArtifactSHA256 string `json:"artifact_sha256"`
@@ -81,6 +83,14 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 		work.Phase = "assemble"
 	} else {
 		return work, errors.New("Checkpoints de doublage incohérents")
+	}
+	// Recovery is explicit and durable; completed units retain their original keys.
+	err = tx.QueryRow(ctx, `SELECT retry_ordinal,retry_phase,retry_token FROM dubbing_recoveries WHERE job_id=$1`, work.ID).Scan(&work.RecoveryOrdinal, &work.RecoveryPhase, &work.RecoveryToken)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return work, err
+	}
+	if err == nil && (!pinIDPattern.MatchString(work.RecoveryToken) || work.RecoveryOrdinal < 0 || work.RecoveryOrdinal >= len(work.Paragraphs) || (work.RecoveryPhase != "synthesize" && work.RecoveryPhase != "align")) {
+		return work, ErrConflict
 	}
 	work.Lease = id()
 	_, err = tx.Exec(ctx, "UPDATE dubbing_jobs SET state='running',lease=$2,lease_until=now()+interval '2 minutes',message='',updated_at=now() WHERE id=$1", work.ID, work.Lease)

@@ -43,8 +43,10 @@ def main():
     parser.add_argument("--action", choices=("preflight", "create", "recreate", "run"), default="preflight")
     parser.add_argument("--confirmed-window", action="store_true")
     parser.add_argument("--resume", action="store_true", help="follow existing jobs without creating new ones")
+    parser.add_argument("--resume-recovered", action="store_true", help="follow an explicitly recovered cancelled job")
     a = parser.parse_args()
     if a.resume and a.action != "run": parser.error("--resume is valid only for run")
+    if a.resume_recovered and not a.resume: parser.error("--resume-recovered requires --resume")
     objects = manifest.render(a.namespace)["items"]
     cmd = ["k3s", "kubectl"] if a.kubectl_backend == "k3s" else ["kubectl"]
     def call(args, input=None, capture=True):
@@ -145,6 +147,7 @@ def main():
     print("Starting coordinated private long test; preserve journal and broker state on any failure.", flush=True)
     launch = ["-n", a.namespace, "exec", "-i", "long-sirat", "-c", "runner", "--", "python3", "/code/launch.py", "--confirmed-window"]
     if a.resume: launch.append("--resume")
+    if a.resume_recovered: launch.append("--resume-recovered")
     call(launch, capture=False)
 
 if __name__ == "__main__":

@@ -31,3 +31,20 @@ func TestLongDirectPlanUsesVerifiedVoiceActivity(t *testing.T) {
 		t.Fatal("wrong alignment duration accepted")
 	}
 }
+
+// Documents a release blocker: a valid two-hour input can grow when retimed,
+// while downstream audio profiles currently accept at most two hours output.
+func TestTwoHourSourceMayExceedCurrentOutputLimit(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	p := Project{Media: "source.mp4", Generation: 1, Duration: 7200000, Width: 640, Height: 360, MediaIdentity: &MediaIdentity{Name: "source.mp4", Generation: 1, Size: 100, SHA256: sha}}
+	groups := []DubbingParagraph{{IDs: []string{"a"}, Start: 0, End: 4000, Text: "Bonjour."}}
+	take := directVoiceTake{DurationMS: 3000, Regions: [][]int64{{0, 3000}}}
+	_, _, _, output, err := directTimeline(groups, []directVoiceTake{take}, p.Duration, "24/1", [][]int64{{0, 3900}})
+	if err != nil || output <= p.Duration {
+		t.Fatalf("expected a longer valid retimed timeline, got %d: %v", output, err)
+	}
+	cp := directTakeCheckpoint{Audio: DubbingCheckpoint{AudioMS: 3000}, Align: DubbingCheckpoint{AudioMS: 3000}, Alignment: []byte(`{"words":[]}`)}
+	if _, err := planLongDirect(p, groups, []directTakeCheckpoint{cp}, "24/1", [][]int64{{0, 3900}}); err == nil {
+		t.Fatal("current two-hour output guard unexpectedly accepted the longer timeline")
+	}
+}

@@ -10,7 +10,7 @@ import manifest
 ARGS = ["execute.py", "--context", "isolated", "--namespace", "tts-long-abcd1234"]
 
 class ExecuteTests(unittest.TestCase):
-    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False
+    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False; self.env_case = None
     def fake(self, args, input=None, capture=True, **kwargs):
         self.calls.append((args, input))
         if args[:2] == ["get", "namespace"]: return json.dumps({"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"restricted"}}})
@@ -27,6 +27,10 @@ class ExecuteTests(unittest.TestCase):
                 return json.dumps({"immutable": True, "data": dict.fromkeys(keys, "")})
             if kind == "pod":
                 pod = manifest.render("tts-long-abcd1234")["items"][2]
+                containers = {c["name"]: c for c in pod["spec"]["containers"]}
+                if self.env_case == "omitted_empty": containers["issuer"].pop("env")
+                if self.env_case == "unexpected": containers["issuer"]["env"] = [{"name":"UNEXPECTED","value":"1"}]
+                if self.env_case == "missing_required": containers["web"].pop("env")
                 if self.tamper: pod["spec"]["volumes"][7]["persistentVolumeClaim"]["claimName"] = "other"
                 statuses = []
                 for name, sha in (("web","d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e"), ("worker","6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"), ("dubbing-worker","6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0")):
@@ -108,5 +112,21 @@ class ExecuteTests(unittest.TestCase):
         with patch.object(sys, "argv", ARGS+["--action", "recreate"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
         self.assertEqual([json.loads(data)["kind"] for args, data in self.calls if args[0] == "create"], ["Pod"])
         self.assertFalse(any("delete" in args or "exec" in args for args, _ in self.calls))
+
+    def test_kubernetes_omitted_empty_env_only(self):
+        def run_subprocess(cmd, **kwargs):
+            from subprocess import CompletedProcess
+            i = cmd.index("--context")
+            return CompletedProcess(cmd, 0, stdout=self.fake(cmd[i+2:], kwargs.get("input")), stderr="")
+        self.running = True
+        for case in ("omitted_empty", "unexpected", "missing_required"):
+            self.calls.clear(); self.env_case = case
+            with self.subTest(case=case), patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+                if case == "omitted_empty":
+                    execute.main()
+                    self.assertEqual(sum("exec" in args for args, _ in self.calls), 2)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "/env"): execute.main()
+                    self.assertFalse(any("exec" in args for args, _ in self.calls))
 
 if __name__ == "__main__": unittest.main()

@@ -116,7 +116,8 @@ def main():
         security = found.get("securityContext", {})
         if security.get("privileged", False) or security.get("capabilities", {}).get("add") or security.get("procMount", "Default") != "Default": raise RuntimeError("unsafe container security: " + wanted["name"])
         for field in ("image", "imagePullPolicy", "command", "env", "volumeMounts", "securityContext", "resources"):
-            if not contains(found.get(field), wanted.get(field)): raise RuntimeError("pod differs from qualified manifest: " + wanted["name"] + "/" + field)
+            actual_field = found.get(field, [] if field == "env" and wanted.get(field) == [] else None)
+            if not contains(actual_field, wanted.get(field)): raise RuntimeError("pod differs from qualified manifest: " + wanted["name"] + "/" + field)
     verify_config_policy()
     status = {s["name"]: s for s in pod.get("status", {}).get("containerStatuses", [])}
     for name in ("postgres", "issuer", "web", "worker", "dubbing-worker", "media", "runner"):

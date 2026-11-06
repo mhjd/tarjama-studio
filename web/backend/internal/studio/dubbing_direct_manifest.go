@@ -12,7 +12,7 @@ import (
 )
 
 const directManifestLimit = 2 << 20
-const directVoiceLimit = 768 << 20
+const directVoiceLimit = 3 << 30
 const directASSLimit = 4 << 20
 
 var directFPSPattern = regexp.MustCompile(`^[0-9]{1,10}(/[0-9]{1,10})?$`)
@@ -82,7 +82,7 @@ func validateDirectManifest(raw []byte, p Project, voice, ass inputFingerprint) 
 	if m.Version != 1 || m.Source.SHA256 != p.MediaIdentity.SHA256 || m.Source.Size != p.MediaIdentity.Size || m.Voice != voice || m.Subtitles != ass || !validSHA(voice.SHA256) || !validSHA(ass.SHA256) || voice.Size <= 0 || voice.Size > directVoiceLimit || ass.Size <= 0 || ass.Size > directASSLimit {
 		return m, bad
 	}
-	if m.SourceMS != p.Duration || m.SourceMS <= 0 || m.SourceMS > 7200000 || m.OutputMS <= 0 || m.OutputMS > 28800000 || m.Width != p.Width || m.Height != p.Height || m.Width < 2 || m.Width > 1920 || m.Height < 2 || m.Height > 1080 {
+	if m.SourceMS != p.Duration || m.SourceMS <= 0 || m.SourceMS > maxDubbingSourceMS || m.OutputMS <= 0 || m.OutputMS > maxDubbingOutputMS || m.Width != p.Width || m.Height != p.Height || m.Width < 2 || m.Width > 1920 || m.Height < 2 || m.Height > 1080 {
 		return m, bad
 	}
 	if _, ok := parseDirectFPS(m.FPS); !ok {

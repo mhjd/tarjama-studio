@@ -17,7 +17,7 @@ type directPlacement struct{ Start, End, VoiceStart int64 }
 func directTimeline(groups []DubbingParagraph, takes []directVoiceTake, sourceMS int64, fpsText string, sourceRegions [][]int64) ([]directPiece, []directPlacement, [][]int64, int64, error) {
 	bad := errors.New("Plan vocal invalide")
 	fps, ok := parseDirectFPS(fpsText)
-	if !ok || len(groups) == 0 || len(groups) != len(takes) || len(groups) > 1000 || sourceMS <= 0 || sourceMS > 7200000 {
+	if !ok || len(groups) == 0 || len(groups) != len(takes) || len(groups) > 1000 || sourceMS <= 0 || sourceMS > maxDubbingSourceMS {
 		return nil, nil, nil, 0, bad
 	}
 	f, _ := fps.Float64()
@@ -136,7 +136,7 @@ func directTimeline(groups []DubbingParagraph, takes []directVoiceTake, sourceMS
 		}
 	}
 	output := int64(math.RoundToEven(float64(frames) * 1000 / f))
-	if len(pieces) > 1000 || output > 28800000 {
+	if len(pieces) > 1000 || output > maxDubbingOutputMS {
 		return nil, nil, nil, 0, bad
 	}
 	for _, r := range windows {

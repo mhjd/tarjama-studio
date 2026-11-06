@@ -20,7 +20,7 @@ from runtime import bounded_run
 from timing import CLIError
 
 MAX_SOURCE = 16 * 1024**3
-MAX_VOICE = 768 * 1024**2
+MAX_VOICE = 3 * 1024**3
 MAX_ASS = 4 * 1024**2
 MAX_MANIFEST = 2 * 1024**2
 MAX_SECONDS = 4 * 60 * 60

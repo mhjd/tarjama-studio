@@ -12,7 +12,7 @@ type audioBatch struct {
 
 func planAudioBatches(takes []directTakeCheckpoint, placements []directPlacement, outputMS int64) ([]audioBatch, error) {
 	bad := errors.New("Plan de lots audio invalide")
-	if len(takes) == 0 || len(takes) != len(placements) || len(takes) > 1000 || outputMS <= 0 || outputMS > 28800000 {
+	if len(takes) == 0 || len(takes) != len(placements) || len(takes) > 1000 || outputMS <= 0 || outputMS > maxDubbingOutputMS {
 		return nil, bad
 	}
 	var previous int64

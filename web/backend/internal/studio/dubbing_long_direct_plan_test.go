@@ -32,9 +32,8 @@ func TestLongDirectPlanUsesVerifiedVoiceActivity(t *testing.T) {
 	}
 }
 
-// Documents a release blocker: a valid two-hour input can grow when retimed,
-// while downstream audio profiles currently accept at most two hours output.
-func TestTwoHourSourceMayExceedCurrentOutputLimit(t *testing.T) {
+// A two-hour input can grow while keeping the synthesized voice natural.
+func TestTwoHourSourceMayProduceLongerOutput(t *testing.T) {
 	sha := strings.Repeat("a", 64)
 	p := Project{Media: "source.mp4", Generation: 1, Duration: 7200000, Width: 640, Height: 360, MediaIdentity: &MediaIdentity{Name: "source.mp4", Generation: 1, Size: 100, SHA256: sha}}
 	groups := []DubbingParagraph{{IDs: []string{"a"}, Start: 0, End: 4000, Text: "Bonjour."}}
@@ -44,7 +43,26 @@ func TestTwoHourSourceMayExceedCurrentOutputLimit(t *testing.T) {
 		t.Fatalf("expected a longer valid retimed timeline, got %d: %v", output, err)
 	}
 	cp := directTakeCheckpoint{Audio: DubbingCheckpoint{AudioMS: 3000}, Align: DubbingCheckpoint{AudioMS: 3000}, Alignment: []byte(`{"words":[]}`)}
-	if _, err := planLongDirect(p, groups, []directTakeCheckpoint{cp}, "24/1", [][]int64{{0, 3900}}); err == nil {
-		t.Fatal("current two-hour output guard unexpectedly accepted the longer timeline")
+	if plan, err := planLongDirect(p, groups, []directTakeCheckpoint{cp}, "24/1", [][]int64{{0, 3900}}); err != nil || plan.OutputMS != output {
+		t.Fatalf("longer timeline was rejected: %d, %v", plan.OutputMS, err)
+	}
+}
+
+func TestTwoHourSourceAtMinimumPlaybackSpeed(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	p := Project{Media: "source.mp4", Generation: 1, Duration: maxDubbingSourceMS, MediaIdentity: &MediaIdentity{Name: "source.mp4", Generation: 1, Size: 100, SHA256: sha}}
+	groups := []DubbingParagraph{{IDs: []string{"a"}, Start: 0, End: p.Duration, Text: "Test."}}
+	// After the 1.5 s introduction, this is exactly four output seconds
+	// for each remaining source second, including the 550 ms voice margin.
+	audioMS := (p.Duration-1500)*4 - 550
+	cp := directTakeCheckpoint{Audio: DubbingCheckpoint{AudioMS: audioMS}, Align: DubbingCheckpoint{AudioMS: audioMS}, Alignment: []byte(`{"words":[]}`)}
+	plan, err := planLongDirect(p, groups, []directTakeCheckpoint{cp}, "24/1", [][]int64{{0, p.Duration}})
+	if err != nil || plan.OutputMS != 1500+(p.Duration-1500)*4 || plan.OutputMS > maxDubbingOutputMS {
+		t.Fatalf("minimum-speed timeline: output=%d error=%v", plan.OutputMS, err)
+	}
+	cp.Audio.AudioMS += 1000
+	cp.Align.AudioMS += 1000
+	if _, err := planLongDirect(p, groups, []directTakeCheckpoint{cp}, "24/1", [][]int64{{0, p.Duration}}); err == nil {
+		t.Fatal("accepted playback slower than 0.25x")
 	}
 }

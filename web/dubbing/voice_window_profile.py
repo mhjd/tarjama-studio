@@ -11,9 +11,9 @@ import onepass_final_profile as common
 
 INPUTS=Path('/inputs')
 OUTPUTS=Path('/outputs')
-MAX_SOURCE=768*1024*1024
+MAX_SOURCE=3*1024**3
 MAX_WINDOW=16*1024*1024
-MAX_SAMPLES=7200*48000
+MAX_SAMPLES=28800*48000
 
 
 def main():
@@ -32,7 +32,7 @@ def main():
         before=os.fstat(source_fd)
         if not stat.S_ISREG(before.st_mode) or before.st_size!=source['size']:raise ValueError('source indisponible')
         # The broker must bind the previously verified SHA to this immutable
-        # inode; the profile does not rehash up to 768 MiB per window.
+        # inode; the profile does not rehash up to 3 GiB per window.
         ms=start//48;stamp=f'{ms//1000}.{ms%1000:03d}'
         target=OUTPUTS/'window.flac'
         target_fd=os.open(target,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)

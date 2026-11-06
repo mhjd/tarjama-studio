@@ -44,7 +44,7 @@ class DirectStreamTests(unittest.TestCase):
         self.write()
     def write(self): (self.inputs/'manifest.json').write_text(json.dumps(self.manifest))
     def test_voice_size_limit(self):
-        self.assertEqual(MAX_VOICE, 768 * 1024**2)
+        self.assertEqual(MAX_VOICE, 3 * 1024**3)
         with self.voice.open('wb') as handle:
             handle.truncate(MAX_VOICE)
         self.assertEqual(_regular(self.voice, MAX_VOICE).st_size, MAX_VOICE)

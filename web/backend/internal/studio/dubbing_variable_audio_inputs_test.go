@@ -1,7 +1,9 @@
 package studio
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,8 +49,8 @@ func TestVariableAudioInputsTwoHoursAndSilence(t *testing.T) {
 	if json.Unmarshal(raw, &m) != nil || len(m.Parts) != 131 || m.OutputSamples != 7200000*48 || m.Parts[1].Kind != "silence" {
 		t.Fatal("manifest")
 	}
-	if _, _, _, err = prepareVariableAudioInputs(batches, paths, identities, 7200001); err == nil {
-		t.Fatal("output above two hours accepted")
+	if _, _, _, err = prepareVariableAudioInputs(batches, paths, identities, maxDubbingOutputMS+1); err == nil {
+		t.Fatal("output above eight hours accepted")
 	}
 	bad := append([]audioBatch(nil), batches...)
 	bad[50].StartMS++
@@ -58,5 +60,35 @@ func TestVariableAudioInputsTwoHoursAndSilence(t *testing.T) {
 	paths[1] = path
 	if _, _, _, err = prepareVariableAudioInputs(batches, paths, identities, at); err == nil {
 		t.Fatal("file in silence accepted")
+	}
+}
+
+func TestVariableAudioEightHourBoundary(t *testing.T) {
+	batches := make([]audioBatch, 480)
+	paths := make([]string, len(batches))
+	identities := make([]inputFingerprint, len(batches))
+	for i := range batches {
+		batches[i] = audioBatch{StartMS: int64(i) * 60000, EndMS: int64(i+1) * 60000}
+	}
+	raw, _, files, err := prepareVariableAudioInputs(batches, paths, identities, maxDubbingOutputMS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan variableAudioManifest
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan.OutputSamples != maxDubbingOutputSamples {
+		t.Fatal(plan.OutputSamples)
+	}
+	if _, err := streamDubbingPartsTar(context.Background(), io.Discard, plan, files); err != nil {
+		t.Fatal(err)
+	}
+	plan.OutputSamples++
+	if _, err := streamDubbingPartsTar(context.Background(), io.Discard, plan, files); err == nil {
+		t.Fatal("sample above eight hours accepted")
+	}
+	if _, _, _, err := prepareVariableAudioInputs(batches, paths, identities, maxDubbingOutputMS+1); err == nil {
+		t.Fatal("output above eight hours accepted")
 	}
 }

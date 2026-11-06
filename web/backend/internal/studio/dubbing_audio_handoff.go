@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const maxHandoffFLAC = int64(768 << 20)
+const maxHandoffFLAC = int64(3 << 30)
 
 type audioHandoffReceipt struct {
 	JobID          string `json:"job_id"`
@@ -37,7 +37,7 @@ func (c *IsolatedClient) audioHandoff(ctx context.Context, remote string, create
 	if err = c.json(ctx, "GET", path+"/handoff", nil, &receipt); err != nil {
 		return receipt, err
 	}
-	if (receipt.JobID != "" && receipt.JobID != remote) || (receipt.Name != "" && receipt.Name != remote+".flac") || receipt.Size != want.Size || receipt.SHA256 != want.SHA256 || receipt.ManifestSHA256 != manifest || receipt.Samples != samples || want.Size <= 0 || want.Size > maxHandoffFLAC || !validSHA(want.SHA256) || !validSHA(manifest) || samples <= 0 || samples > 7200*48000 {
+	if (receipt.JobID != "" && receipt.JobID != remote) || (receipt.Name != "" && receipt.Name != remote+".flac") || receipt.Size != want.Size || receipt.SHA256 != want.SHA256 || receipt.ManifestSHA256 != manifest || receipt.Samples != samples || want.Size <= 0 || want.Size > maxHandoffFLAC || !validSHA(want.SHA256) || !validSHA(manifest) || samples <= 0 || samples > maxDubbingOutputSamples {
 		return audioHandoffReceipt{}, ErrConflict
 	}
 	return receipt, nil
@@ -83,7 +83,7 @@ type audioHandoffIntent struct {
 }
 
 func (s *Store) prepareAudioHandoff(ctx context.Context, w DubbingWork, in audioHandoffIntent) error {
-	if !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" || !safeID.MatchString(in.Key) || !safeID.MatchString(in.Remote) || !pinIDPattern.MatchString(in.Pin) || !validSHA(in.Manifest) || !validSHA(in.Output.SHA256) || in.Output.Size <= 0 || in.Output.Size > maxHandoffFLAC || in.Samples <= 0 || in.Samples > 7200*48000 {
+	if !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" || !safeID.MatchString(in.Key) || !safeID.MatchString(in.Remote) || !pinIDPattern.MatchString(in.Pin) || !validSHA(in.Manifest) || !validSHA(in.Output.SHA256) || in.Output.Size <= 0 || in.Output.Size > maxHandoffFLAC || in.Samples <= 0 || in.Samples > maxDubbingOutputSamples {
 		return ErrConflict
 	}
 	_, err := s.Mutate(ctx, w.Owner, w.ProjectID, func(p *Project, tx pgx.Tx) error {

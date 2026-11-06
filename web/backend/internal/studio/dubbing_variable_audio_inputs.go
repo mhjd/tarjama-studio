@@ -25,7 +25,7 @@ type variableAudioManifest struct {
 // Prepare only from server-owned planned intervals and checked checkpoints.
 // This does not make paths immutable or submit to a broker.
 func prepareVariableAudioInputs(batches []audioBatch, paths []string, fingerprints []inputFingerprint, outputMS int64) ([]byte, string, map[string]string, error) {
-	if len(batches) == 0 || len(batches) > 1000 || len(paths) != len(batches) || len(fingerprints) != len(batches) || outputMS <= 0 || outputMS > 7200000 {
+	if len(batches) == 0 || len(batches) > 1000 || len(paths) != len(batches) || len(fingerprints) != len(batches) || outputMS <= 0 || outputMS > maxDubbingOutputMS {
 		return nil, "", nil, ErrConflict
 	}
 	m := variableAudioManifest{Version: 2, SampleRate: 48000, Parts: make([]variableAudioPart, 0, len(batches))}

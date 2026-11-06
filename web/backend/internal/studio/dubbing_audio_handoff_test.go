@@ -284,3 +284,30 @@ func TestAudioHandoffCommitFencesProjectAndLease(t *testing.T) {
 		t.Fatal("delete not persisted", err)
 	}
 }
+
+func TestAudioHandoffDurationBoundary(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	fp := inputFingerprint{Size: 1, SHA256: sha}
+	receipt := audioHandoffReceipt{JobID: "remote", Name: "remote.flac", Size: 1, SHA256: sha, ManifestSHA256: sha, Samples: maxDubbingOutputSamples}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode(receipt) }))
+	defer server.Close()
+	client := &IsolatedClient{URL: server.URL, Token: "synthetic", HTTP: server.Client()}
+	if _, err := client.audioHandoff(context.Background(), "remote", false, fp, sha, maxDubbingOutputSamples); err != nil {
+		t.Fatal(err)
+	}
+	receipt.Size = maxHandoffFLAC
+	fp.Size = maxHandoffFLAC
+	if _, err := client.audioHandoff(context.Background(), "remote", false, fp, sha, maxDubbingOutputSamples); err != nil {
+		t.Fatal(err)
+	}
+	receipt.Size++
+	fp.Size++
+	if _, err := client.audioHandoff(context.Background(), "remote", false, fp, sha, maxDubbingOutputSamples); err == nil {
+		t.Fatal("accepted output over three GiB")
+	}
+	receipt.Size, fp.Size = 1, 1
+	receipt.Samples++
+	if _, err := client.audioHandoff(context.Background(), "remote", false, fp, sha, maxDubbingOutputSamples+1); err == nil {
+		t.Fatal("accepted output over eight hours")
+	}
+}

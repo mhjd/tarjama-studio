@@ -17,7 +17,7 @@ type longDirectPlan struct {
 
 func planLongDirect(p Project, groups []DubbingParagraph, checkpoints []directTakeCheckpoint, fps string, sourceRegions [][]int64) (longDirectPlan, error) {
 	var out longDirectPlan
-	if !currentMediaIdentity(p) || p.Duration <= 0 || p.Duration > 7200000 || len(groups) == 0 || len(groups) != len(checkpoints) || len(groups) > 1000 {
+	if !currentMediaIdentity(p) || p.Duration <= 0 || p.Duration > maxDubbingSourceMS || len(groups) == 0 || len(groups) != len(checkpoints) || len(groups) > 1000 {
 		return out, ErrConflict
 	}
 	for _, cp := range checkpoints {
@@ -32,9 +32,8 @@ func planLongDirect(p Project, groups []DubbingParagraph, checkpoints []directTa
 	if err != nil {
 		return longDirectPlan{}, err
 	}
-	// The currently qualified voice profile bounds the retimed audio itself,
-	// not merely the original source, to two hours.
-	if out.OutputMS > 7200000 {
+	// The output has a separate bound derived from the minimum playback speed.
+	if out.OutputMS > maxDubbingOutputMS {
 		return longDirectPlan{}, ErrConflict
 	}
 	return out, nil

@@ -26,7 +26,7 @@ type finalAudioPlan struct {
 // It prepares metadata only: it neither decodes nor starts an encoder.
 func (s *Store) loadFinalAudioPlan(ctx context.Context, w DubbingWork, pinID, planSHA, cache string, outputMS int64) (finalAudioPlan, []string, error) {
 	var plan finalAudioPlan
-	if cache == "" || !validSHA(planSHA) || outputMS <= 0 || outputMS > 28800000 {
+	if cache == "" || !validSHA(planSHA) || outputMS <= 0 || outputMS > maxDubbingOutputMS {
 		return plan, nil, ErrConflict
 	}
 	if _, err := s.preparePinnedDirectRequest(ctx, w, pinID); err != nil {

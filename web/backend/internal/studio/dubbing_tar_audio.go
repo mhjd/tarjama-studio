@@ -19,7 +19,7 @@ import (
 const tarAudioProfile = "tarjama-onepass-tar-test-v1"
 
 // Short qualification cap until durable off-host spool and reservation are
-// provisioned. The remote profile's 768 MiB limit is not an app disk grant.
+// provisioned. The remote profile's configured limit is not an app disk grant.
 const tarQualificationOutput = int64(16 << 20)
 
 // prepareTarAudio is opt-in test infrastructure, not a public worker. Its

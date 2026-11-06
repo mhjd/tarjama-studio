@@ -18,7 +18,7 @@ import (
 )
 
 const dubbingVADProfile = "tarjama-tts-vad-long-test-v1"
-const vadInputLimit = int64(768 << 20)
+const vadInputLimit = int64(3 << 30)
 const vadOutputLimit = int64(2 << 20)
 
 type VADResult struct {
@@ -76,7 +76,7 @@ type BrokerDubbingVAD struct {
 
 func validateVAD(raw []byte, inputSHA string, expectedMS int64) (VADResult, error) {
 	var out VADResult
-	if len(raw) == 0 || int64(len(raw)) > vadOutputLimit || !validSHA(inputSHA) || expectedMS <= 0 || expectedMS > 28800000 {
+	if len(raw) == 0 || int64(len(raw)) > vadOutputLimit || !validSHA(inputSHA) || expectedMS <= 0 || expectedMS > maxDubbingOutputMS {
 		return out, errors.New("Résultat VAD invalide")
 	}
 	check := json.NewDecoder(bytes.NewReader(raw))
@@ -106,7 +106,7 @@ func validateVAD(raw []byte, inputSHA string, expectedMS int64) (VADResult, erro
 // provides an internal, complete seekable FLAC and its expected duration.
 // It does not run automatically in the public worker.
 func (v *BrokerDubbingVAD) Prepare(ctx context.Context, w DubbingWork, pinID, role, path string, durationMS int64) (*PreparedVAD, error) {
-	if v == nil || v.Store == nil || v.Client == nil || v.Root == "" || !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" || w.Ordinal != len(w.Paragraphs) || (role != "voice" && role != "source") || durationMS <= 0 || durationMS > 28800000 {
+	if v == nil || v.Store == nil || v.Client == nil || v.Root == "" || !isDirectDubbingRecipe(w.Recipe) || w.Phase != "assemble" || w.Ordinal != len(w.Paragraphs) || (role != "voice" && role != "source") || durationMS <= 0 || durationMS > maxDubbingOutputMS {
 		return nil, errors.New("Préparation VAD indisponible")
 	}
 	if !v.Store.HeartbeatDubbing(ctx, w) {

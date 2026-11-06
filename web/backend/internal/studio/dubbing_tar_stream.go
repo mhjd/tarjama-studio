@@ -11,7 +11,7 @@ import (
 	"syscall"
 )
 
-const maxDubbingPartsTar = int64(1 << 30)
+const maxDubbingPartsTar = int64(4 << 30)
 
 type tarContextReader struct {
 	ctx    context.Context
@@ -31,7 +31,7 @@ func (r *tarContextReader) Read(b []byte) (int, error) {
 // A partially written stream must never be committed by the caller.
 func streamDubbingPartsTar(ctx context.Context, dst io.Writer, plan variableAudioManifest, files map[string]string) (inputFingerprint, error) {
 	var empty inputFingerprint
-	if dst == nil || plan.Version != 2 || plan.SampleRate != 48000 || plan.OutputSamples <= 0 || plan.OutputSamples > 7200*48000 || len(plan.Parts) == 0 || len(plan.Parts) > 1000 {
+	if dst == nil || plan.Version != 2 || plan.SampleRate != 48000 || plan.OutputSamples <= 0 || plan.OutputSamples > maxDubbingOutputSamples || len(plan.Parts) == 0 || len(plan.Parts) > 1000 {
 		return empty, ErrConflict
 	}
 	var total, samples int64 = 1024, 0

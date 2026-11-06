@@ -12,7 +12,7 @@ import (
 // by the public worker.
 func (b *brokerComposeAudio) prepareVariableBatches(ctx context.Context, takes []directTakeCheckpoint, placements []directPlacement, outputMS int64) (variableAudioManifest, map[string]string, error) {
 	var empty variableAudioManifest
-	if b == nil || b.Store == nil || b.Client == nil || b.Root == "" || outputMS > 7200000 {
+	if b == nil || b.Store == nil || b.Client == nil || b.Root == "" || outputMS > maxDubbingOutputMS {
 		return empty, nil, ErrConflict
 	}
 	if _, err := b.Store.preparePinnedDirectRequest(ctx, b.Work, b.PinID); err != nil {

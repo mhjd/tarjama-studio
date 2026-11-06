@@ -2,6 +2,7 @@ package studio
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -179,5 +180,20 @@ func TestCancelledVADDoesNotBlockActiveReconciliation(t *testing.T) {
 	var ack bool
 	if err = s.DB.QueryRow(ctx, `SELECT acknowledged FROM dubbing_vad_checkpoints WHERE job_id=$1`, w.ID).Scan(&ack); err != nil || ack {
 		t.Fatal("obsolete VAD incorrectly acknowledged", err)
+	}
+}
+
+func TestVADOutputDurationBoundary(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	result := VADResult{Version: 1, Algorithm: "webrtcvad-mode2-energy50", InputSHA256: sha, DurationMS: maxDubbingOutputMS, Regions: [][]int64{}}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := validateVAD(raw, sha, maxDubbingOutputMS); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := validateVAD(raw, sha, maxDubbingOutputMS+1); err == nil {
+		t.Fatal("accepted output over eight hours")
 	}
 }

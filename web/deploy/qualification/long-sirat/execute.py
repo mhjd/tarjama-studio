@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Private preflight/create/run; creation never starts a long job."""
+import argparse
+import base64
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import urllib.parse
+import boot
+import manifest
+
+def quantity_bytes(value):
+    match = re.fullmatch(r"([0-9]+)(Ki|Mi|Gi|Ti|K|M|G|T)?", value or "")
+    if not match: raise ValueError("unsupported PVC capacity")
+    units = {None: 1, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3, "Ti": 1024**4, "K": 1000, "M": 1000**2, "G": 1000**3, "T": 1000**4}
+    return int(match.group(1)) * units[match.group(2)]
+
+def validate_secret_values(secrets):
+    try:
+        def value(name, key): return base64.b64decode(secrets[name][key], validate=True)
+        sql, identity = value("long-fixture", "fixture.sql"), value("long-fixture", "identity.json")
+        if hashlib.sha256(sql).hexdigest() != manifest.SQL_SHA or hashlib.sha256(identity).hexdigest() != manifest.IDENTITY_SHA: raise ValueError()
+        cookie = value("long-fixture", "cookie.txt").decode().strip()
+        csrf = value("long-fixture", "csrf.txt").decode().strip()
+        if not re.fullmatch(r"tarjama_session=[a-f0-9]{64}", cookie) or not re.fullmatch(r"[a-f0-9]{32}", csrf): raise ValueError()
+        if hashlib.sha256(cookie.split("=", 1)[1].encode()).hexdigest().encode() not in sql or csrf.encode() not in sql: raise ValueError()
+        boot.validate_receipt(json.loads(value("long-pin-receipt", "receipt.json")))
+        if len(value("long-media-token", "token").strip()) < 32: raise ValueError()
+        dsn = urllib.parse.urlsplit(value("long-app", "database-url").decode().strip())
+        password = value("long-app", "postgres-password").decode().strip()
+        if dsn.scheme not in ("postgres", "postgresql") or dsn.hostname != "127.0.0.1" or dsn.username != "qualification" or dsn.path != "/qualification" or urllib.parse.parse_qs(dsn.query).get("search_path") != [manifest.SCHEMA] or urllib.parse.unquote(dsn.password or "") != password or not password: raise ValueError()
+        if len(base64.b64decode(value("long-app", "encryption-key").strip(), validate=True)) != 32 or not value("long-app", "oidc-client-secret").strip(): raise ValueError()
+    except (KeyError, UnicodeError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("qualification secret contents are inconsistent") from None
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--context", required=True)
+    parser.add_argument("--namespace", required=True)
+    parser.add_argument("--kubectl-backend", choices=("k3s", "kubectl"), default="k3s")
+    parser.add_argument("--action", choices=("preflight", "create", "run"), default="preflight")
+    parser.add_argument("--confirmed-window", action="store_true")
+    a = parser.parse_args()
+    objects = manifest.render(a.namespace)["items"]
+    cmd = ["k3s", "kubectl"] if a.kubectl_backend == "k3s" else ["kubectl"]
+    def call(args, input=None, capture=True):
+        result = subprocess.run([*cmd, "--context", a.context, *args], input=input, text=True, stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE if capture else None)
+        if result.returncode: raise RuntimeError("kubectl failed: " + " ".join(args[:4]) + (": " + result.stderr.strip() if capture else ""))
+        return result.stdout if capture else ""
+    def get(kind, name): return json.loads(call(["-n", a.namespace, "get", kind, name, "-o", "json"]))
+    ns = json.loads(call(["get", "namespace", a.namespace, "-o", "json"]))
+    if ns.get("metadata", {}).get("labels", {}).get("pod-security.kubernetes.io/enforce") != "restricted": raise RuntimeError("namespace must enforce restricted")
+    required = {"long-app": {"postgres-password", "database-url", "encryption-key", "oidc-client-secret"}, "long-oidc": {"tls.crt", "tls.key"}, "long-mtls": {"token", "server.crt", "client.crt", "client.key"}, "long-media-token": {"token"}, "long-pin-receipt": {"receipt.json"}, "long-fixture": {"fixture.sql", "identity.json", "cookie.txt", "csrf.txt"}}
+    secrets = {}
+    for name, keys in required.items():
+        secret = get("secret", name)
+        if name != "long-mtls" and secret.get("immutable") is not True: raise RuntimeError("qualification secret must be immutable: " + name)
+        secrets[name] = secret.get("data", {})
+        if not keys.issubset(secrets[name]): raise RuntimeError("missing secret keys: " + name)
+    validate_secret_values(secrets)
+    capacities = {"long-source": 315186658, "long-delivery": 8*1024**3, "long-storage": 4*1024**3, "long-scratch": 4*1024**3, "long-journal": 2*1024**3, "long-db": 1*1024**3}
+    for name, minimum in capacities.items():
+        pvc = get("pvc", name)
+        if pvc.get("status", {}).get("phase") != "Bound": raise RuntimeError("PVC not bound: " + name)
+        if quantity_bytes(pvc.get("status", {}).get("capacity", {}).get("storage")) < minimum: raise RuntimeError("PVC capacity too small: " + name)
+    for kind in ("pods", "services", "networkpolicies"):
+        items = json.loads(call(["-n", a.namespace, "get", kind, "-o", "json"])).get("items", [])
+        allowed = {"pods": {"long-sirat"}, "services": set(), "networkpolicies": {"long-sirat-only"}}[kind] if a.action == "run" else set()
+        if {x["metadata"]["name"] for x in items} != allowed: raise RuntimeError("namespace has unexpected " + kind)
+    if a.action != "run" and call(["-n", a.namespace, "get", "configmap", "long-sirat-code", "--ignore-not-found", "-o", "name"]).strip():
+        raise RuntimeError("qualification configmap already exists")
+    print("PASS_ADMIN_PRECHECK: isolated namespace, synthetic fixture/DSN consistency and PVC capacities; verify provenance, physical reserves, image IDs and CNI separately.", flush=True)
+    if a.action == "preflight": return
+    if a.action == "create":
+        for obj in objects: call(["create", "-f", "-"], input=json.dumps(obj))
+        print("Private pod created; it seeds the synthetic DB and validates the pin, but enqueues no job. Check runner logs for PASS_LONG_PREPARED_NO_JOB.", flush=True)
+        return
+    if not a.confirmed_window: raise RuntimeError("--confirmed-window required for long processing")
+    pod = get("pod", "long-sirat")
+    actual = pod.get("spec", {})
+    expected = objects[2]["spec"]
+    if any(actual.get(k, False) for k in ("hostNetwork", "hostPID", "hostIPC", "shareProcessNamespace")) or actual.get("automountServiceAccountToken") is not False: raise RuntimeError("unsafe pod network or identity")
+    def contains(actual_value, expected_value):
+        if isinstance(expected_value, dict):
+            if not isinstance(actual_value, dict): return False
+            return all((k == "readOnly" and v is False and k not in actual_value) or (k in actual_value and contains(actual_value[k], v)) for k, v in expected_value.items())
+        if isinstance(expected_value, list):
+            return isinstance(actual_value, list) and len(actual_value) == len(expected_value) and all(contains(a, b) for a, b in zip(actual_value, expected_value))
+        return actual_value == expected_value
+    if not contains(actual.get("securityContext", {}), expected["securityContext"]): raise RuntimeError("pod security differs")
+    volumes = {v["name"]: v for v in actual.get("volumes", [])}
+    if set(volumes) != {v["name"] for v in expected["volumes"]} or not all(contains(volumes[v["name"]], v) for v in expected["volumes"]):
+        raise RuntimeError("pod volume bindings differ")
+    observed = {c["name"]: c for c in actual.get("containers", [])}
+    if set(observed) != {c["name"] for c in expected["containers"]}: raise RuntimeError("unexpected pod containers")
+    for wanted in expected["containers"]:
+        found = observed[wanted["name"]]
+        security = found.get("securityContext", {})
+        if security.get("privileged", False) or security.get("capabilities", {}).get("add") or security.get("procMount", "Default") != "Default": raise RuntimeError("unsafe container security: " + wanted["name"])
+        for field in ("image", "imagePullPolicy", "command", "env", "volumeMounts", "securityContext", "resources"):
+            if not contains(found.get(field), wanted.get(field)): raise RuntimeError("pod differs from qualified manifest: " + wanted["name"] + "/" + field)
+    configmap = get("configmap", "long-sirat-code")
+    if configmap.get("immutable") is not True or configmap.get("data") != objects[0]["data"]: raise RuntimeError("qualification code differs")
+    policy = get("networkpolicy", "long-sirat-only")
+    actual_policy, expected_policy = policy.get("spec", {}), objects[1]["spec"]
+    if actual_policy.get("podSelector", {}) != expected_policy["podSelector"] or actual_policy.get("ingress", []) != [] or actual_policy.get("egress", []) != expected_policy["egress"] or set(actual_policy.get("policyTypes", [])) != {"Ingress", "Egress"}:
+        raise RuntimeError("qualification network policy differs")
+    status = {s["name"]: s for s in pod.get("status", {}).get("containerStatuses", [])}
+    for name in ("postgres", "issuer", "web", "worker", "dubbing-worker", "media", "runner"):
+        if not status.get(name, {}).get("state", {}).get("running"):
+            raise RuntimeError("qualification service not running: " + name)
+    for name in ("seed", "migrate"):
+        if status.get(name, {}).get("state", {}).get("terminated", {}).get("exitCode") != 0:
+            raise RuntimeError("qualification initialization not completed: " + name)
+    for name, digest in (("web", "0223a6e58f4d3c4ca3a0dc0efe5cdbaee8a3e221b52bf6d4e68e1c100892a518"), ("worker", "15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629"), ("dubbing-worker", "15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629")):
+        entry = status.get(name, {})
+        if not entry.get("state", {}).get("running") or not entry.get("imageID", "").endswith(digest): raise RuntimeError("candidate image runtime identity unconfirmed: " + name)
+    call(["-n", a.namespace, "exec", "long-sirat", "-c", "runner", "--", "test", "-f", "/coord/ready"])
+    print("Starting coordinated private long test; preserve journal and broker state on any failure.", flush=True)
+    call(["-n", a.namespace, "exec", "-i", "long-sirat", "-c", "runner", "--", "python3", "/code/launch.py", "--confirmed-window"], capture=False)
+
+if __name__ == "__main__":
+    try: main()
+    except (ValueError, RuntimeError, OSError) as exc:
+        print("Qualification stopped:", exc, file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Validate the private long fixture and wait: never enqueue a job."""
+import hashlib
+import json
+import os
+import pathlib
+import re
+import ssl
+import time
+import urllib.request
+import urllib.error
+
+MEDIA = "137c057111f14904aba9086d91713665.mp4"
+SHA = "81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa"
+OWNER = "b8c904f88e9ee1ae6d21bdd19a688368"
+PROJECT = "9576d4fbe4eb7521b2c1f8644d79b944"
+SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
+SIZE = 315186658
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise urllib.error.HTTPError(args[0].full_url, args[1], "redirect refused", args[3], args[4])
+
+def validate_receipt(receipt):
+    expected = {"owner": OWNER, "project": PROJECT, "media": MEDIA, "generation": 1, "size": SIZE, "sha256": SHA}
+    if not all(receipt.get(k) == v for k, v in expected.items()): raise ValueError("pin receipt identity mismatch")
+    if not re.fullmatch(r"[a-f0-9]{32}", receipt.get("id", "")): raise ValueError("invalid pin id")
+    if receipt.get("state") != "committed": raise ValueError("pin must be committed")
+
+def verify_live_pin():
+    receipt = json.loads(pathlib.Path("/pin-receipt/receipt.json").read_text())
+    validate_receipt(receipt)
+    client = ssl.create_default_context(cafile="/run/vps-tts-test-client/server.crt")
+    client.load_cert_chain("/run/vps-tts-test-client/client.crt", "/run/vps-tts-test-client/client.key")
+    token = pathlib.Path("/run/vps-tts-test-client/token").read_text().strip()
+    if not token or "\n" in token or "\r" in token: raise SystemExit("invalid broker credential")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), urllib.request.HTTPSHandler(context=client))
+    request = urllib.request.Request("https://10.42.0.1:40007/v1/pins/" + receipt["id"], headers={"Authorization": "Bearer " + token})
+    with opener.open(request, timeout=15) as response:
+        data = response.read(16385)
+        if len(data) > 16384: raise SystemExit("pin receipt too large")
+        live = json.loads(data)
+    validate_receipt(live)
+    if live["id"] != receipt["id"]: raise SystemExit("live pin mismatch")
+
+def verify_source():
+    source = pathlib.Path("/source") / MEDIA
+    target = pathlib.Path("/shared/storage") / MEDIA
+    mounts = pathlib.Path("/proc/self/mountinfo").read_text().splitlines()
+    if not any(line.split()[4] == str(target) and "ro" in line.split()[5].split(",") for line in mounts): raise SystemExit("application source is not a read-only mount")
+    before, mounted = source.stat(), target.stat()
+    if before.st_size != SIZE or mounted.st_size != SIZE: raise SystemExit("source size mismatch")
+    if (before.st_dev, before.st_ino) != (mounted.st_dev, mounted.st_ino): raise SystemExit("storage source is not the pinned source inode")
+    digest = hashlib.sha256()
+    with source.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024*1024), b""): digest.update(chunk)
+    after = source.stat()
+    if digest.hexdigest() != SHA or (before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns): raise SystemExit("source mismatch or changed")
+
+def verify_resources():
+    for path, minimum in (("/shared/storage", 3*1024**3), ("/scratch", 3*1024**3), ("/journal", 512*1024**2)):
+        stat = os.statvfs(path)
+        if stat.f_bavail * stat.f_frsize < minimum: raise SystemExit("insufficient qualification filesystem headroom: " + path)
+
+def main():
+    end = time.monotonic() + 300
+    while not pathlib.Path("/coord/seeded").is_file():
+        if time.monotonic() > end: raise SystemExit("seed did not complete")
+        time.sleep(1)
+    identity = json.loads(pathlib.Path("/fixture/identity.json").read_text())
+    if any(identity.get(k) != v for k, v in {"owner": OWNER, "project": PROJECT, "media": MEDIA, "schema": SCHEMA, "source_sha256": SHA, "source_size": SIZE, "generation": 1, "segments_count": 966}.items()): raise SystemExit("synthetic identity mismatch")
+    binary_hash = hashlib.sha256(pathlib.Path("/worker/tarjama").read_bytes()).hexdigest()
+    if binary_hash != "ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc": raise SystemExit("qualification media binary mismatch")
+    if len(pathlib.Path("/media-secret/token").read_text().strip()) < 32: raise SystemExit("qualification media token too short")
+    verify_live_pin()
+    verify_source()
+    verify_resources()
+    for name in ("checkpoints", "source", "compose", "vad", "render"):
+        pathlib.Path("/journal", name).mkdir(mode=0o700, exist_ok=True)
+    context = ssl.create_default_context(cafile="/oidc/tls.crt")
+    end = time.monotonic() + 180
+    while True:
+        try:
+            with urllib.request.urlopen("https://127.0.0.1:18443/.well-known/openid-configuration", context=context, timeout=2) as response:
+                if json.load(response)["issuer"] != "https://127.0.0.1:18443": raise ValueError("wrong synthetic issuer")
+            with urllib.request.urlopen("http://127.0.0.1:18100/healthz", timeout=2) as response:
+                if response.status != 204: raise ValueError("API unavailable")
+            break
+        except OSError:
+            if time.monotonic() > end: raise SystemExit("private API did not start")
+            time.sleep(1)
+    pathlib.Path("/coord/ready").touch(exist_ok=False)
+    print("PASS_LONG_PREPARED_NO_JOB", flush=True)
+    while True: time.sleep(60)
+
+if __name__ == "__main__": main()

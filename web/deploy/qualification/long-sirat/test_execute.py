@@ -1,0 +1,91 @@
+import json
+import base64
+import hashlib
+import sys
+import unittest
+from unittest.mock import patch
+import execute
+import manifest
+
+ARGS = ["execute.py", "--context", "isolated", "--namespace", "tts-long-abcd1234"]
+
+class ExecuteTests(unittest.TestCase):
+    def setUp(self): self.calls = []; self.running = False; self.tamper = False
+    def fake(self, args, input=None, capture=True, **kwargs):
+        self.calls.append((args, input))
+        if args[:2] == ["get", "namespace"]: return json.dumps({"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"restricted"}}})
+        if args[:2] == ["create", "-f"]: return "created"
+        if "--ignore-not-found" in args: return ""
+        if len(args) >= 4 and args[2] == "get":
+            kind = args[3]
+            if kind in ("pods", "services", "networkpolicies"):
+                names = ({"pods":["long-sirat"], "services":[], "networkpolicies":["long-sirat-only"]}[kind] if self.running else [])
+                return json.dumps({"items":[{"metadata":{"name":name}} for name in names]})
+            if kind == "pvc": return '{"status":{"phase":"Bound","capacity":{"storage":"16Gi"}}}'
+            if kind == "secret":
+                keys = {"long-app": ["postgres-password","database-url","encryption-key","oidc-client-secret"], "long-oidc":["tls.crt","tls.key"], "long-mtls":["token","server.crt","client.crt","client.key"], "long-media-token":["token"], "long-pin-receipt":["receipt.json"], "long-fixture":["fixture.sql","identity.json","cookie.txt","csrf.txt"]}[args[4]]
+                return json.dumps({"immutable": True, "data": dict.fromkeys(keys, "")})
+            if kind == "pod":
+                pod = manifest.render("tts-long-abcd1234")["items"][2]
+                if self.tamper: pod["spec"]["volumes"][7]["persistentVolumeClaim"]["claimName"] = "other"
+                statuses = []
+                for name, sha in (("web","0223a6e58f4d3c4ca3a0dc0efe5cdbaee8a3e221b52bf6d4e68e1c100892a518"), ("worker","15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629"), ("dubbing-worker","15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629")):
+                    statuses.append({"name":name,"state":{"running":{"startedAt":"2026-11-06T00:00:00Z"}},"imageID":"sha256:"+sha})
+                for name in ("postgres", "issuer", "media", "runner"):
+                    statuses.append({"name":name,"state":{"running":{"startedAt":"2026-11-06T00:00:00Z"}}})
+                for name in ("seed", "migrate"):
+                    statuses.append({"name":name,"state":{"terminated":{"exitCode":0}}})
+                pod["status"] = {"containerStatuses":statuses}
+                return json.dumps(pod)
+            if kind == "configmap": return json.dumps(manifest.render("tts-long-abcd1234")["items"][0])
+            if kind == "networkpolicy": return json.dumps(manifest.render("tts-long-abcd1234")["items"][1])
+        if "exec" in args: return ""
+        raise AssertionError(args)
+
+    def test_capacity_units(self):
+        self.assertEqual(execute.quantity_bytes("4Gi"), 4*1024**3)
+        with self.assertRaises(ValueError): execute.quantity_bytes("invalid")
+
+    def test_secret_consistency_and_no_token_in_sql(self):
+        enc = lambda data: base64.b64encode(data).decode()
+        token, csrf = "a"*64, "b"*32
+        sql = (hashlib.sha256(token.encode()).hexdigest()+csrf).encode(); identity = b"synthetic"
+        receipt = {"id":"a"*32,"owner":execute.boot.OWNER,"project":execute.boot.PROJECT,"media":execute.boot.MEDIA,"generation":1,"size":execute.boot.SIZE,"sha256":execute.boot.SHA,"state":"committed"}
+        values = {"long-fixture":{"fixture.sql":enc(sql),"identity.json":enc(identity),"cookie.txt":enc(("tarjama_session="+token).encode()),"csrf.txt":enc(csrf.encode())},"long-pin-receipt":{"receipt.json":enc(json.dumps(receipt).encode())},"long-media-token":{"token":enc(b"x"*32)},"long-app":{"database-url":enc(("postgres://qualification:pw@127.0.0.1/qualification?search_path="+manifest.SCHEMA).encode()),"postgres-password":enc(b"pw"),"encryption-key":enc(base64.b64encode(b"x"*32)),"oidc-client-secret":enc(b"synthetic")}}
+        with patch.object(manifest, "SQL_SHA", hashlib.sha256(sql).hexdigest()), patch.object(manifest, "IDENTITY_SHA", hashlib.sha256(identity).hexdigest()):
+            execute.validate_secret_values(values)
+            values["long-fixture"]["csrf.txt"] = enc(b"c"*32)
+            with self.assertRaises(ValueError): execute.validate_secret_values(values)
+
+    def test_preflight_is_read_only_and_create_does_not_launch(self):
+        def run_subprocess(cmd, **kwargs):
+            from subprocess import CompletedProcess
+            context_pos = cmd.index("--context")
+            args = cmd[context_pos+2:]
+            return CompletedProcess(cmd, 0, stdout=self.fake(args, kwargs.get("input")), stderr="")
+        with patch.object(sys, "argv", ARGS), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
+        self.assertFalse(any(args[0] == "create" for args, _ in self.calls))
+        self.calls.clear()
+        with patch.object(sys, "argv", ARGS+["--action", "create"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
+        kinds = [json.loads(data)["kind"] for args,data in self.calls if args[0] == "create"]
+        self.assertEqual(kinds, ["ConfigMap", "NetworkPolicy", "Pod"])
+        self.assertFalse(any("exec" in args for args, _ in self.calls))
+
+    def test_run_requires_window_and_rejects_changed_volume(self):
+        def run_subprocess(cmd, **kwargs):
+            from subprocess import CompletedProcess
+            i = cmd.index("--context")
+            return CompletedProcess(cmd, 0, stdout=self.fake(cmd[i+2:], kwargs.get("input")), stderr="")
+        self.running = True
+        with patch.object(sys, "argv", ARGS+["--action", "run"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+            with self.assertRaises(RuntimeError): execute.main()
+        self.assertFalse(any("exec" in args for args, _ in self.calls))
+        self.calls.clear(); self.tamper = True
+        with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+            with self.assertRaises(RuntimeError): execute.main()
+        self.assertFalse(any("exec" in args for args, _ in self.calls))
+        self.calls.clear(); self.tamper = False
+        with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
+        self.assertEqual(sum("exec" in args for args, _ in self.calls), 2)
+
+if __name__ == "__main__": unittest.main()

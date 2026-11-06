@@ -1,0 +1,81 @@
+# Pod privé Sirat long : raccordement prêt pour revue
+
+**Aucun pod n'a été créé et aucun rendu long n'a été lancé avec cette recette.** Elle est spécifique à la fixture synthétique du 6 novembre ; elle n'est ni une recette atelier ni une activation publique. Le manifeste est généré par `manifest.py`, l'orchestrateur est `execute.py`. Le premier lancement privé doit rester une qualification administrateur ; en échec conserver le pod, les journaux, le pin et les reçus avant nettoyage ciblé.
+
+## Source, pin et fixture
+
+Média `137c057111f14904aba9086d91713665.mp4`, 315 186 658 octets, SHA256 `81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa`. Identité synthétique : owner `b8c904f88e9ee1ae6d21bdd19a688368`, projet `9576d4fbe4eb7521b2c1f8644d79b944`, génération 1, schéma `test_0854aafda71fef1cbda41f5ae1221908`. Les 966 segments et le SQL privé sont préparés dans `/srv/vps-storage/tts-release-build-20261105/voice-review-20261105/long-sirat-fixture-v2-20261106/`. La copie source administrateur et son reçu sont séparés sous `/srv/vps-storage/tts-release-build-20261105/sirat-long-20261106/` ; ne pas monter atelier.
+
+Créer un **pin de qualification commité**, lié exactement à cette identité, et exposer **sa copie privée scellée** via le seul PVC local RO `long-source`, contenant ce fichier au nom ci-dessus. Le helper du courtier candidat doit aussi pouvoir retrouver sa source synthétique par ce nom pour le pin propre au job. Le montage RO de `/source` et le montage RO du même fichier sous `/shared/storage/<nom>` doivent désigner le même inode ; le runner contrôle taille, SHA et inode. La lecture RO du pod ne scelle pas à elle seule le fichier côté hôte : l'administrateur doit garantir l'immuabilité du fichier exposé et maintenir le pin jusqu'à la fin. Le runner vérifie deux fois le reçu, au démarrage puis juste avant lancement, par GET mTLS `https://10.42.0.1:40007/v1/pins/<id>` ; il exige l'état `committed`, les IDs, taille, génération et SHA exacts, et compare au reçu privé monté. Il refuse redirection et TLS invalide.
+
+Le worker peut créer **un second pin propre au job** ; réserver aussi cette copie et ne pas retirer le pin initial pendant l'essai. Le code ne préremplit pas artificiellement les tables de pin et ne modifie pas le helper. L'export original utilise le service `tarjama media` en mode test dans le pod, sur loopback, avec `LocalMedia` : le worker transmet la source par HTTP et le service en écrit une copie temporaire dans `/scratch`. C'est un rendu original réel, mais ce n'est pas une qualification du courtier média de production ni une absence de copie source. Cette voie limite son entrée et son résultat original à `MaxMediaBytes` (1 Gio) ; un fichier supérieur échoue, même si le rendu doublé du courtier peut aller jusqu'à 8 Gio. Les deux MP4 finaux sont ensuite contrôlés par flux sans copie complète supplémentaire sur disque.
+
+## Ressources et volumes de qualification
+
+Créer un namespace neuf `tts-long-<8 à 20 caractères minuscules/alphanumériques>`, label `pod-security.kubernetes.io/enforce=restricted`, sans pod, service, policy ou ConfigMap de ce banc préexistants. Pas de service public, pas de token de service account ni de réseau/IPC/PID hôte. La NetworkPolicy générée refuse l'ingress et n'autorise en egress que TCP `10.42.0.1:40007` ; l'administrateur doit vérifier son application réelle par le CNI, notamment vers l'hôte. Tous les autres échanges sont loopback dans le pod.
+
+| PVC local privé, précréé et Bound | Capacité minimale déclarée | Usage |
+| --- | ---: | --- |
+| `long-source` | 315 186 658 octets | Seulement le fichier de pin, RO |
+| `long-delivery` | 8 Gio | Répertoire de handoff scellé du courtier candidat, RO ; même espace que sa réservation de sortie, ne pas compter deux fois |
+| `long-storage` | 4 Gio | Stockage applicatif synthétique ; fichier source superposé RO par `subPath` |
+| `long-scratch` | 4 Gio | Entrée temporaire et premier rendu du service média test |
+| `long-journal` | 2 Gio | Checkpoints et preuves privés ; conserver jusqu'à inventaire |
+| `long-db` | 1 Gio | PostgreSQL jetable mais conservé en cas d'échec jusqu'à collecte |
+
+Les capacités PVC ne prouvent **pas** une réservation physique. Le responsable infrastructure doit garantir physiquement les quotas et le plancher disque configuré, les séparations d'accès, l'absence de travail concurrent et une marge pour l'overhead. En plus des espaces storage/scratch/journal/db ci-dessus, prévoir côté courtier au plus 8 Gio pour la sortie vidéo (c'est le volume de `long-delivery`, pas 8 Gio supplémentaires), 1 Gio d'archive audio, 768 Mio de FLAC, les copies de pin d'environ 315 Mo chacune et les autres temporaires/overheads du courtier. Les plafonds sont des bornes d'admission, pas une garantie qu'un résultat long tiendra. Le runner exige au lancement au moins 3 Gio libres visibles pour storage et scratch, 512 Mio pour journal, mais `statvfs` ne prouve pas une réservation ni ne remplace les garde-fous administrés.
+
+Les limites cgroup du pod sont fixes : API 1 CPU/512 Mio, worker métier 1 CPU/512 Mio, `dubbing-worker` 2 CPU/1 Gio, service média 2 CPU/1 Gio, runner/contrôles 1 CPU/512 Mio, PostgreSQL 1 CPU/512 Mio, migration 1 CPU/512 Mio, seed 0,5 CPU/256 Mio, issuer 0,25 CPU/128 Mio. La somme théorique des neuf limites est 9,75 CPU et 4 992 Mio ; chaque conteneur demande 100 millicpu et 128 Mio au scheduler, soit 900 millicpu et 1 152 Mio demandés au total. Les limites s'additionnent ; le média et le doublage sont normalement séquencés par l'application mais il ne faut pas supposer l'absence d'impact. Le courtier/Qwen/Whisper sont hors pod et gardent leurs limites et protections administrées ; les anciennes mesures Qwen 2 CPU/4 Gio et Whisper 2 CPU/2 Gio ne constituent pas une modification ni une preuve de disponibilité. Confirmer le seuil mémoire libre et suspendre si les autres services souffrent.
+
+Les chemins cgroup exacts dépendent des IDs créés à l'exécution ; il serait faux d'en figer avant création. Après démarrage, l'administrateur relève pour chaque PID réel du worker, service média, courtier et processus Qwen/Whisper sa ligne cgroup v2 dans `/proc/<pid>/cgroup`, la résout sous `/sys/fs/cgroup`, et enregistre l'association PID/ID de conteneur/phase. Il peut exécuter `web/dubbing/long-qualification/sample_resources.py` en lecture seule avec un `--target label=/sys/fs/cgroup/<chemin-effectif>` par cgroup, `--disk <montage-annexe-qualification>`, `--interval-seconds 5` et une durée plafonnée à 43 200 s. Aucun montage hostPath de cgroups n'est demandé dans le pod. Les cgroups créés tardivement doivent être ajoutés au suivi par l'infrastructure ; un cgroup partagé avec d'autres tâches ne mesure pas exclusivement cet essai.
+
+## Images et secrets
+
+Le pod utilise ces références immuables avec `imagePullPolicy: Never` :
+
+- Web `preview.local/atelier/dubbing-web@sha256:aa72ecbf6f82f889fae06b9216c5d340fc16a6ea2565ea5769d9b7964de991d4`, config CRI attendue `sha256:0223a6e58f4d3c4ca3a0dc0efe5cdbaee8a3e221b52bf6d4e68e1c100892a518`.
+- Worker métier et doublage `preview.local/atelier/dubbing-worker@sha256:3b40127480a90c7c93a8fbc12595970d66673f81e2ec5ad55da77b811f53009e`, config CRI attendue `sha256:15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629`.
+- Qualificateur/média `preview.local/atelier/dubbing-qualifier@sha256:9e5f9068efe6ea73e71e00b32467a9e8300affccb9e731a92c12c1058d8ff98d` : **cet alias immuable doit encore être créé/importé et vérifié par l'administrateur** à partir de l'image de test déjà qualifiée, sans reconstruction ni pull. Le binaire `/worker/tarjama` est contrôlé à SHA256 `ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc` ; l'image contient ffmpeg et `/layout/main.py`.
+- PostgreSQL `docker.io/library/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73`, déjà rapporté importé.
+
+Créer dans le namespace les secrets **de qualification exclusivement**, montés RO mode 0440/`fsGroup=10001` :
+
+| Secret | Clés |
+| --- | --- |
+| `long-app` | `postgres-password`, `database-url`, `encryption-key`, `oidc-client-secret` |
+| `long-oidc` | `tls.crt`, `tls.key` |
+| `long-mtls` | `token`, `server.crt`, `client.crt`, `client.key` |
+| `long-media-token` | `token` : aléatoire synthétique, au moins 32 caractères |
+| `long-pin-receipt` | `receipt.json` : reçu GET du pin `committed` vérifié |
+| `long-fixture` | `fixture.sql`, `identity.json`, `cookie.txt`, `csrf.txt` provenant exclusivement de la fixture v2 privée |
+
+Tous ces secrets doivent porter `immutable: true`, sauf `long-mtls` qui peut rester mutable pour la rotation administrée de l'identité de test ; le précontrôle refuse les autres cas. Le ConfigMap de code est également immuable. Une rotation mTLS doit rester coordonnée ; la validité de l'identité est vérifiée à nouveau auprès du courtier juste avant le lancement.
+
+`database-url` vise le PostgreSQL **loopback du pod**, utilisateur/base `qualification`, avec `search_path=test_0854aafda71fef1cbda41f5ae1221908` ; son mot de passe correspond à `postgres-password`. `encryption-key` est une clé synthétique de 32 octets en base64. Le TLS synthétique OIDC contient SAN IP 127.0.0.1 ; l'issuer local ne fait que la découverte, les sessions viennent du SQL de fixture. Les secrets ne doivent pas être affichés, passés par arguments ou publiés dans des logs.
+
+Le pod refuse une base jetable qui contient déjà des tables hors système, crée uniquement ce schéma, contrôle le DSN loopback, applique les migrations candidates, vérifie la SHA du SQL et de l'identité de fixture puis les insère. L'API et les workers ne touchent qu'à cette base. Les fichiers SQL, texte et session ne doivent jamais être appliqués à une base réelle. `TARJAMA_DUBBING_RELEASE_ENABLED=1` existe **uniquement dans l'API privée** afin de pouvoir tester ; aucun flag ni service public n'est modifié.
+
+## Procédure exécutable et point d'arrêt
+
+Depuis la racine du dépôt, sur une session administrateur dans `tmux`, définir le contexte et le namespace dédiés dans `KUBE_CONTEXT` et `QUAL_NAMESPACE`. Après revue des volumes, réservations et secrets :
+
+```sh
+python3 web/deploy/qualification/long-sirat/execute.py --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --action preflight
+python3 web/deploy/qualification/long-sirat/execute.py --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --action create
+```
+
+`preflight` est en lecture seule. `create` crée le ConfigMap, la policy et ce seul pod privé, migre et initialise la base synthétique, vérifie le pin, la source, les espaces et l'API ; il **ne crée aucun job**. Attendre dans les logs du conteneur `runner` `PASS_LONG_PREPARED_NO_JOB` ; relever aussi l'état des conteneurs, les imageIDs, le pin et le nombre de jobs synthétiques. Si échec, ne pas supprimer les preuves ni lancer le scénario. La préparation calcule la SHA de la source mais ne lance ni Qwen ni rendu FFmpeg.
+
+**Après coordination explicite du créneau seulement**, démarrer la collecte cgroup puis :
+
+```sh
+python3 web/deploy/qualification/long-sirat/execute.py --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --action run --confirmed-window
+```
+
+Le lancement revérifie namespace, policy, ConfigMap, images, imageIDs CRI, volumes et contexte de sécurité, puis le pin live et la source. Une barrière `/journal/long-launch.once` interdit la répétition silencieuse. Le pilote vérifie la fixture et la file vide, lance original + doublage, exige que l'original soit disponible avant et pendant le doublage, puis contrôle les deux exports par flux. Délai du pilote 10 h, contrôle de chacun des deux fichiers au plus 4 h, vie totale du pod 20 h ; interruption, quotas ou délais peuvent faire échouer un essai légitime. L'exécuteur `kubectl exec` doit rester attaché ; une perte de session ou SIGKILL ne prouve pas l'annulation. L'administrateur doit vérifier/réconcilier les jobs, consommateurs, pins et handoffs, et conserver les preuves. Le flag `--confirmed-window` n'est pas une validation automatique des ressources.
+
+Attendus : `PASS_LONG_AVAILABILITY`, `PASS_STREAM_AFTER`, `PASS_PRIVATE_LONG_STREAMS`, `/journal/scenario.jsonl`, `/journal/streams-after.json`, checkpoints, compteurs cgroups et reçus. Comparer manuellement la SHA du MP4 doublé au reçu de handoff vérifié : l'API ne fournit pas cette empreinte au pilote. Relever les deux durées, codecs, nombre d'images, écarts et ressources ; contrôler début/milieu/fin et plusieurs raccords par écoute et lecture des sous-titres. Les sorties ne sont pas recopiées sur disque par le vérificateur, mais celui-ci effectue plusieurs lectures HTTP et un décodage CPU potentiellement long. Un PASS de décodage ne qualifie pas l'intelligibilité ni la qualité perceptive.
+
+## Validation de cette recette
+
+Tests hors cluster : `python3 -m unittest -v test_manifest test_execute` dans ce dossier. Ils vérifient les images immuables, mounts RO, restrictions, reçu et ordre/précontrôles, avec Kubernetes simulé ; le service média test a aussi exporté une vidéo synthétique d'une seconde hors réseau avec ffmpeg/S1. La transaction de fixture a été répétée sur PostgreSQL synthétique séparé. Aucun de ces tests ne prouve que ce pod, le pin vivant, le réseau, les volumes ni les modèles sont qualifiés ensemble. Le raccordement réel reste un essai administrateur à conduire sur les seules ressources privées.

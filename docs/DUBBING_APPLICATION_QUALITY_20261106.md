@@ -1,5 +1,7 @@
 # Qualification applicative et qualité du doublage — 6 novembre 2026
 
+**Suite du raccordement :** le manifeste et l'orchestrateur privés sont préparés dans `web/deploy/qualification/long-sirat/`. Ils montent le fichier de pin en lecture seule, initialisent PostgreSQL synthétique et ne lancent aucun job à la création. Le service média local de test a rendu un MP4 synthétique d'une seconde ; tests du manifeste et précontrôles simulés réussis. Le pod complet, le pin vivant, les quotas physiques et le parcours long restent à qualifier par l'administrateur. Voir la fiche du banc pour les commandes, limites et volumes exacts ; aucune activation publique.
+
 **Statut : préparation et contrôles partiels ; qualité perceptive et parcours long non qualifiés.** Production inchangée. Aucun appel IA payant, nouveau Qwen ni rendu vidéo long n'ont été lancés. Le volet infrastructure, les essais du worker dans son image complète, les pannes et le rollback sont pris en charge séparément par l'administrateur ; cette note ne lui transfère pas l'implémentation applicative.
 
 ## Conférence et textes sélectionnés

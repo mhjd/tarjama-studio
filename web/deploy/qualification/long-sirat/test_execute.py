@@ -10,7 +10,7 @@ import manifest
 ARGS = ["execute.py", "--context", "isolated", "--namespace", "tts-long-abcd1234"]
 
 class ExecuteTests(unittest.TestCase):
-    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False; self.env_case = None
+    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False; self.env_case = None; self.bad_config = False
     def fake(self, args, input=None, capture=True, **kwargs):
         self.calls.append((args, input))
         if args[:2] == ["get", "namespace"]: return json.dumps({"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"restricted"}}})
@@ -33,9 +33,9 @@ class ExecuteTests(unittest.TestCase):
                 if self.env_case == "missing_required": containers["web"].pop("env")
                 if self.tamper: pod["spec"]["volumes"][7]["persistentVolumeClaim"]["claimName"] = "other"
                 statuses = []
-                for name, sha in (("web","d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e"), ("worker","6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"), ("dubbing-worker","6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0")):
+                for name, sha in (("web", manifest.WEB), ("worker", manifest.WORKER), ("dubbing-worker", manifest.WORKER)):
                     if self.old_image and name == "dubbing-worker": sha = "15007aa8ad7d14eb8b85c1eef11e3aacae3bc4451d207c7a1c107b16f76d3629"
-                    statuses.append({"name":name,"state":{"running":{"startedAt":"2026-11-06T00:00:00Z"}},"imageID":"sha256:"+sha})
+                    statuses.append({"name":name,"state":{"running":{"startedAt":"2026-11-06T00:00:00Z"}},"imageID":sha})
                 for name in ("postgres", "issuer", "media", "runner"):
                     statuses.append({"name":name,"state":{"running":{"startedAt":"2026-11-06T00:00:00Z"}}})
                 for name in ("seed", "migrate"):
@@ -65,6 +65,10 @@ class ExecuteTests(unittest.TestCase):
     def test_preflight_is_read_only_and_create_does_not_launch(self):
         def run_subprocess(cmd, **kwargs):
             from subprocess import CompletedProcess
+            if cmd[:3] == ["k3s", "crictl", "inspecti"]:
+                sha = "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e" if cmd[3] == manifest.WEB else "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"
+                if self.bad_config: sha = "a" * 64
+                return CompletedProcess(cmd, 0, stdout=json.dumps({"status":{"id":"sha256:"+sha}}), stderr="")
             context_pos = cmd.index("--context")
             args = cmd[context_pos+2:]
             return CompletedProcess(cmd, 0, stdout=self.fake(args, kwargs.get("input")), stderr="")
@@ -79,6 +83,10 @@ class ExecuteTests(unittest.TestCase):
     def test_run_requires_window_and_rejects_changed_volume(self):
         def run_subprocess(cmd, **kwargs):
             from subprocess import CompletedProcess
+            if cmd[:3] == ["k3s", "crictl", "inspecti"]:
+                sha = "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e" if cmd[3] == manifest.WEB else "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"
+                if self.bad_config: sha = "a" * 64
+                return CompletedProcess(cmd, 0, stdout=json.dumps({"status":{"id":"sha256:"+sha}}), stderr="")
             i = cmd.index("--context")
             return CompletedProcess(cmd, 0, stdout=self.fake(cmd[i+2:], kwargs.get("input")), stderr="")
         self.running = True
@@ -94,6 +102,11 @@ class ExecuteTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "runtime identity"): execute.main()
         self.assertFalse(any("exec" in args for args, _ in self.calls))
         self.old_image = False
+        self.calls.clear(); self.bad_config = True
+        with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+            with self.assertRaisesRegex(RuntimeError, "configuration mismatch"): execute.main()
+        self.assertFalse(any("exec" in args for args, _ in self.calls))
+        self.bad_config = False
         self.calls.clear(); self.tamper = False
         with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"): execute.main()
         self.assertEqual(sum("exec" in args for args, _ in self.calls), 2)
@@ -106,6 +119,10 @@ class ExecuteTests(unittest.TestCase):
     def test_recreate_creates_only_pod_and_preserves_resources(self):
         def run_subprocess(cmd, **kwargs):
             from subprocess import CompletedProcess
+            if cmd[:3] == ["k3s", "crictl", "inspecti"]:
+                sha = "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e" if cmd[3] == manifest.WEB else "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"
+                if self.bad_config: sha = "a" * 64
+                return CompletedProcess(cmd, 0, stdout=json.dumps({"status":{"id":"sha256:"+sha}}), stderr="")
             i = cmd.index("--context")
             return CompletedProcess(cmd, 0, stdout=self.fake(cmd[i+2:], kwargs.get("input")), stderr="")
         self.recreate = True
@@ -116,6 +133,10 @@ class ExecuteTests(unittest.TestCase):
     def test_kubernetes_omitted_empty_env_only(self):
         def run_subprocess(cmd, **kwargs):
             from subprocess import CompletedProcess
+            if cmd[:3] == ["k3s", "crictl", "inspecti"]:
+                sha = "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e" if cmd[3] == manifest.WEB else "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"
+                if self.bad_config: sha = "a" * 64
+                return CompletedProcess(cmd, 0, stdout=json.dumps({"status":{"id":"sha256:"+sha}}), stderr="")
             i = cmd.index("--context")
             return CompletedProcess(cmd, 0, stdout=self.fake(cmd[i+2:], kwargs.get("input")), stderr="")
         self.running = True

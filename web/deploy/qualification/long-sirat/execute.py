@@ -126,9 +126,21 @@ def main():
     for name in ("seed", "migrate"):
         if status.get(name, {}).get("state", {}).get("terminated", {}).get("exitCode") != 0:
             raise RuntimeError("qualification initialization not completed: " + name)
-    for name, digest in (("web", "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e"), ("worker", "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"), ("dubbing-worker", "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0")):
+    for name, reference in (("web", manifest.WEB), ("worker", manifest.WORKER), ("dubbing-worker", manifest.WORKER)):
         entry = status.get(name, {})
-        if not entry.get("state", {}).get("running") or not entry.get("imageID", "").endswith(digest): raise RuntimeError("candidate image runtime identity unconfirmed: " + name)
+        image_id = entry.get("imageID", "")
+        if image_id.startswith("containerd://"): image_id = image_id.removeprefix("containerd://")
+        if not entry.get("state", {}).get("running") or image_id not in (reference, reference.split("@", 1)[1]): raise RuntimeError("candidate image runtime identity unconfirmed: " + name)
+    # crictl queries the local K3s node; run this script on the node hosting
+    # the pod, and verify its actual placement as part of the preflight.
+    for reference, expected_config in ((manifest.WEB, "sha256:d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e"), (manifest.WORKER, "sha256:6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0")):
+        result = subprocess.run(["k3s", "crictl", "inspecti", reference], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result.returncode: raise RuntimeError("CRI image inspection failed: " + reference)
+        try:
+            config_id = json.loads(result.stdout)["status"]["id"]
+        except (ValueError, KeyError, TypeError):
+            raise RuntimeError("invalid CRI image inspection: " + reference) from None
+        if config_id != expected_config: raise RuntimeError("CRI image configuration mismatch: " + reference)
     call(["-n", a.namespace, "exec", "long-sirat", "-c", "runner", "--", "test", "-f", "/coord/ready"])
     print("Starting coordinated private long test; preserve journal and broker state on any failure.", flush=True)
     launch = ["-n", a.namespace, "exec", "-i", "long-sirat", "-c", "runner", "--", "python3", "/code/launch.py", "--confirmed-window"]

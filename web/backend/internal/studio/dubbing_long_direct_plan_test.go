@@ -52,17 +52,17 @@ func TestTwoHourSourceAtMinimumPlaybackSpeed(t *testing.T) {
 	sha := strings.Repeat("a", 64)
 	p := Project{Media: "source.mp4", Generation: 1, Duration: maxDubbingSourceMS, MediaIdentity: &MediaIdentity{Name: "source.mp4", Generation: 1, Size: 100, SHA256: sha}}
 	groups := []DubbingParagraph{{IDs: []string{"a"}, Start: 0, End: p.Duration, Text: "Test."}}
-	// After the 1.5 s introduction, this is exactly four output seconds
+	// After the 1.5 s introduction, this is exactly two output seconds
 	// for each remaining source second, including the 550 ms voice margin.
-	audioMS := (p.Duration-1500)*4 - 550
+	audioMS := (p.Duration-1500)*2 - 550
 	cp := directTakeCheckpoint{Audio: DubbingCheckpoint{AudioMS: audioMS}, Align: DubbingCheckpoint{AudioMS: audioMS}, Alignment: []byte(`{"words":[]}`)}
 	plan, err := planLongDirect(p, groups, []directTakeCheckpoint{cp}, "24/1", [][]int64{{0, p.Duration}})
-	if err != nil || plan.OutputMS != 1500+(p.Duration-1500)*4 || plan.OutputMS > maxDubbingOutputMS {
+	if err != nil || plan.OutputMS != 1500+(p.Duration-1500)*2 || plan.OutputMS > maxDubbingOutputMS {
 		t.Fatalf("minimum-speed timeline: output=%d error=%v", plan.OutputMS, err)
 	}
 	cp.Audio.AudioMS += 1000
 	cp.Align.AudioMS += 1000
 	if _, err := planLongDirect(p, groups, []directTakeCheckpoint{cp}, "24/1", [][]int64{{0, p.Duration}}); err == nil {
-		t.Fatal("accepted playback slower than 0.25x")
+		t.Fatal("accepted playback slower than 0.5x")
 	}
 }

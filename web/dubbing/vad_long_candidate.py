@@ -16,7 +16,7 @@ import webrtcvad
 SOURCE = Path('/inputs/voice.flac')
 TARGET = Path('/outputs/regions.json')
 FRAME_BYTES = 960  # 30 ms, 16 kHz, mono s16le
-MAX_DURATION_SECONDS = 8 * 60 * 60
+MAX_DURATION_SECONDS = 4 * 60 * 60
 MAX_FRAMES = MAX_DURATION_SECONDS * 1000 // 30  # 30 ms frames
 
 

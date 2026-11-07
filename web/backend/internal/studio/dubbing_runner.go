@@ -271,7 +271,11 @@ func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errDubbingLeaseLost) && !errors.Is(err, errDubbingAckPending) && !transient {
 		// A checkpoint already committed changes the state/lease and cannot be
 		// marked failed here; ACK reconciliation will handle that case.
-		if failErr := w.Store.FailDubbing(ctx, work); failErr != nil {
+		message := "Le doublage a été interrompu."
+		if errors.Is(err, errDubbingExcessiveSlowdown) {
+			message = errDubbingExcessiveSlowdown.Error()
+		}
+		if failErr := w.Store.failDubbing(ctx, work, message); failErr != nil {
 			return true, failErr
 		}
 	}

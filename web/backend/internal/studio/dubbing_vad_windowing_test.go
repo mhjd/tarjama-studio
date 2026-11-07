@@ -31,8 +31,8 @@ func TestLongVADWindowsPreserveBoundariesAndSilence(t *testing.T) {
 	if _, err = mergeLongVADWindows(120000, w, r); err == nil {
 		t.Fatal("overlap accepted")
 	}
-	if _, err = planLongVADWindows(7200001); err == nil {
-		t.Fatal("above 2 hours")
+	if _, err = planLongVADWindows(maxDubbingOutputMS + 1); err == nil {
+		t.Fatal("above 4 hours")
 	}
 	long, err := planLongVADWindows(7200000)
 	if err != nil {

@@ -4,11 +4,20 @@ import tempfile
 import unittest
 
 import direct_stream_profile as direct
+import direct_render_candidate as render
 import onepass_tar_fifo_profile as tar
 from timing import CLIError
 
 
 class ReleaseLimitTests(unittest.TestCase):
+    def test_render_accepts_half_speed_and_rejects_slower(self):
+        piece = {'source_start_ms': 0, 'source_end_ms': 1000,
+                 'output_start_ms': 0, 'output_end_ms': 2000}
+        render.build_graph([piece], '24', [])
+        piece['output_end_ms'] = 2001
+        with self.assertRaises(CLIError):
+            render.build_graph([piece], '24', [])
+
     def test_voice_file_at_broker_limit_and_one_byte_over(self):
         self.assertEqual(direct.MAX_VOICE, 768 * 1024**2)
         self.assertEqual(tar.MAX_OUTPUT, direct.MAX_VOICE)

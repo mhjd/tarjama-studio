@@ -1,9 +1,19 @@
 package studio
 
 import (
+	"errors"
 	"math"
 	"testing"
 )
+
+func TestDirectTimelineRejectsExcessiveSlowdownWithoutChangingVoice(t *testing.T) {
+	groups := []DubbingParagraph{{Start: 0, End: 4000}}
+	takes := []directVoiceTake{{DurationMS: 4500, Regions: [][]int64{{0, 4500}}}}
+	_, _, _, _, err := directTimeline(groups, takes, 4000, "24", [][]int64{{0, 3000}})
+	if !errors.Is(err, errDubbingExcessiveSlowdown) || takes[0].DurationMS != 4500 {
+		t.Fatal("slowdown should fail explicitly without modifying voice", err)
+	}
+}
 
 func TestDirectTimelinePreservesNaturalVoiceAndSourceIntro(t *testing.T) {
 	p, placements, windows, duration, err := directTimeline([]DubbingParagraph{{Start: 0, End: 4000}}, []directVoiceTake{{DurationMS: 2000, Regions: [][]int64{{100, 1800}}}}, 4000, "24", [][]int64{{0, 3000}})

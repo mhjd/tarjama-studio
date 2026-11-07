@@ -13,7 +13,7 @@ import onepass_fifo_profile as fifo
 INPUTS = Path('/inputs')
 OUTPUTS = Path('/outputs')
 MAX_PARTS = 1000
-MAX_SAMPLES = 48_000 * 28_800
+MAX_SAMPLES = 48_000 * 14_400
 MAX_MANIFEST = 256 * 1024
 MAX_SILENCE_TEMP = 32 * 1024 * 1024
 MAX_SILENCE_FILE = 64 * 1024

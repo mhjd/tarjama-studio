@@ -14,7 +14,7 @@ type vadWindow struct {
 }
 
 func planLongVADWindows(durationMS int64) ([]vadWindow, error) {
-	if durationMS <= 0 || durationMS > 7200000 {
+	if durationMS <= 0 || durationMS > maxDubbingOutputMS {
 		return nil, ErrConflict
 	}
 	const core int64 = 57000
@@ -32,7 +32,7 @@ func planLongVADWindows(durationMS int64) ([]vadWindow, error) {
 // the broker's identity, ordering and sample-count validation. No false gap is
 // bridged: only exactly touching positive regions are merged.
 func mergeLongVADWindows(durationMS int64, windows []vadWindow, results []VADResult) ([][]int64, error) {
-	if durationMS <= 0 || durationMS > 7200000 || len(windows) == 0 || len(windows) != len(results) || len(windows) > 1000 {
+	if durationMS <= 0 || durationMS > maxDubbingOutputMS || len(windows) == 0 || len(windows) != len(results) || len(windows) > 1000 {
 		return nil, ErrConflict
 	}
 	out := make([][]int64, 0)
@@ -78,7 +78,7 @@ func mergeLongVADWindows(durationMS int64, windows []vadWindow, results []VADRes
 // source and VAD adapters persist each result before ACK and replay completed
 // windows. Independent WebRTC windows still require boundary qualification.
 func prepareLongSourceVAD(ctx context.Context, source *brokerSourceAudio, vad *BrokerDubbingVAD, w DubbingWork, pin string) ([][]int64, error) {
-	if source == nil || vad == nil || !source.AllowWindowQualification {
+	if source == nil || vad == nil || !source.AllowWindowQualification || w.Project.Duration <= 0 || w.Project.Duration > maxDubbingSourceMS {
 		return nil, ErrConflict
 	}
 	windows, err := planLongVADWindows(w.Project.Duration)

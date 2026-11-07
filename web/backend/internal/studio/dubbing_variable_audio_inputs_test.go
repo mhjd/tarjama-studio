@@ -50,7 +50,7 @@ func TestVariableAudioInputsTwoHoursAndSilence(t *testing.T) {
 		t.Fatal("manifest")
 	}
 	if _, _, _, err = prepareVariableAudioInputs(batches, paths, identities, maxDubbingOutputMS+1); err == nil {
-		t.Fatal("output above eight hours accepted")
+		t.Fatal("output above four hours accepted")
 	}
 	bad := append([]audioBatch(nil), batches...)
 	bad[50].StartMS++
@@ -86,9 +86,9 @@ func TestVariableAudioEightHourBoundary(t *testing.T) {
 	}
 	plan.OutputSamples++
 	if _, err := streamDubbingPartsTar(context.Background(), io.Discard, plan, files); err == nil {
-		t.Fatal("sample above eight hours accepted")
+		t.Fatal("sample above four hours accepted")
 	}
 	if _, _, _, err := prepareVariableAudioInputs(batches, paths, identities, maxDubbingOutputMS+1); err == nil {
-		t.Fatal("output above eight hours accepted")
+		t.Fatal("output above four hours accepted")
 	}
 }

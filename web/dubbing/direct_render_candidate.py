@@ -11,7 +11,7 @@ from timing import CLIError, RATE, atempo
 
 MAX_SOURCE_MS = 7_200_000
 MAX_PIECES = 1000
-MAX_OUTPUT_MS = 28_800_000
+MAX_OUTPUT_MS = 14_400_000
 
 
 def _expression(pieces):
@@ -49,7 +49,7 @@ def build_graph(pieces, fps_text, windows, bed_db=-24):
         if a != prev_src or c != prev_out or not a < b <= MAX_SOURCE_MS or not c < d <= MAX_OUTPUT_MS:
             raise CLIError('Plan discontinu ou hors limites')
         speed = (b-a)/(d-c)
-        if not 0.25 <= speed <= 4:
+        if not 0.5 <= speed <= 4:
             raise CLIError('Vitesse hors limites')
         prev_src, prev_out = b, d
     for window in windows:

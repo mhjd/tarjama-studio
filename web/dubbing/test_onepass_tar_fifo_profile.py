@@ -30,7 +30,7 @@ class TarFIFOTests(unittest.TestCase):
                    {'kind':'audio','name':'part-0002.flac','size':len(sounds[1]),'sha256':hashlib.sha256(sounds[1]).hexdigest(),'samples':48000}]
             raw=json.dumps({'version':2,'sample_rate':48000,'output_samples':120000,'parts':parts}).encode();(inputs/'manifest.json').write_bytes(raw)
             profile.INPUTS=inputs
-            (inputs/'manifest.json').write_text(json.dumps({'version':2,'sample_rate':48000,'output_samples':28800*48000+1,'parts':[{'kind':'silence','samples':1}]}))
+            (inputs/'manifest.json').write_text(json.dumps({'version':2,'sample_rate':48000,'output_samples':14400*48000+1,'parts':[{'kind':'silence','samples':1}]}))
             with self.assertRaises(ValueError):profile.manifest()
             (inputs/'manifest.json').write_bytes(raw)
             data=io.BytesIO()

@@ -194,6 +194,6 @@ func TestVADOutputDurationBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := validateVAD(raw, sha, maxDubbingOutputMS+1); err == nil {
-		t.Fatal("accepted output over eight hours")
+		t.Fatal("accepted output over four hours")
 	}
 }

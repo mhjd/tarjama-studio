@@ -17,7 +17,7 @@ INPUTS = Path("/inputs")
 OUTPUTS = Path("/outputs")
 CAP = 256 * 1024 * 1024
 MAX_PART = 16 * 1024 * 1024
-MAX_SAMPLES = 48_000 * 28_800
+MAX_SAMPLES = 48_000 * 14_400
 
 
 def read_regular(path, limit):

@@ -97,7 +97,7 @@ func validateDirectManifest(raw []byte, p Project, voice, ass inputFingerprint) 
 			return m, bad
 		}
 		a, b := piece.SourceEnd-source, piece.OutputEnd-output
-		if a*4 < b || a > b*4 {
+		if a*2 < b || a > b*4 {
 			return m, bad
 		}
 		source, output = piece.SourceEnd, piece.OutputEnd

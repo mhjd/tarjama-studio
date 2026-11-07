@@ -14,6 +14,8 @@ type directVoiceTake struct {
 }
 type directPlacement struct{ Start, End, VoiceStart int64 }
 
+var errDubbingExcessiveSlowdown = errors.New("Le doublage nécessiterait de trop ralentir la vidéo. Réduisez le texte ou découpez la vidéo, puis réessayez.")
+
 func directTimeline(groups []DubbingParagraph, takes []directVoiceTake, sourceMS int64, fpsText string, sourceRegions [][]int64) ([]directPiece, []directPlacement, [][]int64, int64, error) {
 	bad := errors.New("Plan vocal invalide")
 	fps, ok := parseDirectFPS(fpsText)
@@ -37,7 +39,10 @@ func directTimeline(groups []DubbingParagraph, takes []directVoiceTake, sourceMS
 		start := int64(math.RoundToEven(float64(frames) * 1000 / f))
 		frames += n
 		end := int64(math.RoundToEven(float64(frames) * 1000 / f))
-		if (b-a)*4 < end-start || b-a > (end-start)*4 {
+		if (b-a)*2 < end-start {
+			return 0, 0, errDubbingExcessiveSlowdown
+		}
+		if b-a > (end-start)*4 {
 			return 0, 0, bad
 		}
 		pieces = append(pieces, directPiece{SourceStart: a, SourceEnd: b, OutputStart: start, OutputEnd: end})

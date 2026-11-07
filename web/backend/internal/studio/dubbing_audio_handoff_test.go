@@ -311,6 +311,6 @@ func TestAudioHandoffDurationBoundary(t *testing.T) {
 	receipt.Size, fp.Size = 1, 1
 	receipt.Samples++
 	if _, err := client.audioHandoff(context.Background(), "remote", false, fp, sha, maxDubbingOutputSamples+1); err == nil {
-		t.Fatal("accepted output over eight hours")
+		t.Fatal("accepted output over four hours")
 	}
 }

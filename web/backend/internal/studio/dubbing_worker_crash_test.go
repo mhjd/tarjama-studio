@@ -31,6 +31,31 @@ type unavailableWorkerExecutor struct{}
 
 type accessDeniedWorkerExecutor struct{}
 
+type excessiveSlowWorkerExecutor struct{}
+
+func (excessiveSlowWorkerExecutor) Prepare(context.Context, DubbingWork) (PreparedDubbingUnit, error) {
+	return nil, errDubbingExcessiveSlowdown
+}
+
+func TestDubbingWorkerExplainsExcessiveSlowdown(t *testing.T) {
+	ctx := context.Background()
+	s, owner, p, _, _ := pinFixture(t)
+	w := pinDubbingWork(t, s, owner, p)
+	if _, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs SET lease_until=now()-interval '1 second' WHERE id=$1`, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	worker := DubbingWorker{Store: s, Executor: excessiveSlowWorkerExecutor{}, Heartbeat: time.Second}
+	worked, err := worker.Once(ctx)
+	if !worked || !errors.Is(err, errDubbingExcessiveSlowdown) {
+		t.Fatal("slowdown not reported", err)
+	}
+	var state, message string
+	var units int
+	if err = s.DB.QueryRow(ctx, `SELECT state,message,(SELECT count(*) FROM dubbing_units WHERE job_id=$1) FROM dubbing_jobs WHERE id=$1`, w.ID).Scan(&state, &message, &units); err != nil || state != "failed" || message != errDubbingExcessiveSlowdown.Error() || units != 0 {
+		t.Fatal("failure message or state incorrect", state, message, units, err)
+	}
+}
+
 func (accessDeniedWorkerExecutor) Prepare(context.Context, DubbingWork) (PreparedDubbingUnit, error) {
 	return nil, brokerError(403)
 }

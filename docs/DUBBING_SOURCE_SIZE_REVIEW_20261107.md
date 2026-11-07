@@ -1,5 +1,7 @@
 # Deux heures en 1080p : limite de source et copies
 
+La candidate de revue conserve cette limite affichée et ce refus ; elle ne lève pas silencieusement le quota. Le contrat proposé ci-dessous est une évolution à qualifier avec l'administrateur, pas une capacité déjà fournie par le pin ou le premier export.
+
 **État : la candidate limite aujourd'hui la source et certains MP4 à 1 Gio ; elle ne garantit donc pas l'acceptation de toute vidéo 1080p de deux heures.** La limite est affichée à l'import et au doublage, et les requêtes d'import de taille connue trop grandes sont rejetées avant modification du projet. Ce plafond concerne des octets sur disque/transférés, distincts des 1 Gio de RAM par traitement vidéo autorisés par le propriétaire. Aucun quota ni protection n'a été modifié.
 
 À durée exacte de 7 200 s, 1 Gio correspond à environ **1,19 Mbit/s au total** en moyenne, audio et conteneur inclus. Une vidéo 1080p peut être plus volumineuse ; la résolution seule ne détermine pas son débit. L'exemple Sirat de 315 186 658 octets pour 3 612,829 s représente environ 0,70 Mbit/s, mais ne prouve pas que la limite couvre les autres conférences. Un fichier de 1 Gio par exemple n'est pas équivalent à deux heures 1080p garanties. La borne source et la taille maximale du premier MP4 sont distinctes du plafond de 8 Gio du rendu doublé.

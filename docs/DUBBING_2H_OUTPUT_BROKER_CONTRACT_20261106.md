@@ -1,5 +1,7 @@
 # Sortie doublée : contrat candidat et besoins administrateur
 
+> **Borne historique remplacée dans la branche de revue** : la candidate actuelle retient 0,5× et 4 h de sortie, avec TAR 1 Gio et FLAC 768 Mio. Les valeurs 0,25×, 8 h, 4 Gio et 3 Gio ci-dessous décrivent l'ancienne proposition et ne sont pas un contrat à installer. Voir [la revue actualisée](DUBBING_RELEASE_CANDIDATE_REVIEW_20261107.md) ; profils et délais restent à qualifier.
+
 Statut : **code candidat testé hors réseau, non construit pour release, non installé et non activé**. La source reste limitée à 7 200 000 ms (2 h). Le propriétaire accepte que la sortie soit plus longue, sans accélérer la voix ni tronquer. Ce document regroupe la demande infrastructure ; aucun plafond administré ni service réel n'a été modifié.
 
 ## Borne et comportement

@@ -280,6 +280,10 @@ func (s *Store) ReconcileDubbingAcknowledgements(ctx context.Context, client *Is
 // FailDubbing prevents an unbounded expensive retry loop. No change is made
 // when a checkpoint was already committed, the lease was lost or cancelled.
 func (s *Store) FailDubbing(ctx context.Context, w DubbingWork) error {
-	_, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='failed',lease='',lease_until=NULL,message='Le doublage a été interrompu.',updated_at=now() WHERE id=$1 AND owner_id=$2 AND project_id=$3 AND state='running' AND lease=$4`, w.ID, w.Owner, w.ProjectID, w.Lease)
+	return s.failDubbing(ctx, w, "Le doublage a été interrompu.")
+}
+
+func (s *Store) failDubbing(ctx context.Context, w DubbingWork, message string) error {
+	_, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='failed',lease='',lease_until=NULL,message=$5,updated_at=now() WHERE id=$1 AND owner_id=$2 AND project_id=$3 AND state='running' AND lease=$4`, w.ID, w.Owner, w.ProjectID, w.Lease, message)
 	return err
 }

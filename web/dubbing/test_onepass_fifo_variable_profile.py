@@ -39,7 +39,7 @@ class VariableFIFOTests(unittest.TestCase):
             too_many = dict(manifest); too_many['parts'] = [{'kind': 'silence', 'samples': 1} for _ in range(1001)]; too_many['output_samples'] = 1001
             (inputs / 'manifest.json').write_text(json.dumps(too_many))
             with self.assertRaises(ValueError): profile.load_manifest()
-            too_long = dict(manifest); too_long['parts'] = [{'kind': 'silence', 'samples': 60*48000} for _ in range(480)] + [{'kind': 'silence', 'samples': 1}]; too_long['output_samples'] = 28800*48000 + 1
+            too_long = dict(manifest); too_long['parts'] = [{'kind': 'silence', 'samples': 60*48000} for _ in range(240)] + [{'kind': 'silence', 'samples': 1}]; too_long['output_samples'] = 14400*48000 + 1
             (inputs / 'manifest.json').write_text(json.dumps(too_long))
             with self.assertRaises(ValueError): profile.load_manifest()
             wrong_hash = dict(manifest); wrong_hash['parts'] = [dict(parts[0], sha256='a'*64)] + parts[1:]

@@ -11,9 +11,9 @@ import onepass_final_profile as common
 
 INPUTS=Path('/inputs')
 OUTPUTS=Path('/outputs')
-MAX_SOURCE=3*1024**3
+MAX_SOURCE=768*1024**2
 MAX_WINDOW=16*1024*1024
-MAX_SAMPLES=28800*48000
+MAX_SAMPLES=14400*48000
 
 
 def main():

@@ -20,6 +20,20 @@ func TestDirectManifestBindsSourceAndRejectsAmbiguity(t *testing.T) {
 	if _, err = validateDirectManifest(raw, p, voice, ass); err != nil {
 		t.Fatal("valid manifest rejected", err)
 	}
+	boundary := m
+	boundary.OutputMS = 8000
+	boundary.Pieces = []directPiece{{SourceStart: 0, SourceEnd: 4000, OutputStart: 0, OutputEnd: 8000}}
+	boundary.Windows = [][]int64{}
+	boundaryRaw, _ := json.Marshal(boundary)
+	if _, err = validateDirectManifest(boundaryRaw, p, voice, ass); err != nil {
+		t.Fatal("half-speed manifest rejected", err)
+	}
+	boundary.OutputMS++
+	boundary.Pieces[0].OutputEnd++
+	boundaryRaw, _ = json.Marshal(boundary)
+	if _, err = validateDirectManifest(boundaryRaw, p, voice, ass); err == nil {
+		t.Fatal("manifest slower than half speed accepted")
+	}
 	m.FPS = "24168000/1008263"
 	rationalRaw, _ := json.Marshal(m)
 	parsed, err := validateDirectManifest(rationalRaw, p, voice, ass)

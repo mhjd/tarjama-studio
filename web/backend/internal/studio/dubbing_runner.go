@@ -244,6 +244,9 @@ func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 		if err := w.Store.ReconcileDubbingAcknowledgements(ctx, w.Broker); err != nil {
 			return false, err
 		}
+		if err := w.Store.reconcileDubbingMemory(ctx, w.Broker); err != nil {
+			return false, err
+		}
 	}
 	work, err := w.Store.ClaimDubbing(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -257,6 +260,13 @@ func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 		heartbeat = 20 * time.Second
 	}
 	err = runDubbingUnit(ctx, w.Store, w.Executor, work, heartbeat)
+	var memoryStop *dubbingMemoryStop
+	if ctx.Err() == nil && errors.As(err, &memoryStop) {
+		return true, w.Store.waitForDubbingMemory(ctx, work, memoryStop)
+	}
+	if ctx.Err() == nil && errors.Is(err, errIsolatedAdmissionWait) {
+		return true, w.Store.deferDubbingAdmission(ctx, work)
+	}
 	var provider *ProviderError
 	accessDenied := errors.Is(err, errIsolatedAccessDenied)
 	transient := (errors.As(err, &provider) && provider.Temporary) || accessDenied

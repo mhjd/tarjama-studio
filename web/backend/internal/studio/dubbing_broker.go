@@ -40,8 +40,8 @@ func validDubbingQwenProfile(profile string) bool {
 }
 
 type dubbingRemote struct {
-	ID, State       string
-	Inputs, Outputs map[string]inputFingerprint
+	ID, State, FinalState, Error string
+	Inputs, Outputs              map[string]inputFingerprint
 }
 type brokerDubbingResult struct {
 	client       *IsolatedClient
@@ -194,6 +194,9 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 		case "succeeded":
 			goto ready
 		case "failed", "cancelled", "expired", "acknowledged":
+			if current.State == "cancelled" && current.Error == "memory_below_threshold" && len(current.Outputs) == 0 {
+				return nil, &dubbingMemoryStop{key: key, remote: op.ID}
+			}
 			return nil, errors.New("Travail de doublage arrêté ou déjà acquitté")
 		default:
 			if dubbingRemotePending(current.State) {

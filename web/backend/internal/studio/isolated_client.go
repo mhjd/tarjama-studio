@@ -165,10 +165,20 @@ func isolatedFailureReason(message string) string {
 	return "unclassified"
 }
 
+var errIsolatedAdmissionWait = errors.New("Admission temporairement indisponible")
+
+type isolatedAdmissionWait struct{}
+
+func (isolatedAdmissionWait) Error() string        { return errIsolatedAdmissionWait.Error() }
+func (isolatedAdmissionWait) Is(target error) bool { return target == errIsolatedAdmissionWait }
+func (isolatedAdmissionWait) Unwrap() error        { return mediaUnavailable() }
+
 var errIsolatedAccessDenied = errors.New("Opération isolée refusée : vérifier profil, accès et limites administrés")
 
 func brokerError(code int) error {
 	switch {
+	case code == 503:
+		return isolatedAdmissionWait{}
 	case code == 429 || code >= 500:
 		return mediaUnavailable()
 	case code == 409:

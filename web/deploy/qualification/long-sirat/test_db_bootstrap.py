@@ -9,7 +9,7 @@ import uuid
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURE = pathlib.Path("/srv/vps-storage/tts-release-build-20261105/voice-review-20261105/long-sirat-fixture-v2-20261106")
 PG = "sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
-WEB = "sha256:10894ea2db9936237061e1f385d238541abf066f6a9d0881cc8acc129f29b785"
+WEB = "sha256:17887f6158f6105643b8f3da2cc0eb69a0601106d1c5186e06f9548e9b6d1470"
 SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
 
 def main():

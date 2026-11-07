@@ -31,11 +31,11 @@ class LongManifestTests(unittest.TestCase):
         containers = {c["name"]: c for c in pod["spec"]["containers"]}
         dub_env = {item["name"]: item.get("value") for item in containers["dubbing-worker"]["env"]}
         self.assertEqual(dub_env["TARJAMA_DUBBING_QWEN_PROFILE"], "tarjama-tts-qwen-4cpu-v1")
-        self.assertEqual(containers["web"]["image"], "preview.local/atelier/dubbing-web-long@sha256:10894ea2db9936237061e1f385d238541abf066f6a9d0881cc8acc129f29b785")
+        self.assertEqual(containers["web"]["image"], "preview.local/atelier/dubbing-web-recovery-75847f7@sha256:17887f6158f6105643b8f3da2cc0eb69a0601106d1c5186e06f9548e9b6d1470")
         for name in ("worker", "dubbing-worker"):
-            self.assertEqual(containers[name]["image"], "preview.local/atelier/dubbing-worker-long@sha256:466e6ba306d5343f87a4536cde0b826405d8069a051a0dc8b3ecdfbb5d387eb3")
+            self.assertEqual(containers[name]["image"], "preview.local/atelier/dubbing-worker-recovery-75847f7@sha256:c9e1fadcff29e9c4847347fb212cbca9bdbe6e895ad7efe49b59f55816ebdf9d")
         for name in ("web", "worker", "dubbing-worker", "migrate"):
-            self.assertIn("b0096c75568a1afa1672d9ca06248ff493af7257de3d1aefe8f61f5c4e73a92b", " ".join(containers[name]["command"]))
+            self.assertIn("0c2e425aace459d88ca6683c42d8de57133a57832648d122017a30836bac7c2c", " ".join(containers[name]["command"]))
         self.assertIn("ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc", " ".join(containers["media"]["command"]))
         for c in pod["spec"]["containers"]:
             self.assertTrue(c["securityContext"]["readOnlyRootFilesystem"])

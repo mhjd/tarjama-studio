@@ -135,7 +135,7 @@ def main():
         if not entry.get("state", {}).get("running") or image_id not in (reference, reference.split("@", 1)[1]): raise RuntimeError("candidate image runtime identity unconfirmed: " + name)
     # crictl queries the local K3s node; run this script on the node hosting
     # the pod, and verify its actual placement as part of the preflight.
-    for reference, expected_config in ((manifest.WEB, "sha256:d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e"), (manifest.WORKER, "sha256:6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0")):
+    for reference, expected_config in ((manifest.WEB, "sha256:c3b877ba5a1cc63e75736c717f93c32c1d5e155c40741aa2956441c9b1b6db59"), (manifest.WORKER, "sha256:c90a40d5d471b661b9c0b035e1cd4d4a5f877b9c0fd92bc12001b25010c7904a")):
         result = subprocess.run(["k3s", "crictl", "inspecti", reference], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if result.returncode: raise RuntimeError("CRI image inspection failed: " + reference)
         try:

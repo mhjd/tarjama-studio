@@ -66,7 +66,7 @@ class ExecuteTests(unittest.TestCase):
         def run_subprocess(cmd, **kwargs):
             from subprocess import CompletedProcess
             if cmd[:3] == ["k3s", "crictl", "inspecti"]:
-                sha = "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e" if cmd[3] == manifest.WEB else "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"
+                sha = "c3b877ba5a1cc63e75736c717f93c32c1d5e155c40741aa2956441c9b1b6db59" if cmd[3] == manifest.WEB else "c90a40d5d471b661b9c0b035e1cd4d4a5f877b9c0fd92bc12001b25010c7904a"
                 if self.bad_config: sha = "a" * 64
                 return CompletedProcess(cmd, 0, stdout=json.dumps({"status":{"id":"sha256:"+sha}}), stderr="")
             context_pos = cmd.index("--context")
@@ -84,7 +84,7 @@ class ExecuteTests(unittest.TestCase):
         def run_subprocess(cmd, **kwargs):
             from subprocess import CompletedProcess
             if cmd[:3] == ["k3s", "crictl", "inspecti"]:
-                sha = "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e" if cmd[3] == manifest.WEB else "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"
+                sha = "c3b877ba5a1cc63e75736c717f93c32c1d5e155c40741aa2956441c9b1b6db59" if cmd[3] == manifest.WEB else "c90a40d5d471b661b9c0b035e1cd4d4a5f877b9c0fd92bc12001b25010c7904a"
                 if self.bad_config: sha = "a" * 64
                 return CompletedProcess(cmd, 0, stdout=json.dumps({"status":{"id":"sha256:"+sha}}), stderr="")
             i = cmd.index("--context")
@@ -125,7 +125,7 @@ class ExecuteTests(unittest.TestCase):
         def run_subprocess(cmd, **kwargs):
             from subprocess import CompletedProcess
             if cmd[:3] == ["k3s", "crictl", "inspecti"]:
-                sha = "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e" if cmd[3] == manifest.WEB else "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"
+                sha = "c3b877ba5a1cc63e75736c717f93c32c1d5e155c40741aa2956441c9b1b6db59" if cmd[3] == manifest.WEB else "c90a40d5d471b661b9c0b035e1cd4d4a5f877b9c0fd92bc12001b25010c7904a"
                 if self.bad_config: sha = "a" * 64
                 return CompletedProcess(cmd, 0, stdout=json.dumps({"status":{"id":"sha256:"+sha}}), stderr="")
             i = cmd.index("--context")
@@ -139,7 +139,7 @@ class ExecuteTests(unittest.TestCase):
         def run_subprocess(cmd, **kwargs):
             from subprocess import CompletedProcess
             if cmd[:3] == ["k3s", "crictl", "inspecti"]:
-                sha = "d94fea45979305826dc63d75a148b7be0413005ae4a06477b3b0d6f5a9dd4c9e" if cmd[3] == manifest.WEB else "6e062043f5b80953475d36af476cdf756b4f7e8bf74b0b8de182f74635d765b0"
+                sha = "c3b877ba5a1cc63e75736c717f93c32c1d5e155c40741aa2956441c9b1b6db59" if cmd[3] == manifest.WEB else "c90a40d5d471b661b9c0b035e1cd4d4a5f877b9c0fd92bc12001b25010c7904a"
                 if self.bad_config: sha = "a" * 64
                 return CompletedProcess(cmd, 0, stdout=json.dumps({"status":{"id":"sha256:"+sha}}), stderr="")
             i = cmd.index("--context")

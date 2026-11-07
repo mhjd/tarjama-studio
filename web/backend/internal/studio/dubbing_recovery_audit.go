@@ -29,9 +29,19 @@ type recoveryAudit struct {
 // rows and snapshot under a consistent read-only database snapshot; this does
 // not itself prove pin status, recipe provenance or eligibility for requeue.
 func auditCancelledTakes(w DubbingWork, oldPin, root string, rows []recoveryCheckpoint) (recoveryAudit, error) {
+	return auditRecoveryTakes(w, map[string]bool{oldPin: true}, root, rows)
+}
+
+// acceptedPins must be constructed from locked, verified database records.
+func auditRecoveryTakes(w DubbingWork, acceptedPins map[string]bool, root string, rows []recoveryCheckpoint) (recoveryAudit, error) {
 	var out recoveryAudit
-	if !isDirectDubbingRecipe(w.Recipe) || !pinIDPattern.MatchString(oldPin) || len(w.Paragraphs) == 0 || len(rows) > 2*len(w.Paragraphs) {
+	if !isDirectDubbingRecipe(w.Recipe) || len(acceptedPins) == 0 || len(w.Paragraphs) == 0 || len(rows) > 2*len(w.Paragraphs) {
 		return out, ErrConflict
+	}
+	for pin := range acceptedPins {
+		if !pinIDPattern.MatchString(pin) {
+			return out, ErrConflict
+		}
 	}
 	identity := w
 	identity.Ordinal, identity.Phase = 0, "synthesize"
@@ -53,7 +63,7 @@ func auditCancelledTakes(w DubbingWork, oldPin, root string, rows []recoveryChec
 			return recoveryAudit{}, errors.New("checkpoints non contigus")
 		}
 		p, cp := w.Paragraphs[ordinal], row.Checkpoint
-		if cp.SourcePinID != oldPin || !validSHA(cp.ArtifactSHA256) || cp.AudioMS <= 0 || cp.SourceMS != p.End-p.Start || cp.TextChars != utf8.RuneCountInString(p.Text) {
+		if !acceptedPins[cp.SourcePinID] || !validSHA(cp.ArtifactSHA256) || cp.AudioMS <= 0 || cp.SourceMS != p.End-p.Start || cp.TextChars != utf8.RuneCountInString(p.Text) {
 			return recoveryAudit{}, errors.New("identité de checkpoint incohérente")
 		}
 		prev := w

@@ -1,0 +1,19 @@
+# Candidate privée : reprise après garde mémoire
+
+Cette branche ne modifie ni le pilote `c259821`, ni la production. La commande préparée est réservée à `APP_MODE=test` et à la base `qualification`, schéma `test_<32 hex>` ; elle ne démarre aucun worker :
+
+```text
+tarjama dubbing-memory-recovery-qualification --confirmed-private-copy <job-hex32> <jeton-hex32> /journal/checkpoints
+```
+
+Elle exige une copie cohérente et privée de la base et du journal, des workers fermés, la migration **019 appliquée à cette seule copie**, un pin du job `committed` cohérent en base et au GET mTLS, l'original réussi, un bail absent, des checkpoints acquittés, contigus et relus par SHA, et un reçu de l'opération interrompue précisément `acknowledged` / `final_state=cancelled` / `error=memory_below_threshold`, sans sortie. Une annulation utilisateur reste refusée ; un état local `cancelled` n'est accepté que s'il porte le marqueur explicite `Garde mémoire confirmé`. L'incident rapporté est `failed`. Ne jamais modifier la base ou le reçu pour contourner un refus.
+
+La transaction sérialisable verrouille job/projet et écrit une nouvelle tentative dans `dubbing_memory_retries` avant remise en file. Les identités historiques, dont la première reprise à l'ordinal 34, restent distinctes ; le worker charge les jetons par ordinal/phase, y compris lors de l'assemblage. Les pins historiques ne sont acceptés qu'avec identité source identique et provenance enregistrée. Une seconde requête portant le même jeton est idempotente ; un autre jeton après préparation est refusé. L'ancien journal et les fichiers de checkpoint ne sont ni écrits ni renommés.
+
+Tests PostgreSQL jetables et courtier simulé : états `failed` et `cancelled` marqué, refus d'annulation utilisateur/autre cause, pin distant retiré ou pin actif absent, bail actif, génération périmée, répétition de requête avant et après checkpoint, préservation des anciennes clés et empreintes. Ils ne prouvent ni le format réel complet du reçu mTLS ni l'absence de course avec un retrait externe du pin. Avant une revue administrative, préserver la base/journal d'origine, vérifier les reçus et leur schéma exact, obtenir une copie indépendante, fermer les workers et exclure toute opération de retrait sur le pin. Si le pin réel est déjà `retired` ou en cours de retrait, cette candidate refuse : une procédure distincte de repin scellé et transactionnel est encore nécessaire. Vérifier aussi le premier MP4 et l'ancien journal avec les outils du banc avant toute décision. Aucune instruction de relance Sirat n'est donnée ici.
+
+## Mesure mémoire préalable à un profil ajusté
+
+Sur une seule prise représentative et un créneau séparé, l'administrateur identifie le cgroup exact Qwen ainsi que ses parents et les autres charges. Relever, en lecture seule, `memory.current`, `memory.peak`, `memory.stat` (anon/file), `memory.events` et `memory.max` de chaque cgroup pertinent, ainsi que `MemAvailable` hôte, les compteurs de garde et les événements/horodatages courtier. Conserver les unités en octets ; échantillonner l'hôte et `memory.current` suffisamment vite pour éclairer les variations, et utiliser `memory.peak` pour les maxima entre échantillons. Ne pas remettre à zéro un compteur d'un cgroup partagé ni changer les limites. Mesurer aussi charge concurrente, durée et longueur de la prise, avant/après et nettoyage.
+
+Comparer ensuite, sous les mêmes conditions bornées, un profil administrateur distinct à 2 CPU avec celui à 4 CPU et, seulement si pertinent, une configuration modèle/batch différente. Mesurer le **pic effectif** et écouter la sortie : diminuer les CPU ne garantit pas une baisse de mémoire. Ne choisir un profil ajusté qu'après marge de `MemAvailable` et qualité démontrées, sous le garde existant. La mesure précédente à 3,805 GB échantillonnés n'exclut pas un creux inférieur au seuil de 3,5 Gio entre deux relevés. Aucun benchmark ni profil nouveau n'est lancé par cette note.

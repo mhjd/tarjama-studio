@@ -21,6 +21,11 @@ type DubbingWork struct {
 	Phase                                               string
 	RecoveryOrdinal                                     int
 	RecoveryPhase, RecoveryToken                        string
+	MemoryRetryTokens                                   map[recoveryUnit]string
+}
+type recoveryUnit struct {
+	Ordinal int
+	Phase   string
 }
 type DubbingCheckpoint struct {
 	ArtifactSHA256 string `json:"artifact_sha256"`
@@ -91,6 +96,30 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 	}
 	if err == nil && (!pinIDPattern.MatchString(work.RecoveryToken) || work.RecoveryOrdinal < 0 || work.RecoveryOrdinal >= len(work.Paragraphs) || (work.RecoveryPhase != "synthesize" && work.RecoveryPhase != "align")) {
 		return work, ErrConflict
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (ordinal,phase) ordinal,phase,retry_token FROM dubbing_memory_retries WHERE job_id=$1 ORDER BY ordinal,phase,attempt DESC`, work.ID)
+	if err != nil {
+		return work, err
+	}
+	work.MemoryRetryTokens = make(map[recoveryUnit]string)
+	for rows.Next() {
+		var unit recoveryUnit
+		var token string
+		if err = rows.Scan(&unit.Ordinal, &unit.Phase, &token); err != nil {
+			break
+		}
+		if unit.Ordinal < 0 || unit.Ordinal >= len(work.Paragraphs) || (unit.Phase != "synthesize" && unit.Phase != "align") || !pinIDPattern.MatchString(token) {
+			err = ErrConflict
+			break
+		}
+		work.MemoryRetryTokens[unit] = token
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return work, err
 	}
 	work.Lease = id()
 	_, err = tx.Exec(ctx, "UPDATE dubbing_jobs SET state='running',lease=$2,lease_until=now()+interval '2 minutes',message='',updated_at=now() WHERE id=$1", work.ID, work.Lease)

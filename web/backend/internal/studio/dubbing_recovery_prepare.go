@@ -56,9 +56,13 @@ func (s *Store) prepareCancelledRecovery(ctx context.Context, client *IsolatedCl
 		Project    Project            `json:"project"`
 		Paragraphs []DubbingParagraph `json:"paragraphs"`
 	}
-	if json.Unmarshal(snapshotRaw, &snapshot) != nil { return empty, ErrConflict }
+	if json.Unmarshal(snapshotRaw, &snapshot) != nil {
+		return empty, ErrConflict
+	}
 	paragraphs, err := dubbingParagraphs(current.Segments)
-	if err != nil || !reflect.DeepEqual(snapshot.Paragraphs, paragraphs) || snapshot.Project.ID != w.ProjectID || snapshot.Project.Version != w.Version || snapshot.Project.Generation != w.Generation || snapshot.Project.Media != current.Media || !reflect.DeepEqual(snapshot.Project.MediaIdentity, current.MediaIdentity) { return empty, ErrConflict }
+	if err != nil || !reflect.DeepEqual(snapshot.Paragraphs, paragraphs) || snapshot.Project.ID != w.ProjectID || snapshot.Project.Version != w.Version || snapshot.Project.Generation != w.Generation || snapshot.Project.Media != current.Media || !reflect.DeepEqual(snapshot.Project.MediaIdentity, current.MediaIdentity) {
+		return empty, ErrConflict
+	}
 	w.Project, w.Paragraphs = current, snapshot.Paragraphs
 	var previousToken string
 	var previousOrdinal int
@@ -166,7 +170,7 @@ func (s *Store) recoveryAllowsHistoricalPin(ctx context.Context, w DubbingWork, 
 		return false
 	}
 	var ok bool
-	err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dubbing_recoveries r JOIN dubbing_jobs d ON d.id=r.job_id JOIN projects p ON p.id=d.project_id AND p.owner_id=d.owner_id JOIN source_pin_operations old ON old.key=r.original_pin JOIN source_pin_operations fresh ON fresh.key=$3 WHERE r.job_id=$1 AND r.original_pin=$2 AND r.owner_id=$4 AND r.project_id=$5 AND r.source_version=$6 AND r.generation=$7 AND d.state='running' AND d.lease=$8 AND d.lease_until>now() AND old.state='retired' AND fresh.state='committed' AND old.job_id=d.id AND fresh.job_id=d.id AND old.owner_id=d.owner_id AND fresh.owner_id=d.owner_id AND old.project_id=d.project_id AND fresh.project_id=d.project_id AND old.media=fresh.media AND old.size=fresh.size AND old.sha256=fresh.sha256 AND old.sha256=r.source_sha256 AND fresh.sha256=p.document->'media_identity'->>'sha256' AND old.source_version=r.source_version AND fresh.source_version=r.source_version AND old.generation=r.generation AND fresh.generation=r.generation AND (p.document->>'version')::bigint=r.source_version AND (p.document->>'generation')::bigint=r.generation)`, w.ID, oldPin, newPin, w.Owner, w.ProjectID, w.Version, w.Generation, w.Lease).Scan(&ok)
+	err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dubbing_jobs d JOIN projects p ON p.id=d.project_id AND p.owner_id=d.owner_id JOIN source_pin_operations old ON old.key=$2 JOIN source_pin_operations fresh ON fresh.key=$3 WHERE d.id=$1 AND (EXISTS(SELECT 1 FROM dubbing_recoveries r WHERE r.job_id=d.id AND r.original_pin=old.key AND r.owner_id=d.owner_id AND r.project_id=d.project_id AND r.source_version=d.source_version AND r.generation=d.generation AND r.source_sha256=old.sha256) OR EXISTS(SELECT 1 FROM dubbing_memory_retries mr WHERE mr.job_id=d.id AND mr.pin_id=old.key)) AND d.owner_id=$4 AND d.project_id=$5 AND d.source_version=$6 AND d.generation=$7 AND d.state='running' AND d.lease=$8 AND d.lease_until>now() AND old.state='retired' AND fresh.state='committed' AND old.job_id=d.id AND fresh.job_id=d.id AND old.owner_id=d.owner_id AND fresh.owner_id=d.owner_id AND old.project_id=d.project_id AND fresh.project_id=d.project_id AND old.media=fresh.media AND old.size=fresh.size AND old.sha256=fresh.sha256 AND fresh.sha256=p.document->'media_identity'->>'sha256' AND old.source_version=d.source_version AND fresh.source_version=d.source_version AND old.generation=d.generation AND fresh.generation=d.generation AND (p.document->>'version')::bigint=d.source_version AND (p.document->>'generation')::bigint=d.generation)`, w.ID, oldPin, newPin, w.Owner, w.ProjectID, w.Version, w.Generation, w.Lease).Scan(&ok)
 	return err == nil && ok
 }
 

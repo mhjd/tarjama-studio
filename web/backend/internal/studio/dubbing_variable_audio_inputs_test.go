@@ -63,8 +63,8 @@ func TestVariableAudioInputsTwoHoursAndSilence(t *testing.T) {
 	}
 }
 
-func TestVariableAudioEightHourBoundary(t *testing.T) {
-	batches := make([]audioBatch, 480)
+func TestVariableAudioFourHourBoundary(t *testing.T) {
+	batches := make([]audioBatch, int(maxDubbingOutputMS/60000))
 	paths := make([]string, len(batches))
 	identities := make([]inputFingerprint, len(batches))
 	for i := range batches {

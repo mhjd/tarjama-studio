@@ -34,6 +34,10 @@ func TestLongVADWindowsPreserveBoundariesAndSilence(t *testing.T) {
 	if _, err = planLongVADWindows(maxDubbingOutputMS + 1); err == nil {
 		t.Fatal("above 4 hours")
 	}
+	fourHours, err := planLongVADWindows(maxDubbingOutputMS)
+	if err != nil || len(fourHours) == 0 || fourHours[len(fourHours)-1].CoreEndMS != maxDubbingOutputMS {
+		t.Fatal("four-hour voice not covered", err)
+	}
 	long, err := planLongVADWindows(7200000)
 	if err != nil {
 		t.Fatal(err)

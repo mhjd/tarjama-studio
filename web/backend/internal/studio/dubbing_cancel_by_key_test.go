@@ -19,6 +19,7 @@ func TestDubbingCancelByKeyReceipts(t *testing.T) {
 	}{
 		{"no job", 200, `{"fence":"closed"}`, true},
 		{"job closing", 200, `{"key":"` + key + `","fence":"closed","job_id":"abc","job_state":"running"}`, true},
+		{"job cancelling", 200, `{"fence":"closed","job_id":"abc","job_state":"cancelling"}`, true},
 		{"job acknowledged", 200, `{"fence":"closed","job_id":"abc","job_state":"acknowledged"}`, true},
 		{"wrong key", 200, `{"key":"dub-` + strings.Repeat("b", 64) + `","fence":"closed"}`, false},
 		{"no fence", 200, `{"fence":"open"}`, false},
@@ -81,7 +82,7 @@ func TestDubbingKeyFenceReconciliation(t *testing.T) {
 				switch {
 				case r.URL.Path == "/v1/jobs/cancel-by-key":
 					if hasJob {
-						json.NewEncoder(out).Encode(map[string]string{"fence": "closed", "job_id": remote, "job_state": "cancelled"})
+						json.NewEncoder(out).Encode(map[string]string{"fence": "closed", "job_id": remote, "job_state": "cancelling"})
 					} else {
 						json.NewEncoder(out).Encode(map[string]string{"fence": "closed"})
 					}

@@ -23,7 +23,7 @@ Dans un pod privé restricted, sans worker public, PostgreSQL jetable en sidecar
 Variables nécessaires : `TARJAMA_ADMISSION_LIVE=private-synthetic-broker-and-db`, `APP_MODE=test`, `TEST_DATABASE_URL` pointant sur le sidecar jetable, `TARJAMA_ADMISSION_BROKER_URL=https://10.42.0.1:40007`, `TARJAMA_ADMISSION_SYNTHETIC_PROFILE` (nom fourni par l’administrateur), et les chemins montés `TARJAMA_ADMISSION_TOKEN_FILE`, `TARJAMA_ADMISSION_CA_FILE`, `TARJAMA_ADMISSION_CERT_FILE`, `TARJAMA_ADMISSION_KEY_FILE`. Commande du binaire compilé :
 
 ```sh
-./dubbing-admission-nohooks.test -test.run '^TestDubbingAdmissionPrivateMTLS$' -test.v -test.timeout 120s
+./dubbing-admission-nohooks-cancelling.test -test.run '^TestDubbingAdmissionPrivateMTLS$' -test.v -test.timeout 120s
 ```
 
 Le test crée uniquement un schéma `test_<identifiant>` dans la base jetable, le supprime à la fin, et vérifie 503, même clé/même ID, tombe rejouée, 409 tardif, fin/ACK du job staging, ainsi que la présence des migrations en base jetable. Le timeout de capacité, l’ACK, la nouvelle clé et la conservation des checkpoints sont testés séparément en Go sur courtier simulé et PostgreSQL jetable. Il ferme ses clés de courtier en fin de test ; conserver le journal et réconcilier les clés si le test est tué ou si le nettoyage échoue. Pas de création de job Tarjama utilisateur, pas de montage de la bibliothèque atelier.
@@ -34,3 +34,5 @@ Le test crée uniquement un schéma `test_<identifiant>` dans la base jetable, l
 Binaire prêt sur l'annexe : `/srv/vps-storage/tts-release-build-20261105/dubbing-admission-nohooks.test`, mode 0755, SHA256 `37e673e08a429c752984ceb4e38e0d332339d0ffe9e0b191e45319e2a56862e6`. Le binaire précédent est conservé pour les preuves, mais correspond au protocole abandonné des trois profils et ne doit pas servir à cet essai. Le test réel est préparé, pas encore exécuté.
 
 Le seuil forcé doit s'appliquer au profil Qwen de qualification sans refuser le profil synthétique utilisé ensuite ; sinon prévoir deux phases administrateur séparées. Le chemin annexe est monté `noexec` : le binaire ne peut pas y être lancé directement et doit être incorporé à l'image de test privée ou placé dans un montage exécutable autorisé.
+
+Après le retour du courtier réel, `job_state=cancelling` est reconnu comme transitoire : la tombe n'est pas confondue avec la fin du job, qui doit toujours être suivie et acquittée. Tests ciblés PostgreSQL/courtier simulé réussis. Binaire corrigé pour le rejeu : `/srv/vps-storage/tts-release-build-20261105/dubbing-admission-nohooks-cancelling.test`, mode 0755, SHA256 `e88fb0f9e3c85fe5d91c49623b99887e52ed4091b35ea5af6295a810e0fdf2a2`. Il remplace pour le rejeu le binaire nohooks précédent, conservé comme preuve. Annexe `noexec` : incorporer à l'image privée ou utiliser un montage exécutable autorisé.

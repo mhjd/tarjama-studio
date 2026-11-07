@@ -337,7 +337,7 @@ func validateBrokerAlignment(raw []byte, text string, audioMS int64) error {
 // may be treated as a failed job or acknowledged before terminal success.
 func dubbingRemotePending(state string) bool {
 	switch state {
-	case "staging", "queued", "starting", "running", "collecting", "cleaning":
+	case "staging", "queued", "starting", "running", "cancelling", "collecting", "cleaning":
 		return true
 	default:
 		return false

@@ -286,6 +286,9 @@ func TestAudioHandoffCommitFencesProjectAndLease(t *testing.T) {
 }
 
 func TestAudioHandoffDurationBoundary(t *testing.T) {
+	if maxHandoffFLAC != 768<<20 || directVoiceLimit != maxHandoffFLAC || vadInputLimit != maxHandoffFLAC {
+		t.Fatal("voice size limits do not match the qualified broker")
+	}
 	sha := strings.Repeat("a", 64)
 	fp := inputFingerprint{Size: 1, SHA256: sha}
 	receipt := audioHandoffReceipt{JobID: "remote", Name: "remote.flac", Size: 1, SHA256: sha, ManifestSHA256: sha, Samples: maxDubbingOutputSamples}
@@ -303,7 +306,7 @@ func TestAudioHandoffDurationBoundary(t *testing.T) {
 	receipt.Size++
 	fp.Size++
 	if _, err := client.audioHandoff(context.Background(), "remote", false, fp, sha, maxDubbingOutputSamples); err == nil {
-		t.Fatal("accepted output over three GiB")
+		t.Fatal("accepted output over 768 MiB")
 	}
 	receipt.Size, fp.Size = 1, 1
 	receipt.Samples++

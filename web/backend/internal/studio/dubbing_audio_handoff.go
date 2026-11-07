@@ -12,7 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const maxHandoffFLAC = int64(3 << 30)
+// Current qualified broker profiles accept at most 768 MiB of final voice.
+const maxHandoffFLAC = int64(768 << 20)
 
 type audioHandoffReceipt struct {
 	JobID          string `json:"job_id"`

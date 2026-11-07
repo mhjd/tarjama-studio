@@ -18,7 +18,7 @@ import (
 )
 
 const dubbingVADProfile = "tarjama-tts-vad-long-test-v1"
-const vadInputLimit = int64(3 << 30)
+const vadInputLimit = maxHandoffFLAC
 const vadOutputLimit = int64(2 << 20)
 
 type VADResult struct {

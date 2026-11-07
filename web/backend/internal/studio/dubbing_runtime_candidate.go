@@ -40,6 +40,9 @@ func LoadDubbingRuntimeCandidate() (DubbingRuntimeCandidate, error) {
 	default:
 		return DubbingRuntimeCandidate{}, errors.New("Configuration du retrait sécurisé invalide")
 	}
+	if os.Getenv("APP_MODE") == "production" && (cfg.QwenProfile == "" || !cfg.SafePinRetirement) {
+		return DubbingRuntimeCandidate{}, errors.New("Le profil vocal et le retrait sécurisé doivent être configurés explicitement")
+	}
 	if (cfg.Address == "") == (cfg.Socket == "") {
 		return DubbingRuntimeCandidate{}, errors.New("Adresse de doublage invalide")
 	}

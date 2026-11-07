@@ -61,6 +61,7 @@ func TestDubbingCandidateDirectoryRejectsSymlink(t *testing.T) {
 }
 
 func TestDubbingRuntimeRequiresExplicitCompleteConfiguration(t *testing.T) {
+	t.Setenv("APP_MODE", "test")
 	t.Setenv("TARJAMA_DUBBING_WORKER_EXPLICIT", "")
 	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
 		t.Fatal("worker enabled by default")
@@ -88,7 +89,9 @@ func TestDubbingRuntimeRequiresExplicitCompleteConfiguration(t *testing.T) {
 	candidate := newDubbingWorkerCandidateWithClient(nil, DubbingRuntimeCandidate{QwenProfile: "tarjama-tts-qwen-4cpu-v1"}, nil)
 	router := candidate.Executor.(DubbingExecutorRouter)
 	models := router.Models.(pinnedDubbingModels).Models.(*BrokerDubbingExecutor)
-	if models.QwenProfile != "tarjama-tts-qwen-4cpu-v1" { t.Fatal("alternate profile not wired to executor") }
+	if models.QwenProfile != "tarjama-tts-qwen-4cpu-v1" {
+		t.Fatal("alternate profile not wired to executor")
+	}
 	t.Setenv("TARJAMA_DUBBING_QWEN_PROFILE", "../../untrusted")
 	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
 		t.Fatal("invalid alternate profile accepted")
@@ -103,6 +106,19 @@ func TestDubbingRuntimeRequiresExplicitCompleteConfiguration(t *testing.T) {
 		t.Fatal("invalid safe pin option accepted")
 	}
 	t.Setenv("TARJAMA_DUBBING_SAFE_PIN_RETIREMENT", "")
+	t.Setenv("APP_MODE", "production")
+	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
+		t.Fatal("production accepted implicit profile or unsafe retirement")
+	}
+	t.Setenv("TARJAMA_DUBBING_QWEN_PROFILE", "tarjama-tts-qwen-4cpu-v1")
+	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
+		t.Fatal("production accepted unsafe retirement")
+	}
+	t.Setenv("TARJAMA_DUBBING_SAFE_PIN_RETIREMENT", "1")
+	if _, err := LoadDubbingRuntimeCandidate(); err != nil {
+		t.Fatal("explicit production settings rejected", err)
+	}
+	t.Setenv("APP_MODE", "test")
 	t.Setenv("TARJAMA_DUBBING_BROKER_SOCKET", filepath.Join(dir, "socket"))
 	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
 		t.Fatal("ambiguous broker accepted")

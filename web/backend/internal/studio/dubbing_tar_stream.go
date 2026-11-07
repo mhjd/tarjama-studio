@@ -11,7 +11,7 @@ import (
 	"syscall"
 )
 
-const maxDubbingPartsTar = int64(4 << 30)
+const maxDubbingPartsTar = int64(1 << 30)
 
 type tarContextReader struct {
 	ctx    context.Context

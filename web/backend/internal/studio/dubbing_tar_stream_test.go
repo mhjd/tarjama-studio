@@ -17,6 +17,9 @@ import (
 )
 
 func TestStreamDubbingPartsTarDeterministicAndBounded(t *testing.T) {
+	if maxDubbingPartsTar != 1<<30 {
+		t.Fatal("TAR limit does not match the qualified broker")
+	}
 	root := t.TempDir()
 	files := map[string]string{}
 	plan := variableAudioManifest{Version: 2, SampleRate: 48000, OutputSamples: 120000}

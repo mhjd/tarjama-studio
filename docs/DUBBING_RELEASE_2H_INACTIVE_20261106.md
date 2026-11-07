@@ -1,5 +1,7 @@
 # Recette de release inactive — objectif source jusqu'à deux heures
 
+> **Inventaire historique supersédé.** Les digests `aec6a29` et les limites détaillés ci-dessous ne représentent pas la candidate en cours. Voir [la revue corrigée](DUBBING_RELEASE_CANDIDATE_REVIEW_20261107.md). Aucun nouveau digest de release n'est encore construit ou qualifié ; ne pas appliquer cette ancienne recette.
+
 **Pour revue uniquement : aucune migration réelle, mise en service ou activation n'est autorisée.** Le propriétaire demande une première release acceptant les sources jusqu'à 7 200 000 ms ; aucune release limitée à dix minutes n'est prévue. **Les images disponibles ne satisfont pas encore complètement cet objectif** : la durée de sortie après adaptation est aussi plafonnée à deux heures. Le test ciblé `TestTwoHourSourceMayExceedCurrentOutputLimit` démontre qu'une source de deux heures et un plan vocal valides peuvent produire une sortie plus longue et être refusés. Cette limite doit être levée et qualifiée avec le courtier avant publication, pas masquée par une promesse d'interface.
 
 Ce document complète [la recette inactive et son retour arrière](DUBBING_DERIVED_INACTIVE_RELEASE_20261105.md) et [le pilote privé Sirat](DUBBING_LONG_SIRAT_90MIN_20261106.md). Il ne remplace pas la recette réelle administrée : les noms des objets K3s, secrets, volumes, endpoint du courtier permanent et ses images ne sont pas connus ici et ne doivent pas être inventés.

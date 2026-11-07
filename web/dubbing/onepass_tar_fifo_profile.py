@@ -13,8 +13,8 @@ import onepass_final_profile as common
 
 INPUTS = Path('/inputs')
 OUTPUTS = Path('/outputs')
-MAX_TAR = 4 * 1024**3
-MAX_OUTPUT = 3 * 1024**3
+MAX_TAR = 1024**3
+MAX_OUTPUT = 768 * 1024**2
 MAX_SAMPLES = 28800 * 48000
 MAX_PARTS = 1000
 

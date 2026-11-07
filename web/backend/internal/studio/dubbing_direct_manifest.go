@@ -12,7 +12,7 @@ import (
 )
 
 const directManifestLimit = 2 << 20
-const directVoiceLimit = 3 << 30
+const directVoiceLimit = maxHandoffFLAC
 const directASSLimit = 4 << 20
 
 var directFPSPattern = regexp.MustCompile(`^[0-9]{1,10}(/[0-9]{1,10})?$`)

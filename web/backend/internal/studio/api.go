@@ -462,10 +462,6 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		apiError(w, errors.New("Le doublage nécessite les sous-titres français"))
 		return
 	}
-	if b.Dub && b.Quality != "low" {
-		apiError(w, errors.New("La qualification du doublage utilise uniquement le format léger."))
-		return
-	}
 	if (b.Track != "ar" && b.Track != "fr") || (b.Quality != "low" && b.Quality != "high") {
 		apiError(w, errors.New("Export invalide"))
 		return

@@ -1,6 +1,14 @@
 {
   "version": 1,
-  "purpose": "review-only; not a deployable service recipe",
+  "purpose": "historical aec6a29 evidence only; superseded and not a release candidate",
+  "release_eligible": false,
+  "current_release_images": null,
+  "current_release_images_reason": "Rebuild and qualify immutable images from the reviewed release branch; do not reuse these historical digests.",
+  "required_worker_configuration": {
+    "TARJAMA_DUBBING_QWEN_PROFILE": "tarjama-tts-qwen-4cpu-v1",
+    "TARJAMA_DUBBING_SAFE_PIN_RETIREMENT": "1",
+    "note": "The 4 CPU profile is qualified privately only; permanent availability and protections require administrator qualification."
+  },
   "activation": false,
   "application_source_commit": "aec6a29c86bb5c94e96f1fe80f3283458d0f89ff",
   "context_manifest_sha256": "801bcc8c2acf01dc919bf5e0a2304dc712226216fb45d1a8560ef425e123d3db",
@@ -32,7 +40,7 @@
     "runtime_seconds": 114.83
   },
   "notes": [
-    "Immutable OCI aliases were reported qualified with imagePullPolicy Never; verify their availability and actual image IDs on every target node before use.",
+    "Historical OCI aliases and migration evidence refer to aec6a29, not to the long-pilot or a new release build.",
     "Preserve the effective administrative recipe, identity, egress, storage, policies and other services.",
     "Publication, production migration and enablement require a separate instruction."
   ]

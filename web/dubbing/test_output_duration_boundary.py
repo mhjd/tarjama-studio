@@ -35,7 +35,7 @@ class OutputDurationBoundaryTests(unittest.TestCase):
         self.assertFalse(vad.valid_duration(float('nan')))
         self.assertEqual(vad.MAX_FRAMES, 960000)
         self.assertEqual(variable_profile.MAX_SAMPLES, 28800 * 48000)
-        self.assertEqual(tar_profile.MAX_TAR, 4 * 1024**3)
-        self.assertEqual(tar_profile.MAX_OUTPUT, 3 * 1024**3)
+        self.assertEqual(tar_profile.MAX_TAR, 1024**3)
+        self.assertEqual(tar_profile.MAX_OUTPUT, 768 * 1024**2)
 
 if __name__ == '__main__': unittest.main()

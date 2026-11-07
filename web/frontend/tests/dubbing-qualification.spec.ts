@@ -38,6 +38,15 @@ for (const width of [393, 1440]) {
           generation,
           source_version: version,
         },
+        {
+          id: "original-high-test",
+          kind: "export_fr_high",
+          state: "succeeded",
+          progress: 3,
+          message: "",
+          generation,
+          source_version: version,
+        },
       ];
       await route.fulfill({ response, json: data });
     });
@@ -50,7 +59,7 @@ for (const width of [393, 1440]) {
                 state: dubState,
                 source_version: version,
                 generation,
-                quality: "low",
+                quality: "high",
                 remaining_seconds: null,
               },
             ]
@@ -60,6 +69,7 @@ for (const width of [393, 1440]) {
     await page.route("**/api/projects/fixture/exports", async (route) => {
       const body = route.request().postDataJSON();
       expect(body.dub).toBe(true);
+      expect(body.quality).toBe("high");
       dubState = "queued";
       await route.fulfill({ json: {} });
     });
@@ -76,8 +86,7 @@ for (const width of [393, 1440]) {
     await quality.selectOption("high");
     await expect(
       page.getByRole("checkbox", { name: "Ajouter une version doublée" }),
-    ).toBeDisabled();
-    await quality.selectOption("low");
+    ).toBeEnabled();
     await page
       .getByRole("checkbox", { name: "Ajouter une version doublée" })
       .check();

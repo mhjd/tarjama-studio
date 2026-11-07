@@ -1384,7 +1384,6 @@ export function Editor({
                     onChange={(e) => {
                       qualityChosen.current = true;
                       setQuality(e.target.value);
-                      if (e.target.value !== "low") setDub(false);
                       try {
                         sessionStorage.setItem(qualityKey, e.target.value);
                       } catch {
@@ -1401,19 +1400,12 @@ export function Editor({
                 <input
                   type="checkbox"
                   checked={dub}
-                  disabled={
-                    !voiceSettings?.available || busy || quality !== "low"
-                  }
+                  disabled={!voiceSettings?.available || busy}
                   onChange={(e) => setDub(e.target.checked)}
                 />{" "}
                 Ajouter une version doublée
               </label>
               {voiceSettings?.available && <p className="muted">Doublage : vidéo de 2 heures et 1 Gio maximum.</p>}
-              {voiceSettings?.available && quality !== "low" && (
-                <p className="muted">
-                  Le doublage est disponible avec le fichier léger.
-                </p>
-              )}
               {!voiceSettings?.available && (
                 <p className="muted">
                   Le doublage sera disponible après sa qualification sur le

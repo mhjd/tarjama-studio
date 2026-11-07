@@ -48,7 +48,7 @@ def regions(flags):
 
 def run():
     info = SOURCE.lstat()
-    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 3 * 1024**3:
+    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 768 * 1024**2:
         raise ValueError('invalid input')
     probe = subprocess.check_output(['/usr/bin/ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe',
         '-show_entries', 'stream=codec_type,codec_name,channels,sample_rate:format=duration',

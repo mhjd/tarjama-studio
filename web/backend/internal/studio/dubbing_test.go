@@ -300,12 +300,12 @@ func TestDirectDubbingQualificationQueuesAfterOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 	token, csrf := sessionFor(t, s, owner)
-	code, body := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": project.Version, "track": "fr", "quality": "low", "dub": true})
+	code, body := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": project.Version, "track": "fr", "quality": "high", "dub": true})
 	if code != 200 {
 		t.Fatal(code, string(body))
 	}
-	var recipe, original, state string
-	if err = s.DB.QueryRow(ctx, `SELECT d.recipe,d.original_job,j.state FROM dubbing_jobs d JOIN jobs j ON j.id=d.original_job WHERE d.project_id=$1`, p.ID).Scan(&recipe, &original, &state); err != nil || recipe != directDubbingRecipe || state != "queued" {
+	var recipe, original, state, quality, kind string
+	if err = s.DB.QueryRow(ctx, `SELECT d.recipe,d.original_job,j.state,d.quality,j.kind FROM dubbing_jobs d JOIN jobs j ON j.id=d.original_job WHERE d.project_id=$1`, p.ID).Scan(&recipe, &original, &state, &quality, &kind); err != nil || recipe != directDubbingRecipe || state != "queued" || quality != "high" || kind != "export_fr_high" {
 		t.Fatal("incorrect queued work", recipe, state, err)
 	}
 	if _, err = s.ClaimDubbing(ctx); !errors.Is(err, pgx.ErrNoRows) {

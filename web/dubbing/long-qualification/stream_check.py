@@ -123,7 +123,7 @@ def check_video(url, cookie, disk_path, max_bytes, deadline_seconds=14400):
         try:
             decode = subprocess.Popen(["ffmpeg", "-v", "error", "-xerror", "-i", media_url, "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             children.append(decode)
-            probe = subprocess.Popen(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,start_time,duration,width,height,r_frame_rate", "-of", "json", "-i", media_url], stdin=subprocess.DEVNULL, stdout=meta, stderr=subprocess.DEVNULL)
+            probe = subprocess.Popen(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,start_time,duration,width,height,r_frame_rate,avg_frame_rate,time_base,nb_frames,sample_rate", "-of", "json", "-i", media_url], stdin=subprocess.DEVNULL, stdout=meta, stderr=subprocess.DEVNULL)
             children.append(probe)
             def sample():
                 while not stop.is_set():

@@ -47,7 +47,7 @@ class StreamTests(unittest.TestCase):
         url = f"http://127.0.0.1:{server.server_port}/api/projects/" + "a"*32 + "/exports/" + "b"*32
         try:
             with tempfile.TemporaryDirectory() as directory:
-                for name, output in (("ffmpeg", ""), ("ffprobe", '{"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}')):
+                for name, output in (("ffmpeg", ""), ("ffprobe", '{"streams":[{"codec_type":"video","nb_frames":"172800"},{"codec_type":"audio"}]}')):
                     path = pathlib.Path(directory, name)
                     path.write_text("#!/usr/bin/python3\nimport sys\nsys.stdin.buffer.read()\nsys.stdout.write(" + repr(output) + ")\n")
                     path.chmod(0o700)
@@ -55,6 +55,7 @@ class StreamTests(unittest.TestCase):
                     self.assertTrue(check.available(url, "tarjama_session=" + "a"*32)["available"])
                     result = check.check_video(url, "tarjama_session=" + "a"*32, directory, 1024*1024)
                     self.assertEqual(result["bytes"], len(b"synthetic-test-data")*4096)
+                    self.assertEqual(result["metadata"]["streams"][0]["nb_frames"], "172800")
                     with self.assertRaises(ValueError): check.check_video(url, "tarjama_session=" + "a"*32, directory, 1024)
         finally:
             server.shutdown(); server.server_close(); thread.join()

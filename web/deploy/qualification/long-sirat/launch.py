@@ -96,10 +96,12 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
             with os.fdopen(fd) as src: saved = json.load(src)
             if saved.get("phase") != "after" or saved.get("project_id") != PROJECT or saved.get("original_export_id") != original or saved.get("dubbed_export_id") != dubbed or not all(re.fullmatch(r"[a-f0-9]{64}", saved.get(k, {}).get("sha256", "")) and saved[k].get("bytes", 0) > 0 for k in ("original", "dubbed")):
                 raise SystemExit("existing stream report invalid; preserve for review")
-            print("PASS_PREVIOUS_STREAM_REPORT_REVALIDATED", flush=True)
+            # This checks the saved report's shape and IDs, not the bytes now
+            # served by the API. Do not describe it as a fresh media check.
+            print("PREVIOUS_STREAM_REPORT_IDENTITIES_MATCH; media bytes not rechecked", flush=True)
         else:
             run_checked(["python3", "/code/stream_check.py", "--phase", "after", "--original-url", f"{base}/api/projects/{PROJECT}/exports/{original}", "--dubbed-url", f"{base}/api/projects/{PROJECT}/doublages/{dubbed}", "--cookie-file", "/fixture/cookie.txt", "--disk-path", "/scratch", "--output", str(report), "--deadline-seconds", "14400"], lock, "/delivery")
-        print("PASS_PRIVATE_LONG_STREAMS; compare SHA to broker receipts and review quality", flush=True)
+            print("PASS_PRIVATE_LONG_STREAMS; compare SHA to broker receipts and review quality", flush=True)
     finally:
         os.close(lock)
 

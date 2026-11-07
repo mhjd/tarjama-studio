@@ -1,4 +1,6 @@
 import fcntl
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -58,7 +60,11 @@ class LaunchTests(unittest.TestCase):
                 self.assertTrue((coord/"workers-enabled").is_file())
                 self.assertEqual(sum("/code/stream_check.py" in c for c in calls), 1)
                 calls.clear()
-                launch.main(["--confirmed-window", "--resume"], journal, coord)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    launch.main(["--confirmed-window", "--resume"], journal, coord)
+                self.assertIn("media bytes not rechecked", output.getvalue())
+                self.assertNotIn("PASS_PRIVATE_LONG_STREAMS", output.getvalue())
                 self.assertTrue(all("--resume" in c for c in calls))
                 self.assertFalse(any("/code/stream_check.py" in c for c in calls))
                 calls.clear()

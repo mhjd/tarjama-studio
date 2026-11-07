@@ -152,13 +152,28 @@ class ResumeDatabaseTests(unittest.TestCase):
             self.assertNotEqual(renew_memory().returncode,0)
             copy("/job-pin-receipt/receipt.json", json.dumps(memory_receipt).encode())
             result=renew_memory(); self.assertEqual(result.returncode,0,result.stderr.decode())
+            def continuation_fingerprint():
+                return sql("SELECT (SELECT count(*) FROM source_pin_operations), (SELECT count(*) FROM dubbing_memory_retries), (SELECT count(*) FROM qualification_memory_session_renewals), (SELECT count(*) FROM sessions), (SELECT md5(string_agg(key||state||sha256,',' ORDER BY key)) FROM source_pin_operations), (SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units)")
+            before_continuation = continuation_fingerprint()
             self.assertEqual(renew_memory().returncode,0)
+            self.assertEqual(continuation_fingerprint(), before_continuation)
+            # A different credential must fail closed rather than replace an
+            # existing private renewal or silently create another session.
+            copy("/resume-session/csrf.txt", ("5"*32+"\n").encode())
+            self.assertNotEqual(renew_memory().returncode,0)
+            self.assertEqual(continuation_fingerprint(), before_continuation)
+            copy("/resume-session/csrf.txt", ("6"*32+"\n").encode())
             run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
             out, err, code=seed(); self.assertEqual(code,0,err.decode())
             restored=json.loads(run("exec",name,"cat","/coord/restore-checkpoints.json").stdout)
             self.assertEqual(len(restored["units"]),78)
             self.assertEqual(restored["memory_retries"][0]["ordinal"],39)
             self.assertEqual(before78,sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units"))
+            run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
+            _, err, code=seed(); self.assertEqual(code,0,err.decode())
+            restored_again=json.loads(run("exec",name,"cat","/coord/restore-checkpoints.json").stdout)
+            self.assertEqual(restored_again,restored)
+            self.assertEqual(continuation_fingerprint(), before_continuation)
             self.assertEqual(sql(execute.migration_check_sql()).strip(), b"1")
             for missing in ("019_dubbing_memory_retries.sql", "020_dubbing_memory_wait.sql", "021_dubbing_capacity_wait.sql"):
                 sql("DELETE FROM schema_migrations WHERE name='"+missing+"'")

@@ -58,6 +58,11 @@ func TestCancelledTakeAuditKeepsCommittedPrefixAndRejectsTampering(t *testing.T)
 	if _, err = auditCancelledTakes(w, badPin, root, rows); err == nil {
 		t.Fatal("wrong historical pin accepted")
 	}
+	mixed := append([]recoveryCheckpoint(nil), rows...)
+	mixed[len(mixed)-1].Checkpoint.SourcePinID = badPin
+	if _, err = auditCancelledTakes(w, pin, root, mixed); err == nil {
+		t.Fatal("mixed pins accepted without identity proof")
+	}
 	prev := w
 	prev.Ordinal = 0
 	prev.Phase = "synthesize"

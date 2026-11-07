@@ -53,8 +53,11 @@ type operationRequest struct {
 	Params  map[string]string `json:"params"`
 }
 type remoteOperation struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
+	ID         string                      `json:"id"`
+	State      string                      `json:"state"`
+	FinalState string                      `json:"final_state"`
+	Error      string                      `json:"error"`
+	Outputs    map[string]inputFingerprint `json:"outputs"`
 }
 type inputFingerprint struct {
 	Size   int64  `json:"size"`

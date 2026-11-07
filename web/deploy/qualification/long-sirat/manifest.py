@@ -11,11 +11,11 @@ spec = importlib.util.spec_from_file_location("derived_manifest", HERE.parent / 
 base = importlib.util.module_from_spec(spec); spec.loader.exec_module(base)
 MEDIA = "137c057111f14904aba9086d91713665.mp4"
 SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
-WEB = "docker.io/library/tarjama-web@sha256:f5965a8f66702d763ca6c95ba5a41059ac76ee9259d4d1e8afe2931a84f3ba15"
-WORKER = "docker.io/library/tarjama-worker@sha256:2a110f08ac5c51544d9db7303338e3041a1204d0caf6e893f8e801d7201ea4e2"
+WEB = "docker.io/library/tarjama-web@sha256:a5b08f000e3f6f18a583a82ef4a23dca43f3e7d9351462c19d85f360eaeee3b8"
+WORKER = "docker.io/library/tarjama-worker@sha256:ff8be1cd728b47cd2d3467983450e443acf50674196b3938adff35669b0a8407"
 TEST = "preview.local/atelier/dubbing-qualifier@sha256:9e5f9068efe6ea73e71e00b32467a9e8300affccb9e731a92c12c1058d8ff98d"
 POSTGRES = "docker.io/library/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
-APP_BINARY_SHA = "adc49f117b08573e77ac3f318b593815449be57eab8902151bfd8a29f0e713a4"
+APP_BINARY_SHA = "d881931921473ba3a005a127ac5b05509940413afc29ff00f76aa525fbbabdf5"
 SQL_SHA = "a98693f6f359ce28bac433f3d53cb11b10d5c3eebc0e11dd1873d66e5fbdfb52"
 IDENTITY_SHA = "68964e263e2e09f31f550bde1fab56fd23b52c8c0dfa05b04b5522ba86edb5f0"
 
@@ -62,7 +62,7 @@ assert u.scheme in ('postgres','postgresql') and u.hostname=='127.0.0.1' and u.u
     web = c("web", WEB, ["/bin/sh", "-c", web_script], [e(k,v) for k,v in web_values.items()], [app, m("oidc", "/oidc", True), m("delivery", "/delivery", True), *common_storage, tmp], "1", "512Mi")
     worker_values = {"APP_MODE":"test", "PUBLIC_ORIGIN":"http://127.0.0.1:8090", "DATABASE_URL_FILE":"/app-secrets/database-url", "ENCRYPTION_KEY_FILE":"/app-secrets/encryption-key", "STORAGE_DIR":"/shared/storage", "MEDIA_URL":"http://127.0.0.1:18103", "MEDIA_TOKEN_FILE":"/media-secret/token"}
     ordinary = c("worker", WORKER, ["/bin/sh", "-c", wait_ready+"echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c - || exit 1; exec /usr/local/bin/tarjama worker"], [e(k,v) for k,v in worker_values.items()], [coord, app, m("media-token", "/media-secret", True), *common_storage, tmp], "1", "512Mi")
-    dub_values = {"APP_MODE":"test", "PUBLIC_ORIGIN":"http://127.0.0.1:8090", "DATABASE_URL_FILE":"/app-secrets/database-url", "ENCRYPTION_KEY_FILE":"/app-secrets/encryption-key", "STORAGE_DIR":"/shared/storage", "TARJAMA_DUBBING_WORKER_EXPLICIT":"1", "TARJAMA_DUBBING_SAFE_PIN_RETIREMENT":"1", "TARJAMA_DUBBING_BROKER_URL":"https://10.42.0.1:40007", "TARJAMA_DUBBING_TOKEN_FILE":"/run/vps-tts-test-client/token", "TARJAMA_DUBBING_CA_FILE":"/run/vps-tts-test-client/server.crt", "TARJAMA_DUBBING_CERT_FILE":"/run/vps-tts-test-client/client.crt", "TARJAMA_DUBBING_KEY_FILE":"/run/vps-tts-test-client/client.key", "TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT":"/delivery", "TARJAMA_DUBBING_AUDIO_DELIVERY_ROOT":"/delivery"}
+    dub_values = {"APP_MODE":"test", "PUBLIC_ORIGIN":"http://127.0.0.1:8090", "DATABASE_URL_FILE":"/app-secrets/database-url", "ENCRYPTION_KEY_FILE":"/app-secrets/encryption-key", "STORAGE_DIR":"/shared/storage", "TARJAMA_DUBBING_WORKER_EXPLICIT":"1", "TARJAMA_DUBBING_SAFE_PIN_RETIREMENT":"1", "TARJAMA_DUBBING_CANCEL_BY_KEY":"1", "TARJAMA_DUBBING_BROKER_URL":"https://10.42.0.1:40007", "TARJAMA_DUBBING_TOKEN_FILE":"/run/vps-tts-test-client/token", "TARJAMA_DUBBING_CA_FILE":"/run/vps-tts-test-client/server.crt", "TARJAMA_DUBBING_CERT_FILE":"/run/vps-tts-test-client/client.crt", "TARJAMA_DUBBING_KEY_FILE":"/run/vps-tts-test-client/client.key", "TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT":"/delivery", "TARJAMA_DUBBING_AUDIO_DELIVERY_ROOT":"/delivery"}
     dub_values["TARJAMA_DUBBING_QWEN_PROFILE"] = "tarjama-tts-qwen-4cpu-v1"
     for k in ("CHECKPOINT", "SOURCE", "COMPOSE", "VAD", "RENDER"): dub_values["TARJAMA_DUBBING_"+k+"_ROOT"]="/journal/"+("checkpoints" if k=="CHECKPOINT" else k.lower())
     dubbing = c("dubbing-worker", WORKER, ["/bin/sh", "-c", wait_ready+"echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c - || exit 1; exec /usr/local/bin/tarjama dubbing-worker"], [e(k,v) for k,v in dub_values.items()], [coord, app, m("mtls", "/run/vps-tts-test-client", True), m("delivery", "/delivery", True), m("journal", "/journal"), *common_storage, tmp], "2", "1Gi")

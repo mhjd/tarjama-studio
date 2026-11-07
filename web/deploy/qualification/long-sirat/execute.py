@@ -169,7 +169,7 @@ def main():
     # crictl queries the local K3s node; run this script on the node hosting
     # the pod, and verify its actual placement as part of the preflight.
     image_statuses = {}
-    for reference, expected_config in ((manifest.WEB, "sha256:5741f6142a858aae76a33329fdf2fe222bc754d6bc85755b3b4fb3a094b6919f"), (manifest.WORKER, "sha256:a03132f0bc1411efea4fb0c7062fdb2a05719137b802d19ccd5846466cb6d302")):
+    for reference, expected_config in ((manifest.WEB, "sha256:c54c4e7960ce21d3c5206639f0d4bd05c390f94e711d3fd43b5a57099c32cf9c"), (manifest.WORKER, "sha256:8fd9e246769d6490831a7eaa68a44a1530084762c2eb756805d17bd269ad73b9")):
         result = subprocess.run(["k3s", "crictl", "inspecti", reference], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if result.returncode: raise RuntimeError("CRI image inspection failed: " + reference)
         try:

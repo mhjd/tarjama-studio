@@ -54,17 +54,28 @@ class ScenarioTests(unittest.TestCase):
                 (root/"identity.json").write_text(json.dumps({"project": PID, "schema": "test_"+"f"*32, "version": 1, "media": "d"*32+".mp4", "source_sha256": "e"*64,"source_size":100,"duration_ms":1000,"segments_count":1}))
                 (root/"cookie.txt").write_text("tarjama_session="+"a"*32); (root/"csrf.txt").write_text("f"*32)
                 events = root/"resume-existing.jsonl"
+                old = root/"scenario.jsonl"
+                segment_sha = hashlib.sha256(json.dumps([{"id":"x"}],sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+                legacy = [{"event":"start_intent","deadline_unix":1794025546,"segments_sha256":segment_sha},{"event":"stopped","original_id":ORIGINAL,"dubbing_id":Handler.dub_id},{"event":"dubbing_cancel_requested"},{"event":"original_cancel_unconfirmed"}]
+                old.write_text("".join(json.dumps(item)+"\n" for item in legacy)); old_bytes=old.read_bytes()
                 args = [sys.executable, str(SCRIPT), "--api-base", f"http://127.0.0.1:{server.server_port}", "--fixture-dir", d, "--events", str(events), "--deadline-seconds", "30", "--poll-seconds", "1", "--resume-existing-job"]
                 self.assertNotEqual(subprocess.run(args+["--execute"], capture_output=True).returncode, 0)
                 self.assertFalse(events.exists())
                 subprocess.run(args+["--prepare-existing"], check=True, capture_output=True)
                 first = events.read_bytes()
+                self.assertEqual(old.read_bytes(), old_bytes)
+                intent = json.loads(first)
+                self.assertEqual(intent["legacy_journal_sha256"], hashlib.sha256(old_bytes).hexdigest())
+                self.assertEqual(intent["original_cancel"], "unconfirmed_isolated_copy")
                 subprocess.run(args+["--prepare-existing"], check=True, capture_output=True)
                 self.assertEqual(events.read_bytes(), first)
                 Handler.dub_id = DUB
                 self.assertNotEqual(subprocess.run(args+["--prepare-existing"], capture_output=True).returncode, 0)
                 self.assertEqual(events.read_bytes(), first)
                 Handler.dub_id = "955d0ec1fa2ba59703cd6d166046e6af"
+                old.write_bytes(old_bytes+b" ")
+                self.assertNotEqual(subprocess.run(args+["--prepare-existing"], capture_output=True).returncode, 0)
+                old.write_bytes(old_bytes)
                 Handler.polls = 0
                 timer = threading.Timer(1.5, lambda: setattr(Handler, "block_completion", False)); timer.start()
                 try: result = subprocess.run(args+["--execute"], capture_output=True, text=True, timeout=10)

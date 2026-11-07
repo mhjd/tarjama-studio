@@ -68,16 +68,18 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
                 if json.load(src) != expected: raise SystemExit("launch marker differs")
         base = "http://127.0.0.1:18100"
         deadline = qualification_deadline(os.environ.get("TARJAMA_QUALIFICATION_DEADLINE_SECONDS", "36000"))
-        scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", str(journal / ("resume-existing.jsonl" if existing else "scenario.jsonl")), "--deadline-seconds", deadline]
+        scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", str(journal / ("resume-existing-v2.jsonl" if existing else "scenario.jsonl")), "--deadline-seconds", deadline]
         if resume: scenario.append("--resume")
         if "--resume-recovered" in argv: scenario.append("--resume-recovered")
         if existing: scenario.append("--resume-existing-job")
         run_checked(scenario, lock)
         if existing:
+            boot.verify_interrupted_remote()
             run_checked(scenario + ["--prepare-existing"], lock)
             # Revalidate after preparing the intent and immediately before the
             # barrier. Private volumes still require exclusion of other writers.
             resume_checkpoint_check.verify("/coord/restore-checkpoints.json", "/journal/checkpoints")
+            boot.verify_interrupted_remote()
         elif not resume:
             fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w") as out:
@@ -93,7 +95,7 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
             if not stat.S_ISREG(os.fstat(fd).st_mode): raise SystemExit("invalid worker gate")
         finally: os.close(fd)
         run_checked(scenario + ["--execute"], lock, "/delivery")
-        events = [json.loads(line) for line in (journal / ("resume-existing.jsonl" if existing else "scenario.jsonl")).read_text().splitlines()]
+        events = [json.loads(line) for line in (journal / ("resume-existing-v2.jsonl" if existing else "scenario.jsonl")).read_text().splitlines()]
         last = [e for e in events if e.get("event") == "both_available"]
         if len(last) != 1: raise SystemExit("missing or duplicated final event")
         original, dubbed = last[0]["original_id"], last[0]["dubbing_id"]

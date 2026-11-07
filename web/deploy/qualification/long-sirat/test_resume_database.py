@@ -47,6 +47,7 @@ class ResumeDatabaseTests(unittest.TestCase):
             run("exec", "-e", "PGPASSWORD=synthetic-only", "-e", "PGOPTIONS=-c search_path="+SCHEMA, name, "psql", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification", "-f", "/fixture/fixture.sql")
             job="955d0ec1fa2ba59703cd6d166046e6af"; original="b"*32; owner="b8c904f88e9ee1ae6d21bdd19a688368"; project="9576d4fbe4eb7521b2c1f8644d79b944"; source="81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa"
             sql(f"INSERT INTO jobs(id,owner_id,project_id,kind,source_version,generation,input,state) VALUES('{original}','{owner}','{project}','export_fr_low',1,1,'{{}}','succeeded'); INSERT INTO dubbing_jobs(id,owner_id,project_id,original_job,source_version,generation,voice_id,quality,recipe,input,state) VALUES('{job}','{owner}','{project}','{original}',1,1,'4482','low','direct-v1','{{}}','queued'); INSERT INTO dubbing_recoveries(job_id,owner_id,project_id,source_version,generation,original_pin,source_sha256,retry_ordinal,retry_phase,retry_token) VALUES('{job}','{owner}','{project}',1,1,'{'d'*32}','{source}',34,'synthesize','{'c'*32}'); INSERT INTO source_pin_operations(key,owner_id,project_id,media,generation,source_version,job_id,state,size,sha256) VALUES('{pin}','{owner}','{project}','137c057111f14904aba9086d91713665.mp4',1,1,'{job}','committed',315186658,'{source}'); INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) SELECT '{job}',n,p,'{{\"acknowledged\":true}}',0,1,1,1 FROM generate_series(0,34) n CROSS JOIN (VALUES('synthesize'),('align')) x(p)")
+            sql(f"INSERT INTO dubbing_operations(key,job_id,owner_id,project_id,ordinal,phase,profile,voice_id,remote_id,retired) VALUES('synthetic','{job}','{owner}','{project}',34,'synthesize','tarjama-tts-qwen-v1','4482','91eef9208ec9d3bcff1bd011f49694c1',true)")
             before=sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units")
             # Restore an independent synthetic dump, never the administrator's source.
             run("exec", "-e", "PGPASSWORD=synthetic-only", name, "pg_dump", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification", "-Fc", "-n", SCHEMA, "-f", "/tmp/copy.dump")
@@ -63,7 +64,13 @@ class ResumeDatabaseTests(unittest.TestCase):
             run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
             _, err, code=seed(); self.assertNotEqual(code,0); self.assertIn(b"restored snapshot validation failed",err)
             self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
+            run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
             sql("UPDATE dubbing_units SET checkpoint='{\"acknowledged\":true}'::jsonb WHERE ordinal=34 AND phase='align'")
+            copy("/pin-receipt/receipt.json", json.dumps({"id":pin,"stage":"committed"}).encode())
+            sql("UPDATE dubbing_operations SET retired=false WHERE remote_id='91eef9208ec9d3bcff1bd011f49694c1'")
+            _, err, code=seed(); self.assertNotEqual(code,0); self.assertIn(b"restored snapshot validation failed",err)
+            self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
+            sql("UPDATE dubbing_operations SET retired=true WHERE remote_id='91eef9208ec9d3bcff1bd011f49694c1'")
             run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
             copy("/pin-receipt/receipt.json", json.dumps({"id":"f"*32,"stage":"committed"}).encode())
             _, err, code=seed(); self.assertNotEqual(code,0); self.assertIn(b"restored snapshot validation failed",err)

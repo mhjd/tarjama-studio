@@ -7,10 +7,34 @@ import os
 import pathlib
 import re
 import signal
+import stat
 import time
 import urllib.parse
 import urllib.request
 import stream_check
+
+def audit_prior_cancellation(path, original, dubbing, segments_sha):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode): raise ValueError("prior journal is not a regular file")
+        raw = stream.read(2*1024*1024+1)
+        after = os.fstat(stream.fileno())
+    if len(raw) > 2*1024*1024 or (before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+        raise ValueError("prior journal changed or too large")
+    events = [json.loads(line) for line in raw.splitlines()]
+    starts = [e for e in events if e.get("event") == "start_intent"]
+    if len(starts) != 1 or type(starts[0].get("deadline_unix")) is not int or starts[0].get("deadline_unix") != 1794025546 or starts[0].get("segments_sha256") != segments_sha or starts[0]["deadline_unix"] >= int(time.time()):
+        raise ValueError("prior deadline or snapshot differs")
+    stops = [(i, e) for i, e in enumerate(events) if e.get("event") == "stopped"]
+    if len(stops) != 1 or stops[0][1].get("original_id") != original or stops[0][1].get("dubbing_id") != dubbing:
+        raise ValueError("prior stop identity differs")
+    after_stop = events[stops[0][0]+1:]
+    if not any(e.get("event") == "dubbing_cancel_requested" for e in after_stop) or not any(e.get("event") == "original_cancel_unconfirmed" for e in after_stop):
+        raise ValueError("prior cancellation evidence missing")
+    if any(e.get("event") in ("recovery_intent", "existing_job_intent") for e in events):
+        raise ValueError("prior journal already has a recovery intent")
+    return {"legacy_journal_sha256": hashlib.sha256(raw).hexdigest(), "legacy_deadline_unix": starts[0]["deadline_unix"], "original_cancel": "unconfirmed_isolated_copy", "dubbing_cancel": "acknowledged_then_recovered", "interrupted_remote_id": "91eef9208ec9d3bcff1bd011f49694c1", "interrupted_remote_state": "acknowledged"}
 
 def main():
     def terminate(_signal, _frame):
@@ -72,6 +96,7 @@ def main():
         original, dubbing = jobs[0].get("id", ""), dub[0]["id"]
         if not re.fullmatch(r"[a-f0-9]{32}", original): raise ValueError("invalid original job")
         stream_check.available(base + path + "/exports/" + original, cookie)
+        prior = audit_prior_cancellation(pathlib.Path(a.events).with_name("scenario.jsonl"), original, dubbing, segment_identity)
         if os.path.lexists(a.events):
             event_fd = os.open(a.events, os.O_RDONLY | os.O_NOFOLLOW)
             with os.fdopen(event_fd, "rb") as events: raw = events.read(2*1024*1024+1)
@@ -81,13 +106,16 @@ def main():
             if len(intents) != 1 or any(event.get("event") == "stopped" for event in history): raise ValueError("existing job evidence requires review")
             intent = intents[0]
             if intent.get("original_id") != original or intent.get("dubbing_id") != dubbing or intent.get("segments_sha256") != segment_identity or type(intent.get("deadline_unix")) is not int: raise ValueError("existing job evidence differs")
+            if any(intent.get(key) != value for key, value in prior.items()): raise ValueError("prior cancellation evidence changed")
+            if type(intent.get("created_unix")) is not int or type(intent.get("budget_seconds")) is not int or not 0 < intent["budget_seconds"] <= 172800 or intent["created_unix"] <= prior["legacy_deadline_unix"] or intent["deadline_unix"] != intent["created_unix"] + intent["budget_seconds"]: raise ValueError("invalid new qualification deadline")
             if intent["deadline_unix"] <= int(time.time()): raise ValueError("existing job deadline expired")
         elif a.execute:
             raise ValueError("persist existing job intent before starting workers")
         if a.prepare_existing and not history:
             fd = os.open(a.events, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w") as evidence:
-                evidence.write(json.dumps({"event":"existing_job_intent", "original_id":original, "dubbing_id":dubbing, "segments_sha256":segment_identity, "deadline_unix":int(time.time())+a.deadline_seconds})+"\n")
+                created = int(time.time())
+                evidence.write(json.dumps({"event":"existing_job_intent", "original_id":original, "dubbing_id":dubbing, "segments_sha256":segment_identity, "created_unix":created, "budget_seconds":a.deadline_seconds, "deadline_unix":created+a.deadline_seconds, **prior})+"\n")
                 evidence.flush(); os.fsync(evidence.fileno())
             parent = os.open(str(pathlib.Path(a.events).parent), os.O_RDONLY)
             try: os.fsync(parent)

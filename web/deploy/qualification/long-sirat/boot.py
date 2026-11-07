@@ -47,6 +47,25 @@ def verify_live_pin():
     validate_receipt(live)
     if live["id"] != receipt["id"]: raise SystemExit("live pin mismatch")
 
+def validate_interrupted_receipt(receipt):
+    if receipt.get("id") != "91eef9208ec9d3bcff1bd011f49694c1" or receipt.get("state") != "acknowledged": raise ValueError("interrupted operation not reconciled")
+
+def verify_interrupted_remote():
+    # The interrupted operation was reconciled by the original recovery;
+    # require the same terminal receipt before a new worker can start.
+    remote = "91eef9208ec9d3bcff1bd011f49694c1"
+    client = ssl.create_default_context(cafile="/run/vps-tts-test-client/server.crt")
+    client.load_cert_chain("/run/vps-tts-test-client/client.crt", "/run/vps-tts-test-client/client.key")
+    token = pathlib.Path("/run/vps-tts-test-client/token").read_text().strip()
+    if not token or "\n" in token or "\r" in token: raise SystemExit("invalid broker credential")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), urllib.request.HTTPSHandler(context=client))
+    request = urllib.request.Request("https://10.42.0.1:40007/v1/jobs/" + remote, headers={"Authorization": "Bearer " + token})
+    with opener.open(request, timeout=15) as response:
+        raw = response.read(16385)
+        if len(raw) > 16384: raise SystemExit("remote receipt too large")
+        receipt = json.loads(raw)
+    validate_interrupted_receipt(receipt)
+
 def verify_source(source=None, target=None, mountinfo=None):
     source = source or pathlib.Path("/source") / MEDIA
     target = target or pathlib.Path("/shared/storage") / MEDIA
@@ -94,6 +113,7 @@ def main():
         pathlib.Path("/journal", name).mkdir(mode=0o700, exist_ok=True)
     if pathlib.Path("/coord/restore-checkpoints.json").exists():
         resume_checkpoint_check.verify("/coord/restore-checkpoints.json", "/journal/checkpoints")
+        verify_interrupted_remote()
         print("PASS_EXISTING_70_CHECKPOINT_FILES", flush=True)
     context = ssl.create_default_context(cafile="/oidc/tls.crt")
     end = time.monotonic() + 180

@@ -11,6 +11,12 @@ import boot
 import manifest
 
 class LongManifestTests(unittest.TestCase):
+    def test_interrupted_operation_requires_exact_acknowledged_receipt(self):
+        receipt = {"id":"91eef9208ec9d3bcff1bd011f49694c1", "state":"acknowledged"}
+        boot.validate_interrupted_receipt(receipt)
+        for wrong in ({"id":"a"*32,"state":"acknowledged"}, {"id":receipt["id"],"state":"running"}, {"id":receipt["id"],"state":"cancelled"}):
+            with self.assertRaises(ValueError): boot.validate_interrupted_receipt(wrong)
+
     def test_existing_job_manifest_never_seeds_or_migrates(self):
         config, policy, pod = manifest.render("tts-long-abcd1234", resume_existing=True)["items"]
         containers = {c["name"]: c for c in pod["spec"]["containers"]}

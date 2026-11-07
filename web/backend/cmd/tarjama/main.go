@@ -88,6 +88,8 @@ func run() error {
 		return studio.DubbingRecoveryQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-memory-recovery-qualification":
 		return studio.DubbingMemoryRecoveryQualificationCommand(ctx, s, os.Args[2:])
+	case "dubbing-memory-repin-qualification":
+		return studio.DubbingMemoryRepinQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-worker":
 		dubbing, err := studio.LoadDubbingRuntimeCandidate()
 		if err != nil {

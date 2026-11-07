@@ -14,6 +14,10 @@ import (
 )
 
 func (s *Store) prepareMemoryRecovery(ctx context.Context, client *IsolatedClient, job, token, root string) (recoveryAudit, error) {
+	return s.prepareMemoryRecoveryMode(ctx, client, job, token, root, false)
+}
+
+func (s *Store) prepareMemoryRecoveryMode(ctx context.Context, client *IsolatedClient, job, token, root string, validateOnly bool) (recoveryAudit, error) {
 	var empty recoveryAudit
 	if s == nil || s.DB == nil || client == nil || !pinIDPattern.MatchString(job) || !pinIDPattern.MatchString(token) || root == "" {
 		return empty, ErrConflict
@@ -134,6 +138,29 @@ func (s *Store) prepareMemoryRecovery(ctx context.Context, client *IsolatedClien
 	}
 	if audit.NextPhase == "assemble" {
 		return empty, errors.New("Reprise de rendu non qualifiée")
+	}
+	if validateOnly {
+		if (state != "failed" && state != "cancelled") || lease != "" || !leaseEmpty || (state == "cancelled" && message != "Garde mémoire confirmé") {
+			return empty, ErrConflict
+		}
+		w.Ordinal, w.Phase = audit.NextOrdinal, audit.NextPhase
+		key, e := dubbingOperationKey(w)
+		if e != nil {
+			return empty, e
+		}
+		var remote string
+		var retired bool
+		if e = tx.QueryRow(ctx, `SELECT remote_id,retired FROM dubbing_operations WHERE key=$1 AND job_id=$2 AND ordinal=$3 AND phase=$4 FOR SHARE`, key, job, w.Ordinal, w.Phase).Scan(&remote, &retired); e != nil || !retired || !safeID.MatchString(remote) {
+			return empty, errors.New("Opération interrompue non réconciliée")
+		}
+		receipt, e := client.status(ctx, remote)
+		if e != nil {
+			return empty, e
+		}
+		if receipt.State != "acknowledged" || receipt.FinalState != "cancelled" || receipt.Error != "memory_below_threshold" || len(receipt.Outputs) != 0 {
+			return empty, errors.New("La cause de l'arrêt n'est pas le garde mémoire confirmé")
+		}
+		return audit, nil
 	}
 	var pin string
 	err = tx.QueryRow(ctx, `SELECT key FROM source_pin_operations WHERE job_id=$1 AND owner_id=$2 AND project_id=$3 AND source_version=$4 AND generation=$5 AND media=$6 AND size=$7 AND sha256=$8 AND state='committed' FOR SHARE`, job, w.Owner, w.ProjectID, w.Version, w.Generation, current.Media, current.MediaIdentity.Size, current.MediaIdentity.SHA256).Scan(&pin)

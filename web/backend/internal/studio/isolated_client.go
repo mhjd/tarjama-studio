@@ -26,6 +26,27 @@ type IsolatedClient struct {
 	HTTP       *http.Client
 }
 
+// Source pin creation copies and hashes the complete medium before responding.
+// Keep other operations on their normal 30-second response-header deadline.
+const pinCreateHeaderTimeout = 4 * time.Minute
+
+func (c *IsolatedClient) clientForRequest(method, path string) (*http.Client, func()) {
+	if method != http.MethodPost || path != "/v1/pins" {
+		return c.HTTP, func() {}
+	}
+	transport, ok := c.HTTP.Transport.(*http.Transport)
+	if !ok {
+		// Tests and explicitly injected round-trippers retain their behavior.
+		return c.HTTP, func() {}
+	}
+	clone := transport.Clone()
+	clone.ResponseHeaderTimeout = pinCreateHeaderTimeout
+	clone.DisableKeepAlives = true // this one-off transport is not reused
+	client := *c.HTTP
+	client.Transport = clone
+	return &client, clone.CloseIdleConnections
+}
+
 type operationRequest struct {
 	Key     string            `json:"key"`
 	Profile string            `json:"profile"`
@@ -165,7 +186,9 @@ func (c *IsolatedClient) do(ctx context.Context, method, path string, body io.Re
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, e := c.HTTP.Do(req)
+	client, closeIdle := c.clientForRequest(method, path)
+	defer closeIdle()
+	resp, e := client.Do(req)
 	if e != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

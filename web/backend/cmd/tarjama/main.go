@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"syscall"
 	"tarjama/web/internal/studio"
 	"time"
@@ -90,6 +91,34 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		if len(os.Args) == 3 && os.Args[2] == "--qualification-one-unit" {
+			if c.Mode != "test" {
+				return fmt.Errorf("Mode de qualification requis")
+			}
+			var database, schema string
+			if err = s.DB.QueryRow(ctx, "SELECT current_database(),current_schema()").Scan(&database, &schema); err != nil || !validQualificationDatabase(c.Mode, database, schema) {
+				return fmt.Errorf("Base de qualification requise")
+			}
+			worker, err := studio.NewDubbingWorkerCandidate(s, dubbing)
+			if err != nil {
+				return err
+			}
+			worked, err := worker.Once(ctx)
+			if worker.Broker != nil && worker.Broker.HTTP != nil {
+				worker.Broker.HTTP.CloseIdleConnections()
+			}
+			if err != nil {
+				return err
+			}
+			if !worked {
+				return fmt.Errorf("Aucune unité de qualification disponible")
+			}
+			log.Print("Une unité privée de doublage terminée")
+			return nil
+		}
+		if len(os.Args) != 2 {
+			return fmt.Errorf("Arguments du worker invalides")
+		}
 		return studio.RunDubbingWorkerRefreshing(ctx, func() (*studio.DubbingWorker, error) {
 			return studio.NewDubbingWorkerCandidate(s, dubbing)
 		})
@@ -117,4 +146,8 @@ func run() error {
 	default:
 		return fmt.Errorf("Commande inconnue")
 	}
+}
+
+func validQualificationDatabase(mode, database, schema string) bool {
+	return mode == "test" && database == "qualification" && regexp.MustCompile(`^test_[0-9a-f]{32}$`).MatchString(schema)
 }

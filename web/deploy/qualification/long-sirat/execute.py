@@ -33,7 +33,8 @@ def verify_migration_db_pod(pod, name):
     if env.get("POSTGRES_USER", {}).get("value") != "qualification" or env.get("POSTGRES_DB", {}).get("value") != "qualification" or env.get("PGDATA", {}).get("value") != "/pg/data" or env.get("POSTGRES_PASSWORD", {}).get("valueFrom", {}).get("secretKeyRef") != {"name":"long-app","key":"postgres-password"}: raise RuntimeError("unexpected migration database settings")
     volumes = {v.get("name"): v for v in spec.get("volumes", [])}
     if set(volumes) != {"db", "pgsocket", "tmp"} or volumes.get("db", {}).get("persistentVolumeClaim", {}).get("claimName") != "long-db" or "emptyDir" not in volumes.get("pgsocket", {}) or "emptyDir" not in volumes.get("tmp", {}): raise RuntimeError("migration inspection database volume differs")
-    if not any(m.get("name") == "db" and m.get("mountPath") == "/pg" for m in c.get("volumeMounts", [])): raise RuntimeError("migration database mount missing")
+    mounts = c.get("volumeMounts", [])
+    if len(mounts) != 3 or {m.get("name") for m in mounts} != set(volumes) or not any(m.get("name") == "db" and m.get("mountPath") == "/pg" for m in mounts): raise RuntimeError("migration database mounts differ")
     statuses = pod.get("status", {}).get("containerStatuses", [])
     if len(statuses) != 1 or statuses[0].get("name") != "postgres" or not statuses[0].get("state", {}).get("running"): raise RuntimeError("migration inspection database is not running")
 

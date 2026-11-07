@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 import execute
 import manifest
+import migration_preflight_manifest
 
 ARGS = ["execute.py", "--context", "isolated", "--namespace", "tts-long-abcd1234"]
 
@@ -29,7 +30,7 @@ class ExecuteTests(unittest.TestCase):
                 return json.dumps({"immutable": True, "data": dict.fromkeys(keys, "")})
             if kind == "pod":
                 if self.db_check and args[4] == "long-db-preflight":
-                    spec = manifest.render("tts-long-abcd1234", resume_existing=True)["items"][2]["spec"]
+                    spec = migration_preflight_manifest.render("tts-long-abcd1234")["items"][1]["spec"]
                     postgres = next(c for c in spec["containers"] if c["name"] == "postgres")
                     volumes = [v for v in spec["volumes"] if v["name"] in ("db", "pgsocket", "tmp")]
                     if self.db_tamper: volumes[0]["persistentVolumeClaim"]["claimName"] = "other"

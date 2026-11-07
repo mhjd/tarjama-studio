@@ -480,7 +480,10 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 		if b.Dub {
 			parts, err := dubbingParagraphs(p.Segments)
 			longCandidate := a.Config.directDubbingAvailable()
-			if err != nil || (!longCandidate && !validShortDubbingPlan(parts, p.Duration)) || (longCandidate && (len(parts) == 0 || p.Duration <= 0 || p.Duration > 7200000)) {
+			if longCandidate && p.Duration > maxDubbingSourceMS {
+				return errors.New("Le doublage accepte les vidéos de 2 heures maximum.")
+			}
+			if err != nil || (!longCandidate && !validShortDubbingPlan(parts, p.Duration)) || (longCandidate && (len(parts) == 0 || p.Duration <= 0)) {
 				return errors.New("Ce projet ne correspond pas aux limites de l’essai de doublage.")
 			}
 			// For a recoverable YouTube source the original export restores the
@@ -542,6 +545,10 @@ func (a *API) export(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, p)
 }
 func (a *API) upload(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength > MaxMediaBytes {
+		http.Error(w, "La vidéo dépasse la limite de 1 Gio.", http.StatusRequestEntityTooLarge)
+		return
+	}
 	owner, pid := who(r).User, r.PathValue("id")
 	restoring := strings.HasSuffix(r.URL.Path, "/reimport")
 	// Reserve disk budget across upload processes; lock is released even on interrupted uploads.
@@ -642,7 +649,7 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request) {
 	digest := sha256.New()
 	n, e := io.Copy(io.MultiWriter(f, digest), http.MaxBytesReader(w, r.Body, MaxMediaBytes))
 	if e != nil || n < 16 {
-		apiError(w, errors.New("Import incomplet ou supérieur à 1 Go. Réessayez avec une vidéo plus petite."))
+		apiError(w, errors.New("Import incomplet ou supérieur à 1 Gio. Réessayez avec une vidéo plus petite."))
 		return
 	}
 	if e = f.Sync(); e != nil {

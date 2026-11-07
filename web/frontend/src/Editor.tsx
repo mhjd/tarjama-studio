@@ -416,7 +416,7 @@ export function Editor({
   }
   async function sendFile(file: File, restore = false) {
     if (file.size > 1024 * 1024 * 1024) {
-      setError("La vidéo dépasse 1 Go.");
+      setError("La vidéo dépasse la limite de 1 Gio.");
       return;
     }
     setUploading(true);
@@ -1408,6 +1408,7 @@ export function Editor({
                 />{" "}
                 Ajouter une version doublée
               </label>
+              {voiceSettings?.available && <p className="muted">Doublage : vidéo de 2 heures et 1 Gio maximum.</p>}
               {voiceSettings?.available && quality !== "low" && (
                 <p className="muted">
                   Le doublage est disponible avec le fichier léger.

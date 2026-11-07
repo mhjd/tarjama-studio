@@ -21,6 +21,10 @@ export function Create({
     setExistingProject("");
   }
   async function create() {
+    if (mode === "file" && file && file.size > 1024 * 1024 * 1024) {
+      setError("La vidéo dépasse la limite de 1 Gio.");
+      return;
+    }
     setBusy(true);
     clearError();
     try {
@@ -106,10 +110,11 @@ export function Create({
             onChange={(e) => {
               const f = e.target.files?.[0] ?? null;
               setFile(f);
+              setError(f && f.size > 1024 * 1024 * 1024 ? "La vidéo dépasse la limite de 1 Gio." : "");
             }}
           />
           <small>
-            1 Go et 3 heures maximum. Gardez cette page ouverte pendant l’envoi.
+            1 Gio et 3 heures maximum. Gardez cette page ouverte pendant l’envoi.
           </small>
         </label>
       )}
@@ -127,7 +132,7 @@ export function Create({
       ) : (
         <button
           className="primary"
-          disabled={busy || (mode === "link" ? !url : !file)}
+          disabled={busy || (mode === "link" ? !url : !file || file.size > 1024 * 1024 * 1024)}
           onClick={() => void create()}
         >
           {busy ? "Création…" : "Commencer"}

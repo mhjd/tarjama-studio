@@ -388,6 +388,43 @@ func TestExplicitProductionReleaseQueuesDirectRecipe(t *testing.T) {
 	}
 }
 
+func TestDubbingDurationLimitIsExplicitAndDoesNotQueue(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	owner, p := fixture(t, s)
+	a, server := testAPI(t, s)
+	a.Config.Mode, a.Config.DubbingReleaseEnabled = "production", true
+	media := id() + ".mp4"
+	if err := os.WriteFile(filepath.Join(a.Config.Storage, media), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	project, err := s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error {
+		q.Stage, q.ConfirmedReview, q.Media, q.Duration = "ready", q.Version, media, maxDubbingSourceMS+1
+		q.Segments = []Segment{{ID: "one", Start: 0, End: 4000, Arabic: "نص", French: "Bonjour.", Version: 1}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, csrf := sessionFor(t, s, owner)
+	code, body := call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": project.Version, "track": "fr", "quality": "low", "dub": true})
+	if code != 400 || !strings.Contains(string(body), "2 heures maximum") {
+		t.Fatal(code, string(body))
+	}
+	jobs, err := s.Jobs(ctx, owner, p.ID)
+	if err != nil || len(jobs) != 0 {
+		t.Fatal("rejected request queued work", jobs, err)
+	}
+	project, err = s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error { q.Duration = maxDubbingSourceMS; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body = call(t, server, token, csrf, "POST", "/api/projects/"+p.ID+"/exports", map[string]any{"version": project.Version, "track": "fr", "quality": "low", "dub": true})
+	if code != 200 {
+		t.Fatal("exact limit rejected", code, string(body))
+	}
+}
+
 func TestDirectDubbingWaitsForExpiredYoutubeRecovery(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

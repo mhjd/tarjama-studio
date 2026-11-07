@@ -149,9 +149,33 @@ func (s *Store) reconcileDubbingOperations(ctx context.Context, client *Isolated
 				// this generic reconciler has no qualified diagnostic storage.
 				return errors.New("Diagnostics VAD requis avant acquittement")
 			}
+			qwenFailure := validDubbingQwenProfile(item.profile) && (op.State == "failed" || (op.State == "acknowledged" && (op.FinalState == "failed" || (op.FinalState == "" && !item.committed))))
+			if qwenFailure {
+				// Never let an already-ACKed receipt with missing final state be
+				// reclassified as a known failure from a different operation.
+				if op.State == "acknowledged" && op.FinalState == "" {
+					_, err = s.DB.Exec(ctx, `INSERT INTO dubbing_qwen_failure_diagnostics(operation_key,remote_id,category) VALUES($1,$2,'unavailable') ON CONFLICT DO NOTHING`, item.key, item.remote)
+					if err != nil {
+						return err
+					}
+					return errQwenDiagnosticReview
+				}
+				if err = s.prepareQwenFailureDiagnostic(ctx, client, item.key, item.remote); err != nil {
+					return err
+				}
+			}
 			if op.State != "acknowledged" {
 				if err = client.action(ctx, item.remote, "ack"); err != nil {
 					return err
+				}
+			}
+			if qwenFailure {
+				marked, markErr := s.DB.Exec(ctx, `UPDATE dubbing_qwen_failure_diagnostics SET ack_confirmed=true,updated_at=now() WHERE operation_key=$1 AND remote_id=$2 AND category NOT IN ('unknown','unavailable')`, item.key, item.remote)
+				if markErr != nil {
+					return markErr
+				}
+				if marked.RowsAffected() != 1 {
+					return ErrConflict
 				}
 			}
 			if _, err = s.DB.Exec(ctx, "UPDATE dubbing_operations SET retired=true,updated_at=$2 WHERE key=$1", item.key, time.Now()); err != nil {
@@ -163,7 +187,11 @@ func (s *Store) reconcileDubbingOperations(ctx context.Context, client *Isolated
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if _, err = s.DB.Exec(ctx, `UPDATE dubbing_operations SET reconcile_error='reconciliation_pending',next_reconcile_at=now()+interval '1 minute',updated_at=now() WHERE key=$1 AND NOT retired`, item.key); err != nil {
+			label := "reconciliation_pending"
+			if errors.Is(operationErr, errQwenDiagnosticReview) {
+				label = "diagnostic_review_required"
+			}
+			if _, err = s.DB.Exec(ctx, `UPDATE dubbing_operations SET reconcile_error=$2,next_reconcile_at=now()+interval '1 minute',updated_at=now() WHERE key=$1 AND NOT retired`, item.key, label); err != nil {
 				return err
 			}
 		}

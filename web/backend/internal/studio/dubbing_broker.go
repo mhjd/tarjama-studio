@@ -128,6 +128,9 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 		if err = e.Operations.recordDubbingOperation(ctx, w, key, profile); err != nil {
 			return nil, err
 		}
+		if err = e.Operations.allowDubbingCreate(ctx, w, key); err != nil {
+			return nil, err
+		}
 	}
 	op, err := e.Client.create(ctx, operationRequest{Key: key, Profile: profile, Params: params})
 	if err != nil {
@@ -194,8 +197,8 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 		case "succeeded":
 			goto ready
 		case "failed", "cancelled", "expired", "acknowledged":
-			if current.State == "cancelled" && current.Error == "memory_below_threshold" && len(current.Outputs) == 0 {
-				return nil, &dubbingMemoryStop{key: key, remote: op.ID}
+			if dubbingRetryTerminal(current.Error) != "" && current.State == dubbingRetryTerminal(current.Error) && len(current.Outputs) == 0 {
+				return nil, &dubbingMemoryStop{key: key, remote: op.ID, reason: current.Error}
 			}
 			return nil, errors.New("Travail de doublage arrêté ou déjà acquitté")
 		default:

@@ -198,11 +198,12 @@ func (s *Store) RecordDubbingUnit(ctx context.Context, w DubbingWork, c DubbingC
 	return err
 }
 func (s *Store) CancelDubbing(ctx context.Context, owner, pid, jid string) error {
-	tag, err := s.DB.Exec(ctx, "UPDATE dubbing_jobs SET state='cancelled',lease='',lease_until=NULL,message='Doublage annulé',updated_at=now() WHERE id=$1 AND owner_id=$2 AND project_id=$3 AND state IN ('queued','running')", jid, owner, pid)
+	var count int
+	err := s.DB.QueryRow(ctx, `WITH cancelled AS (UPDATE dubbing_jobs SET state='cancelled',lease='',lease_until=NULL,message='Doublage annulé',updated_at=now() WHERE id=$1 AND owner_id=$2 AND project_id=$3 AND state IN ('queued','running') RETURNING id), marked AS (UPDATE dubbing_operations SET cancel_requested=true,next_reconcile_at=now(),updated_at=now() WHERE job_id IN (SELECT id FROM cancelled) AND NOT retired RETURNING key) SELECT count(*) FROM cancelled`, jid, owner, pid).Scan(&count)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() != 1 {
+	if count != 1 {
 		return ErrMissing
 	}
 	return nil
@@ -259,7 +260,7 @@ func (s *Store) ReconcileDubbingAcknowledgements(ctx context.Context, client *Is
 	if client == nil {
 		return errors.New("Courtier de doublage indisponible")
 	}
-	rows, err := s.DB.Query(ctx, `SELECT d.id,d.owner_id,d.project_id,u.ordinal,u.phase,u.checkpoint->>'remote_id' FROM dubbing_units u JOIN dubbing_jobs d ON d.id=u.job_id WHERE COALESCE(u.checkpoint->>'remote_id','')<>'' AND COALESCE((u.checkpoint->>'acknowledged')::boolean,false)=false AND NOT (d.recipe IN ($1,$2) AND u.phase='assemble') ORDER BY d.updated_at LIMIT 32`, directDubbingRecipe, legacyDirectDubbingRecipe)
+	rows, err := s.DB.Query(ctx, `SELECT d.id,d.owner_id,d.project_id,u.ordinal,u.phase,u.checkpoint->>'remote_id' FROM dubbing_units u JOIN dubbing_jobs d ON d.id=u.job_id WHERE COALESCE(u.checkpoint->>'remote_id','')<>'' AND COALESCE((u.checkpoint->>'acknowledged')::boolean,false)=false AND NOT (d.recipe IN ($1,$2) AND u.phase='assemble') AND u.next_ack_attempt_at<=now() ORDER BY d.updated_at LIMIT 32`, directDubbingRecipe, legacyDirectDubbingRecipe)
 	if err != nil {
 		return err
 	}
@@ -286,22 +287,34 @@ func (s *Store) ReconcileDubbingAcknowledgements(ctx context.Context, client *Is
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		remote, err := client.status(ctx, item.remote)
-		if err != nil {
-			return err
-		}
-		switch remote.State {
-		case "succeeded":
-			if err = client.action(ctx, item.remote, "ack"); err != nil {
+		ackErr := func() error {
+			remote, err := client.status(ctx, item.remote)
+			if err != nil {
 				return err
 			}
-		case "acknowledged":
-		default:
-			return errors.New("État distant incompatible avec le checkpoint")
+			switch remote.State {
+			case "succeeded":
+				if err = client.action(ctx, item.remote, "ack"); err != nil {
+					return err
+				}
+			case "acknowledged":
+			default:
+				return errors.New("État distant incompatible avec le checkpoint")
+			}
+			if err = s.MarkDubbingAcknowledged(ctx, item.work, item.remote); err != nil {
+				return err
+			}
+			return nil
+		}()
+		if ackErr != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if _, err = s.DB.Exec(ctx, `UPDATE dubbing_units SET ack_error='ack_unconfirmed',next_ack_attempt_at=now()+interval '1 minute' WHERE job_id=$1 AND ordinal=$2 AND phase=$3 AND COALESCE((checkpoint->>'acknowledged')::boolean,false)=false`, item.work.ID, item.work.Ordinal, item.work.Phase); err != nil {
+				return err
+			}
 		}
-		if err = s.MarkDubbingAcknowledged(ctx, item.work, item.remote); err != nil {
-			return err
-		}
+
 	}
 	return nil
 }

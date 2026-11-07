@@ -9,14 +9,25 @@ import (
 
 // A remote cancellation is only a hint until the persisted intent is
 // reconciled against an authenticated final receipt.
-type dubbingMemoryStop struct{ key, remote string }
+type dubbingMemoryStop struct{ key, remote, reason string }
+
+func dubbingRetryTerminal(reason string) string {
+	switch reason {
+	case "memory_below_threshold":
+		return "cancelled"
+	case "capacity_wait_timeout":
+		return "failed"
+	default:
+		return ""
+	}
+}
 
 func (*dubbingMemoryStop) Error() string { return "Attente de mémoire pour le doublage" }
 
-const maxDubbingMemoryRetries = 3
+const maxDubbingMemoryRetries = 2
 
 func (s *Store) waitForDubbingMemory(ctx context.Context, w DubbingWork, stop *dubbingMemoryStop) error {
-	if stop == nil || !safeID.MatchString(stop.remote) || (w.Phase != "synthesize" && w.Phase != "align") {
+	if stop == nil || dubbingRetryTerminal(stop.reason) == "" || !safeID.MatchString(stop.remote) || (w.Phase != "synthesize" && w.Phase != "align") {
 		return ErrConflict
 	}
 	key, err := dubbingOperationKey(w)
@@ -36,16 +47,16 @@ func (s *Store) waitForDubbingMemory(ctx context.Context, w DubbingWork, stop *d
 	if !ok {
 		return ErrConflict
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO dubbing_memory_waits(job_id,ordinal,phase,old_key,remote_id,retry_token) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, w.ID, w.Ordinal, w.Phase, key, stop.remote, id())
+	_, err = tx.Exec(ctx, `INSERT INTO dubbing_memory_waits(job_id,ordinal,phase,old_key,remote_id,retry_token,reason) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, w.ID, w.Ordinal, w.Phase, key, stop.remote, id(), stop.reason)
 	if err != nil {
 		return err
 	}
 	var same bool
-	err = tx.QueryRow(ctx, `SELECT ordinal=$2 AND phase=$3 AND old_key=$4 AND remote_id=$5 FROM dubbing_memory_waits WHERE job_id=$1`, w.ID, w.Ordinal, w.Phase, key, stop.remote).Scan(&same)
+	err = tx.QueryRow(ctx, `SELECT ordinal=$2 AND phase=$3 AND old_key=$4 AND remote_id=$5 AND reason=$6 FROM dubbing_memory_waits WHERE job_id=$1`, w.ID, w.Ordinal, w.Phase, key, stop.remote, stop.reason).Scan(&same)
 	if err != nil || !same {
 		return ErrConflict
 	}
-	tag, err := tx.Exec(ctx, `UPDATE dubbing_jobs SET state='queued',lease='',lease_until=NULL,message='En attente de mémoire ; reprise automatique.',next_attempt_at=now()+interval '1 minute',updated_at=now() WHERE id=$1 AND state='running' AND lease=$2 AND lease_until>now()`, w.ID, w.Lease)
+	tag, err := tx.Exec(ctx, `UPDATE dubbing_jobs SET state='queued',lease='',lease_until=NULL,message='En attente de ressources ; reprise automatique.',next_attempt_at=now()+interval '1 minute',updated_at=now() WHERE id=$1 AND state='running' AND lease=$2 AND lease_until>now()`, w.ID, w.Lease)
 	if err != nil {
 		return err
 	}
@@ -58,40 +69,52 @@ func (s *Store) waitForDubbingMemory(ctx context.Context, w DubbingWork, stop *d
 // Reconcile one intent at a time. ACK may be repeated after a crash; the new
 // attempt is inserted only once while the project and queued job are locked.
 func (s *Store) reconcileDubbingMemory(ctx context.Context, c *IsolatedClient) error {
-	var job, key, remote, phase, token string
+	var job, key, remote, phase, token, reason string
 	var ordinal int
-	err := s.DB.QueryRow(ctx, `SELECT m.job_id,m.old_key,m.remote_id,m.ordinal,m.phase,m.retry_token FROM dubbing_memory_waits m JOIN dubbing_jobs d ON d.id=m.job_id WHERE d.state='queued' AND d.next_attempt_at<=now() ORDER BY m.created_at LIMIT 1`).Scan(&job, &key, &remote, &ordinal, &phase, &token)
+	err := s.DB.QueryRow(ctx, `SELECT m.job_id,m.old_key,m.remote_id,m.ordinal,m.phase,m.retry_token,m.reason FROM dubbing_memory_waits m JOIN dubbing_jobs d ON d.id=m.job_id WHERE d.state='queued' AND d.next_attempt_at<=now() ORDER BY m.created_at LIMIT 1`).Scan(&job, &key, &remote, &ordinal, &phase, &token, &reason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	postpone := func(e error) error {
-		if !errors.Is(e, errIsolatedAdmissionWait) {
+	postpone := func(reason string) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		tx, e := s.DB.Begin(ctx)
+		if e != nil {
 			return e
 		}
-		_, updateErr := s.DB.Exec(ctx, `UPDATE dubbing_jobs d SET next_attempt_at=now()+interval '1 minute',updated_at=now() WHERE d.id=$1 AND d.state='queued' AND EXISTS(SELECT 1 FROM dubbing_memory_waits m WHERE m.job_id=d.id AND m.retry_token=$2)`, job, token)
-		return updateErr
+		defer tx.Rollback(ctx)
+		_, e = tx.Exec(ctx, `UPDATE dubbing_memory_waits SET last_error=$3 WHERE job_id=$1 AND retry_token=$2`, job, token, reason)
+		if e != nil {
+			return e
+		}
+		_, e = tx.Exec(ctx, `UPDATE dubbing_jobs d SET next_attempt_at=now()+interval '5 minutes',message='Vérification du doublage en attente.',updated_at=now() WHERE d.id=$1 AND d.state='queued' AND EXISTS(SELECT 1 FROM dubbing_memory_waits m WHERE m.job_id=d.id AND m.retry_token=$2)`, job, token)
+		if e != nil {
+			return e
+		}
+		return tx.Commit(ctx)
 	}
 	receipt, err := c.status(ctx, remote)
 	if err != nil {
-		return postpone(err)
+		return postpone("remote_unavailable")
 	}
-	if receipt.ID != remote || len(receipt.Outputs) != 0 || receipt.Error != "memory_below_threshold" || !((receipt.State == "cancelled") || (receipt.State == "acknowledged" && receipt.FinalState == "cancelled")) {
-		return errors.New("Reçu d'arrêt mémoire non confirmé")
+	if receipt.ID != remote || len(receipt.Outputs) != 0 || dubbingRetryTerminal(reason) == "" || receipt.Error != reason || !((receipt.State == dubbingRetryTerminal(reason)) || (receipt.State == "acknowledged" && receipt.FinalState == dubbingRetryTerminal(reason))) {
+		return postpone("terminal_receipt_mismatch")
 	}
 	if receipt.State != "acknowledged" {
 		if err = c.action(ctx, remote, "ack"); err != nil {
-			return postpone(err)
+			return postpone("ack_unconfirmed")
 		}
 		receipt, err = c.status(ctx, remote)
 		if err != nil {
-			return postpone(err)
+			return postpone("remote_unavailable")
 		}
 	}
-	if receipt.ID != remote || receipt.State != "acknowledged" || receipt.FinalState != "cancelled" || receipt.Error != "memory_below_threshold" || len(receipt.Outputs) != 0 {
-		return errors.New("Acquittement mémoire non confirmé")
+	if receipt.ID != remote || receipt.State != "acknowledged" || receipt.FinalState != dubbingRetryTerminal(reason) || receipt.Error != reason || len(receipt.Outputs) != 0 {
+		return postpone("ack_receipt_mismatch")
 	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -113,7 +136,10 @@ func (s *Store) reconcileDubbingMemory(ctx context.Context, c *IsolatedClient) e
 		return nil
 	}
 	if !pinIDPattern.MatchString(pin) {
-		return errors.New("Source de reprise indisponible")
+		if err = tx.Rollback(ctx); err != nil {
+			return err
+		}
+		return postpone("source_identity_unavailable")
 	}
 	var same bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dubbing_memory_waits WHERE job_id=$1 AND old_key=$2 AND remote_id=$3 AND retry_token=$4)`, job, key, remote, token).Scan(&same)
@@ -128,11 +154,11 @@ func (s *Store) reconcileDubbingMemory(ctx context.Context, c *IsolatedClient) e
 		return err
 	}
 	if attempts >= maxDubbingMemoryRetries {
-		_, err = tx.Exec(ctx, `UPDATE dubbing_jobs SET state='failed',message='Mémoire insuffisante après plusieurs tentatives.',updated_at=now() WHERE id=$1 AND state='queued'`, job)
+		_, err = tx.Exec(ctx, `UPDATE dubbing_jobs SET state='failed',message='Ressources insuffisantes après plusieurs tentatives.',updated_at=now() WHERE id=$1 AND state='queued'`, job)
 	} else {
-		_, err = tx.Exec(ctx, `INSERT INTO dubbing_memory_retries(job_id,ordinal,phase,attempt,retry_token,old_key,remote_id,pin_id,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'memory_below_threshold')`, job, ordinal, phase, attempts+1, token, key, remote, pin)
+		_, err = tx.Exec(ctx, `INSERT INTO dubbing_memory_retries(job_id,ordinal,phase,attempt,retry_token,old_key,remote_id,pin_id,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, job, ordinal, phase, attempts+1, token, key, remote, pin, reason)
 		if err == nil {
-			_, err = tx.Exec(ctx, `UPDATE dubbing_jobs SET next_attempt_at=now()+($2 * interval '1 minute'),message='En attente de mémoire ; reprise automatique.',updated_at=now() WHERE id=$1 AND state='queued'`, job, attempts+1)
+			_, err = tx.Exec(ctx, `UPDATE dubbing_jobs SET next_attempt_at=now()+($2 * interval '1 minute'),message='En attente de ressources ; reprise automatique.',updated_at=now() WHERE id=$1 AND state='queued'`, job, attempts+1)
 		}
 	}
 	if err != nil {

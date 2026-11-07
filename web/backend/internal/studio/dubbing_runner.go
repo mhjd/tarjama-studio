@@ -98,7 +98,7 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 	// A failed ACK is reconciled from the durable checkpoint; never re-run a
 	// completed unit just because a broker ACK failed.
 	if err = unit.Acknowledge(ctx); err != nil {
-		return err
+		return errDubbingAckPending
 	}
 	if unit.Checkpoint().RemoteID != "" {
 		if isDirectDubbingRecipe(work.Recipe) && work.Phase == "assemble" {

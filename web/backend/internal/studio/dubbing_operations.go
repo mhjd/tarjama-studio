@@ -33,24 +33,28 @@ func (s *Store) recordDubbingRemote(ctx context.Context, w DubbingWork, key, rem
 	if _, err := operationPath(remote); err != nil {
 		return err
 	}
-	_, err := s.Mutate(ctx, w.Owner, w.ProjectID, func(p *Project, tx pgx.Tx) error {
-		if p.Version != w.Version || p.Generation != w.Generation {
-			return ErrConflict
-		}
-		var valid bool
-		if err := tx.QueryRow(ctx, "SELECT state='running' AND lease=$2 AND lease_until>now() FROM dubbing_jobs WHERE id=$1 FOR UPDATE", w.ID, w.Lease).Scan(&valid); err != nil || !valid {
-			return ErrConflict
-		}
-		tag, err := tx.Exec(ctx, "UPDATE dubbing_operations SET remote_id=$2,updated_at=now() WHERE key=$1 AND remote_id IN ('',$2) AND NOT retired", key, remote)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return ErrConflict
-		}
-		return nil
-	})
-	return err
+	// A response can arrive after cancellation. Persist its identity so the
+	// tombstone reconciler can cancel it; this never starts or resumes a job.
+	tag, err := s.DB.Exec(ctx, `UPDATE dubbing_operations SET remote_id=$7,next_reconcile_at=now(),updated_at=now() WHERE key=$1 AND job_id=$2 AND owner_id=$3 AND project_id=$4 AND ordinal=$5 AND phase=$6 AND remote_id IN ('',$7) AND NOT retired`, key, w.ID, w.Owner, w.ProjectID, w.Ordinal, w.Phase, remote)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (s *Store) allowDubbingCreate(ctx context.Context, w DubbingWork, key string) error {
+	var allowed bool
+	err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dubbing_operations o JOIN dubbing_jobs d ON d.id=o.job_id JOIN projects p ON p.id=d.project_id AND p.owner_id=d.owner_id WHERE o.key=$1 AND o.job_id=$2 AND NOT o.retired AND NOT o.cancel_requested AND d.state='running' AND d.lease=$3 AND d.lease_until>now() AND d.source_version=(p.document->>'version')::bigint AND d.generation=(p.document->>'generation')::bigint)`, key, w.ID, w.Lease).Scan(&allowed)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrConflict
+	}
+	return nil
 }
 
 // ReconcileDubbingOperations is deliberately separate from the production
@@ -59,7 +63,7 @@ func (s *Store) ReconcileDubbingOperations(ctx context.Context, client *Isolated
 	if client == nil {
 		return errors.New("Courtier de doublage indisponible")
 	}
-	rows, err := s.DB.Query(ctx, `SELECT o.key,o.remote_id,o.profile,o.voice_id,(d.id IS NULL OR d.state IN ('cancelled','failed','expired') OR p.id IS NULL OR d.source_version<>(p.document->>'version')::bigint OR d.generation<>(p.document->>'generation')::bigint),EXISTS(SELECT 1 FROM dubbing_units u WHERE u.job_id=o.job_id AND u.ordinal=o.ordinal AND u.phase=o.phase) FROM dubbing_operations o LEFT JOIN dubbing_jobs d ON d.id=o.job_id LEFT JOIN projects p ON p.id=o.project_id AND p.owner_id=o.owner_id WHERE NOT o.retired ORDER BY o.updated_at LIMIT 32`)
+	rows, err := s.DB.Query(ctx, `SELECT o.key,o.remote_id,o.profile,o.voice_id,(d.id IS NULL OR d.state IN ('cancelled','failed','expired') OR p.id IS NULL OR d.source_version<>(p.document->>'version')::bigint OR d.generation<>(p.document->>'generation')::bigint),EXISTS(SELECT 1 FROM dubbing_units u WHERE u.job_id=o.job_id AND u.ordinal=o.ordinal AND u.phase=o.phase) FROM dubbing_operations o LEFT JOIN dubbing_jobs d ON d.id=o.job_id LEFT JOIN projects p ON p.id=o.project_id AND p.owner_id=o.owner_id WHERE NOT o.retired AND o.next_reconcile_at<=now() ORDER BY o.updated_at LIMIT 32`)
 	if err != nil {
 		return err
 	}
@@ -96,53 +100,52 @@ func (s *Store) ReconcileDubbingOperations(ctx context.Context, client *Isolated
 			continue
 		}
 		if item.remote == "" {
-			switch {
-			case validDubbingQwenProfile(item.profile):
-			case item.profile == "tarjama-tts-vad-test-v1", item.profile == dubbingVADProfile, item.profile == "tarjama-tts-whisper-v1", item.profile == "tarjama-tts-extract-window-v1", item.profile == "tarjama-tts-render-unit-v1", item.profile == "tarjama-tts-assemble-1-v1", item.profile == "tarjama-tts-assemble-2-v1", item.profile == "tarjama-tts-assemble-3-v1":
-			default:
-				return errors.New("Profil de doublage inconnu")
-			}
-			if !validVoice(item.voice) {
-				return errors.New("Voix de doublage inconnue")
-			}
-			params := map[string]string{}
-			if item.profile != "tarjama-tts-whisper-v1" && item.profile != "tarjama-tts-extract-window-v1" && item.profile != "tarjama-tts-vad-test-v1" && item.profile != dubbingVADProfile {
-				params["voice_id"] = item.voice
-			}
-			op, err := client.create(ctx, operationRequest{Key: item.key, Profile: item.profile, Params: params})
-			if err != nil {
+			// Creation may have succeeded before a response was lost. Never
+			// create an obsolete operation merely to discover its identity.
+			// Keep the intent for a broker tombstone/lookup by key.
+			if _, err = s.DB.Exec(ctx, `UPDATE dubbing_operations SET cancel_requested=true,reconcile_error='remote_identity_unresolved',next_reconcile_at=now()+interval '5 minutes',updated_at=now() WHERE key=$1 AND remote_id='' AND NOT retired`, item.key); err != nil {
 				return err
-			}
-			item.remote = op.ID
-			if _, err = s.DB.Exec(ctx, "UPDATE dubbing_operations SET remote_id=$2 WHERE key=$1 AND remote_id=''", item.key, item.remote); err != nil {
-				return err
-			}
-		}
-		op, err := client.status(ctx, item.remote)
-		if err != nil {
-			return err
-		}
-		if !remoteTerminal(op.State) {
-			if item.obsolete {
-				if err = client.action(ctx, item.remote, "cancel"); err != nil {
-					return err
-				}
 			}
 			continue
 		}
-		if item.profile == dubbingVADProfile && op.State == "failed" {
-			// Diagnostics must be retrieved and preserved privately before ACK;
-			// this generic reconciler has no qualified diagnostic storage.
-			return errors.New("Diagnostics VAD requis avant acquittement")
-		}
-		if op.State != "acknowledged" {
-			if err = client.action(ctx, item.remote, "ack"); err != nil {
+
+		operationErr := func() error {
+			op, err := client.status(ctx, item.remote)
+			if err != nil {
+				return err
+			}
+			if !remoteTerminal(op.State) {
+				if item.obsolete {
+					if err = client.action(ctx, item.remote, "cancel"); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+			if item.profile == dubbingVADProfile && op.State == "failed" {
+				// Diagnostics must be retrieved and preserved privately before ACK;
+				// this generic reconciler has no qualified diagnostic storage.
+				return errors.New("Diagnostics VAD requis avant acquittement")
+			}
+			if op.State != "acknowledged" {
+				if err = client.action(ctx, item.remote, "ack"); err != nil {
+					return err
+				}
+			}
+			if _, err = s.DB.Exec(ctx, "UPDATE dubbing_operations SET retired=true,updated_at=$2 WHERE key=$1", item.key, time.Now()); err != nil {
+				return err
+			}
+			return nil
+		}()
+		if operationErr != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if _, err = s.DB.Exec(ctx, `UPDATE dubbing_operations SET reconcile_error='reconciliation_pending',next_reconcile_at=now()+interval '1 minute',updated_at=now() WHERE key=$1 AND NOT retired`, item.key); err != nil {
 				return err
 			}
 		}
-		if _, err = s.DB.Exec(ctx, "UPDATE dubbing_operations SET retired=true,updated_at=$2 WHERE key=$1", item.key, time.Now()); err != nil {
-			return err
-		}
+
 	}
 	return nil
 }

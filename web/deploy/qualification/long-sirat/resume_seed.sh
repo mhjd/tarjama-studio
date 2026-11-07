@@ -21,8 +21,9 @@ check=$(PGOPTIONS="-c search_path=$schema -c default_transaction_read_only=on" p
 WITH fixture AS (
  SELECT convert_from(decode(split_part(split_part(pg_read_file('/fixture/fixture.sql'), 'decode(''', 2), ''',''base64'')', 1),'base64'),'UTF8')::jsonb AS doc,
         pg_read_file('/pin-receipt/receipt.json')::jsonb AS pin,
-        encode(sha256(convert_to(substring(btrim(pg_read_file('/fixture/cookie.txt'), E' \t\n\r') from 17),'UTF8')),'hex') AS token,
-        btrim(pg_read_file('/fixture/csrf.txt'), E' \t\n\r') AS csrf
+        encode(sha256(convert_to(substring(btrim(pg_read_file('/fixture/cookie.txt'), E' \t\n\r') from 17),'UTF8')),'hex') AS old_token,
+        encode(sha256(convert_to(substring(btrim(pg_read_file('/resume-session/cookie.txt'), E' \t\n\r') from 17),'UTF8')),'hex') AS token,
+        btrim(pg_read_file('/resume-session/csrf.txt'), E' \t\n\r') AS csrf
 ), job AS (
  SELECT d.* FROM dubbing_jobs d WHERE d.id='955d0ec1fa2ba59703cd6d166046e6af'
 )
@@ -31,7 +32,8 @@ SELECT CASE WHEN current_database()='qualification' AND current_schema()='test_0
  AND EXISTS(SELECT 1 FROM schema_migrations WHERE name='018_dubbing_recovery.sql')
  AND (SELECT count(*) FROM users)=1 AND (SELECT count(*) FROM projects)=1
  AND EXISTS(SELECT 1 FROM projects p, fixture f WHERE p.id='9576d4fbe4eb7521b2c1f8644d79b944' AND p.owner_id='b8c904f88e9ee1ae6d21bdd19a688368' AND p.document->'segments'=f.doc->'segments' AND p.document->>'version'='1' AND p.document->>'generation'='1' AND p.document->>'media'='137c057111f14904aba9086d91713665.mp4' AND p.document->'media_identity'->>'sha256'='81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa')
- AND EXISTS(SELECT 1 FROM sessions s, fixture f WHERE s.token_hash=f.token AND s.csrf=f.csrf AND s.user_id='b8c904f88e9ee1ae6d21bdd19a688368' AND s.expires_at>now()+interval '11 hours')
+ AND EXISTS(SELECT 1 FROM sessions s, fixture f WHERE s.token_hash=f.old_token AND s.user_id='b8c904f88e9ee1ae6d21bdd19a688368')
+ AND EXISTS(SELECT 1 FROM sessions s JOIN qualification_session_renewals r ON r.session_hash=s.token_hash, fixture f WHERE r.job_id='955d0ec1fa2ba59703cd6d166046e6af' AND r.owner_id='b8c904f88e9ee1ae6d21bdd19a688368' AND r.prior_hash=f.old_token AND r.csrf_hash=encode(sha256(convert_to(f.csrf,'UTF8')),'hex') AND s.token_hash=f.token AND s.csrf=f.csrf AND s.user_id=r.owner_id AND s.expires_at=r.expires_at AND s.expires_at>now()+interval '11 hours')
  AND (SELECT count(*) FROM jobs)=1 AND (SELECT count(*) FROM dubbing_jobs)=1
  AND EXISTS(SELECT 1 FROM job d JOIN jobs o ON o.id=d.original_job WHERE d.project_id='9576d4fbe4eb7521b2c1f8644d79b944' AND d.owner_id='b8c904f88e9ee1ae6d21bdd19a688368' AND d.source_version=1 AND d.generation=1 AND d.state='queued' AND d.lease='' AND d.voice_id='4482' AND o.state='succeeded' AND o.kind='export_fr_low' AND o.owner_id=d.owner_id AND o.project_id=d.project_id AND o.source_version=d.source_version AND o.generation=d.generation)
  AND EXISTS(SELECT 1 FROM dubbing_recoveries r JOIN job d ON r.job_id=d.id WHERE r.owner_id=d.owner_id AND r.project_id=d.project_id AND r.source_version=d.source_version AND r.generation=d.generation AND r.source_sha256='81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa' AND r.retry_ordinal=34 AND r.retry_phase='synthesize')

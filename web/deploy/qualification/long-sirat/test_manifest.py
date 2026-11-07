@@ -23,6 +23,10 @@ class LongManifestTests(unittest.TestCase):
         self.assertEqual(containers["seed"]["command"], ["/bin/sh", "/code/resume_seed.sh"])
         self.assertNotIn("tarjama migrate", " ".join(containers["migrate"]["command"]))
         self.assertTrue(any(m["mountPath"] == "/pin-receipt" and m["readOnly"] for m in containers["seed"]["volumeMounts"]))
+        for name in ("postgres", "seed", "runner"):
+            self.assertTrue(any(m["mountPath"] == "/resume-session" and m["readOnly"] for m in containers[name]["volumeMounts"]))
+        for path in ("/fixture", "/pin-receipt"):
+            self.assertTrue(any(m["mountPath"] == path and m["readOnly"] for m in containers["postgres"]["volumeMounts"]))
         self.assertIn("resume_checkpoint_check.py", config["data"])
 
     def test_receipt_requires_every_identity_and_committed_stage(self):

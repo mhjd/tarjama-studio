@@ -17,7 +17,7 @@ def quantity_bytes(value):
     units = {None: 1, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3, "Ti": 1024**4, "K": 1000, "M": 1000**2, "G": 1000**3, "T": 1000**4}
     return int(match.group(1)) * units[match.group(2)]
 
-def validate_secret_values(secrets):
+def validate_secret_values(secrets, resume_existing=False):
     try:
         def value(name, key): return base64.b64decode(secrets[name][key], validate=True)
         sql, identity = value("long-fixture", "fixture.sql"), value("long-fixture", "identity.json")
@@ -26,6 +26,10 @@ def validate_secret_values(secrets):
         csrf = value("long-fixture", "csrf.txt").decode().strip()
         if not re.fullmatch(r"tarjama_session=[a-f0-9]{64}", cookie) or not re.fullmatch(r"[a-f0-9]{32}", csrf): raise ValueError()
         if hashlib.sha256(cookie.split("=", 1)[1].encode()).hexdigest().encode() not in sql or csrf.encode() not in sql: raise ValueError()
+        if resume_existing:
+            new_cookie = value("long-resume-session", "cookie.txt").decode().strip()
+            new_csrf = value("long-resume-session", "csrf.txt").decode().strip()
+            if not re.fullmatch(r"tarjama_session=[a-f0-9]{64}", new_cookie) or not re.fullmatch(r"[a-f0-9]{32}", new_csrf) or new_cookie == cookie or new_csrf == csrf: raise ValueError()
         boot.validate_receipt(json.loads(value("long-pin-receipt", "receipt.json")))
         if len(value("long-media-token", "token").strip()) < 32: raise ValueError()
         dsn = urllib.parse.urlsplit(value("long-app", "database-url").decode().strip())
@@ -60,13 +64,14 @@ def main():
     ns = json.loads(call(["get", "namespace", a.namespace, "-o", "json"]))
     if ns.get("metadata", {}).get("labels", {}).get("pod-security.kubernetes.io/enforce") != "restricted": raise RuntimeError("namespace must enforce restricted")
     required = {"long-app": {"postgres-password", "database-url", "encryption-key", "oidc-client-secret"}, "long-oidc": {"tls.crt", "tls.key"}, "long-mtls": {"token", "server.crt", "client.crt", "client.key"}, "long-media-token": {"token"}, "long-pin-receipt": {"receipt.json"}, "long-fixture": {"fixture.sql", "identity.json", "cookie.txt", "csrf.txt"}}
+    if a.resume_existing_job: required["long-resume-session"] = {"cookie.txt", "csrf.txt"}
     secrets = {}
     for name, keys in required.items():
         secret = get("secret", name)
         if name != "long-mtls" and secret.get("immutable") is not True: raise RuntimeError("qualification secret must be immutable: " + name)
         secrets[name] = secret.get("data", {})
         if not keys.issubset(secrets[name]): raise RuntimeError("missing secret keys: " + name)
-    validate_secret_values(secrets)
+    validate_secret_values(secrets, resume_existing=a.resume_existing_job)
     capacities = {"long-source": 315186658, "long-delivery": 8*1024**3, "long-storage": 4*1024**3, "long-scratch": 4*1024**3, "long-journal": 2*1024**3, "long-db": 1*1024**3}
     for name, minimum in capacities.items():
         pvc = get("pvc", name)

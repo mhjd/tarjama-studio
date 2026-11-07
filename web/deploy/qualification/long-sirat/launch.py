@@ -71,7 +71,7 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
         scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", str(journal / ("resume-existing-v2.jsonl" if existing else "scenario.jsonl")), "--deadline-seconds", deadline]
         if resume: scenario.append("--resume")
         if "--resume-recovered" in argv: scenario.append("--resume-recovered")
-        if existing: scenario.append("--resume-existing-job")
+        if existing: scenario.extend(["--resume-existing-job", "--session-dir", "/resume-session"])
         run_checked(scenario, lock)
         if existing:
             boot.verify_interrupted_remote()
@@ -110,7 +110,8 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
             # served by the API. Do not describe it as a fresh media check.
             print("PREVIOUS_STREAM_REPORT_IDENTITIES_MATCH; media bytes not rechecked", flush=True)
         else:
-            run_checked(["python3", "/code/stream_check.py", "--phase", "after", "--original-url", f"{base}/api/projects/{PROJECT}/exports/{original}", "--dubbed-url", f"{base}/api/projects/{PROJECT}/doublages/{dubbed}", "--cookie-file", "/fixture/cookie.txt", "--disk-path", "/scratch", "--output", str(report), "--deadline-seconds", "14400"], lock, "/delivery")
+            cookie_file = "/resume-session/cookie.txt" if existing else "/fixture/cookie.txt"
+            run_checked(["python3", "/code/stream_check.py", "--phase", "after", "--original-url", f"{base}/api/projects/{PROJECT}/exports/{original}", "--dubbed-url", f"{base}/api/projects/{PROJECT}/doublages/{dubbed}", "--cookie-file", cookie_file, "--disk-path", "/scratch", "--output", str(report), "--deadline-seconds", "14400"], lock, "/delivery")
             print("PASS_PRIVATE_LONG_STREAMS; compare SHA to broker receipts and review quality", flush=True)
     finally:
         os.close(lock)

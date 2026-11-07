@@ -14,6 +14,7 @@ PID, ORIGINAL, DUB = "a"*32, "b"*32, "c"*32
 
 class Handler(http.server.BaseHTTPRequestHandler):
     dub_id = DUB
+    expected_cookie = None
     started = False
     polls = 0
     posts = 0
@@ -27,6 +28,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         type(self).started = True; type(self).posts += 1; self.send_json({})
     def do_GET(self):
+        if type(self).expected_cookie and self.headers.get("Cookie") != type(self).expected_cookie:
+            self.send_error(401); return
         project = "/api/projects/" + PID
         if self.path == project:
             jobs = [{"id": ORIGINAL, "kind": "export_fr_low", "state": "succeeded"}] if type(self).started else []
@@ -46,6 +49,7 @@ class ScenarioTests(unittest.TestCase):
     def test_existing_job_prepares_intent_without_create_and_resumes(self):
         Handler.started = True; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.block_completion = True; Handler.mutate_segments = False; Handler.recovery_prepared = True
         Handler.dub_id = "955d0ec1fa2ba59703cd6d166046e6af"
+        Handler.expected_cookie = "tarjama_session="+"d"*64
         server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
         try:
@@ -53,12 +57,13 @@ class ScenarioTests(unittest.TestCase):
                 root = pathlib.Path(d)
                 (root/"identity.json").write_text(json.dumps({"project": PID, "schema": "test_"+"f"*32, "version": 1, "media": "d"*32+".mp4", "source_sha256": "e"*64,"source_size":100,"duration_ms":1000,"segments_count":1}))
                 (root/"cookie.txt").write_text("tarjama_session="+"a"*32); (root/"csrf.txt").write_text("f"*32)
+                session = root/"new-session"; session.mkdir(); (session/"cookie.txt").write_text(Handler.expected_cookie); (session/"csrf.txt").write_text("e"*32)
                 events = root/"resume-existing.jsonl"
                 old = root/"scenario.jsonl"
                 segment_sha = hashlib.sha256(json.dumps([{"id":"x"}],sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
                 legacy = [{"event":"start_intent","deadline_unix":1794025546,"segments_sha256":segment_sha},{"event":"stopped","original_id":ORIGINAL,"dubbing_id":Handler.dub_id},{"event":"dubbing_cancel_requested"},{"event":"original_cancel_unconfirmed"}]
                 old.write_text("".join(json.dumps(item)+"\n" for item in legacy)); old_bytes=old.read_bytes()
-                args = [sys.executable, str(SCRIPT), "--api-base", f"http://127.0.0.1:{server.server_port}", "--fixture-dir", d, "--events", str(events), "--deadline-seconds", "30", "--poll-seconds", "1", "--resume-existing-job"]
+                args = [sys.executable, str(SCRIPT), "--api-base", f"http://127.0.0.1:{server.server_port}", "--fixture-dir", d, "--session-dir", str(session), "--events", str(events), "--deadline-seconds", "30", "--poll-seconds", "1", "--resume-existing-job"]
                 self.assertNotEqual(subprocess.run(args+["--execute"], capture_output=True).returncode, 0)
                 self.assertFalse(events.exists())
                 subprocess.run(args+["--prepare-existing"], check=True, capture_output=True)
@@ -84,7 +89,7 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual(Handler.posts, 0)
                 self.assertIn("both_available", [json.loads(line)["event"] for line in events.read_text().splitlines()])
         finally:
-            Handler.dub_id = DUB; Handler.recovery_prepared = False; Handler.block_completion = False
+            Handler.dub_id = DUB; Handler.expected_cookie = None; Handler.recovery_prepared = False; Handler.block_completion = False
             server.shutdown(); server.server_close(); thread.join()
 
     def test_explicit_recovered_resume_never_enqueues(self):

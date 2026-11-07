@@ -8,28 +8,29 @@ Candidat uniquement. Pas de Qwen, de média utilisateur ni de service public. Le
 
 Une tombe ne prouve pas la fin d'un job existant. L'application persiste alors son ID, effectue GET puis annulation/réconciliation et ACK séparément ; elle ne retire l'intention locale qu'après terminal/ACK. S'il n'y a pas de job et que le fence est fermé, elle retire l'intention locale. Une réponse perdue est rejouée avec la même clé. L'ancien mode, qui conserve les intentions à ID inconnu sans les recréer, reste le mode par défaut tant que cette variante n'a pas été qualifiée avec le vrai courtier.
 
-## Profils synthétiques requis sur le seul courtier privé
+## Profils privés requis
 
-Le test `TestDubbingAdmissionPrivateMTLS` exige trois profils **sans modèle, sans média et sans accès utilisateur**, entrées/paramètres vides :
+Aucun hook synthétique ne doit être ajouté au binaire du courtier. L'administrateur configure temporairement un seuil d'admission assez haut sur le **courtier candidat privé** pour que `tarjama-tts-qwen-4cpu-v1` renvoie 503 avant création ; le test ne fournit aucun texte et n'appelle jamais `start` pour ce profil. Si la création est acceptée par erreur, le test demande immédiatement une tombe et échoue sans démarrer Qwen.
 
-- `tarjama-admission-503-test-v1` : POST de création répond toujours 503 avant création et réservation ; la clé reste clôturable par tombe.
-- `tarjama-idempotence-test-v1` : deux POST de même clé/définition renvoient le même ID en staging ; annulation par clé ferme le fence, entraîne une fin terminale acquittable, puis POST tardif répond 409.
-- `tarjama-capacity-timeout-test-v1` : création puis start provoquent à brève échéance, sans conteneur modèle, `state=failed`, `error=capacity_wait_timeout`, sorties vides ; GET après ACK conserve `state=acknowledged`, `final_state=failed`, cause identique et sorties vides.
+Pour l'idempotence et la tombe, l'administrateur indique via `TARJAMA_ADMISSION_SYNTHETIC_PROFILE` le nom d'un profil privé sans modèle, sans média utilisateur et sans paramètres obligatoires. Son nom doit commencer par `tarjama-` et se terminer par `-test-v1`. Deux POST de même clé et définition doivent renvoyer le même ID en staging ; l'annulation doit rendre ce job terminal et acquittable. Aucun `start` n'est lancé pour ce profil non plus.
 
-Ces noms sont réservés au profil privé de qualification et doivent être installés/retirés par l'administrateur. Aucun profil de production ne doit être modifié. La durée synthétique doit tenir dans 90 secondes pour l'ensemble du test.
+Le cas terminal `failed / capacity_wait_timeout` est qualifié avec le courtier simulé et PostgreSQL jetable (`TestDubbingMemoryWaitPostgres` et `TestDubbingExecutorRecognizesCapacityTimeout`). Il n'est pas présenté comme un essai mTLS réel du timeout. Aucune attente de 12 h ni modification du binaire courtier n'est nécessaire.
 
 ## Exécution administrateur après revue
 
 Dans un pod privé restricted, sans worker public, PostgreSQL jetable en sidecar loopback et identité mTLS dédiée : compiler le binaire Go de tests à partir du commit candidat, puis exécuter uniquement `TestDubbingAdmissionPrivateMTLS`. Le test refuse si `APP_MODE` n'est pas `test`, si la base n'est pas `qualification` sur `127.0.0.1`/`localhost`, ou si l'adresse n'est pas `https://10.42.0.1:40007`. Monter les fichiers de certificat, CA, clé et token privés en lecture seule ; ne pas les afficher.
 
-Variables nécessaires : `TARJAMA_ADMISSION_LIVE=private-synthetic-broker-and-db`, `APP_MODE=test`, `TEST_DATABASE_URL` pointant sur le sidecar jetable, `TARJAMA_ADMISSION_BROKER_URL=https://10.42.0.1:40007`, et les chemins montés `TARJAMA_ADMISSION_TOKEN_FILE`, `TARJAMA_ADMISSION_CA_FILE`, `TARJAMA_ADMISSION_CERT_FILE`, `TARJAMA_ADMISSION_KEY_FILE`. Commande du binaire compilé :
+Variables nécessaires : `TARJAMA_ADMISSION_LIVE=private-synthetic-broker-and-db`, `APP_MODE=test`, `TEST_DATABASE_URL` pointant sur le sidecar jetable, `TARJAMA_ADMISSION_BROKER_URL=https://10.42.0.1:40007`, `TARJAMA_ADMISSION_SYNTHETIC_PROFILE` (nom fourni par l’administrateur), et les chemins montés `TARJAMA_ADMISSION_TOKEN_FILE`, `TARJAMA_ADMISSION_CA_FILE`, `TARJAMA_ADMISSION_CERT_FILE`, `TARJAMA_ADMISSION_KEY_FILE`. Commande du binaire compilé :
 
 ```sh
-./dubbing-admission-private.test -test.run '^TestDubbingAdmissionPrivateMTLS$' -test.v -test.timeout 120s
+./dubbing-admission-nohooks.test -test.run '^TestDubbingAdmissionPrivateMTLS$' -test.v -test.timeout 120s
 ```
 
-Le test crée uniquement un schéma `test_<identifiant>` dans la base jetable, le supprime à la fin, et vérifie 503, même clé/même ID, tombe rejouée, 409 tardif, fin/ACK du job staging, puis timeout de capacité, ACK, nouvelle clé et conservation de deux checkpoints synthétiques. Il ferme ses clés de courtier en fin de test ; conserver le journal et réconcilier les clés si le test est tué ou si le nettoyage échoue. Pas de création de job Tarjama utilisateur, pas de montage de la bibliothèque atelier.
+Le test crée uniquement un schéma `test_<identifiant>` dans la base jetable, le supprime à la fin, et vérifie 503, même clé/même ID, tombe rejouée, 409 tardif, fin/ACK du job staging, ainsi que la présence des migrations en base jetable. Le timeout de capacité, l’ACK, la nouvelle clé et la conservation des checkpoints sont testés séparément en Go sur courtier simulé et PostgreSQL jetable. Il ferme ses clés de courtier en fin de test ; conserver le journal et réconcilier les clés si le test est tué ou si le nettoyage échoue. Pas de création de job Tarjama utilisateur, pas de montage de la bibliothèque atelier.
 
 `TestAdmissionMigrationsOnPrivateCopy`, avec `TARJAMA_MIGRATION_COPY_TEST=loopback-qualification`, vérifie séparément les migrations 019, 020 et 021 dans l'ordre du système de fichiers embarqué, leur présence unique et une seconde exécution idempotente, dans un schéma jetable sur cette base loopback. Il ne faut pas utiliser ce test sur la base active. Les migrations ont déjà été exercées ensemble sur PostgreSQL jetable dans les tests locaux ; aucune migration de production n'a été lancée. Une restauration représentative privée reste nécessaire avant release pour le nouveau binaire.
 
-Un binaire de test compilé depuis cette candidate se trouve sur l'annexe : `/srv/vps-storage/tts-release-build-20261105/dubbing-admission-private.test`, mode 0755, SHA256 `ac1b13475a392fd25dc6b1f653e21bead12d1de8b26ba98ceec336a574110fce`. Il peut être incorporé à une image de test privée compatible avec UID 10001 ; il ne s'agit pas d'une image de release. Il a été compilé sans créer d'image Docker. La qualification mTLS réelle n'a pas encore été exécutée : les trois profils de simulation et le contrat de tombe doivent d'abord être installés dans le courtier candidat privé par l'administrateur.
+
+Binaire prêt sur l'annexe : `/srv/vps-storage/tts-release-build-20261105/dubbing-admission-nohooks.test`, mode 0755, SHA256 `37e673e08a429c752984ceb4e38e0d332339d0ffe9e0b191e45319e2a56862e6`. Le binaire précédent est conservé pour les preuves, mais correspond au protocole abandonné des trois profils et ne doit pas servir à cet essai. Le test réel est préparé, pas encore exécuté.
+
+Le seuil forcé doit s'appliquer au profil Qwen de qualification sans refuser le profil synthétique utilisé ensuite ; sinon prévoir deux phases administrateur séparées. Le chemin annexe est monté `noexec` : le binaire ne peut pas y être lancé directement et doit être incorporé à l'image de test privée ou placé dans un montage exécutable autorisé.

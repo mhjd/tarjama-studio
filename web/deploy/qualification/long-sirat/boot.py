@@ -62,6 +62,10 @@ def verify_resume_pins():
 def validate_interrupted_receipt(receipt):
     if receipt.get("id") != "91eef9208ec9d3bcff1bd011f49694c1" or receipt.get("state") != "acknowledged": raise ValueError("interrupted operation not reconciled")
 
+def validate_memory_interrupted_receipt(receipt, remote):
+    if not re.fullmatch(r"[a-f0-9]{32}", remote or "") or receipt.get("id") != remote or receipt.get("state") != "acknowledged" or receipt.get("final_state") != "cancelled" or receipt.get("error") != "memory_below_threshold" or receipt.get("outputs") not in (None, {}):
+        raise ValueError("memory interruption not reconciled")
+
 def verify_interrupted_remote():
     # The interrupted operation was reconciled by the original recovery;
     # require the same terminal receipt before a new worker can start.
@@ -77,6 +81,21 @@ def verify_interrupted_remote():
         if len(raw) > 16384: raise SystemExit("remote receipt too large")
         receipt = json.loads(raw)
     validate_interrupted_receipt(receipt)
+
+def verify_memory_interrupted_remote():
+    data = json.loads(pathlib.Path("/coord/restore-checkpoints.json").read_text())
+    remote = data.get("memory_remote")
+    if not isinstance(remote,str) or not re.fullmatch(r"[a-f0-9]{32}",remote): raise ValueError("missing memory operation identity")
+    client = ssl.create_default_context(cafile="/run/vps-tts-test-client/server.crt")
+    client.load_cert_chain("/run/vps-tts-test-client/client.crt", "/run/vps-tts-test-client/client.key")
+    token = pathlib.Path("/run/vps-tts-test-client/token").read_text().strip()
+    if not token or "\n" in token or "\r" in token: raise SystemExit("invalid broker credential")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), urllib.request.HTTPSHandler(context=client))
+    request = urllib.request.Request("https://10.42.0.1:40007/v1/jobs/"+remote, headers={"Authorization":"Bearer "+token})
+    with opener.open(request, timeout=15) as response:
+        raw = response.read(16385)
+        if len(raw)>16384: raise SystemExit("remote receipt too large")
+    validate_memory_interrupted_receipt(json.loads(raw),remote)
 
 def verify_source(source=None, target=None, mountinfo=None):
     source = source or pathlib.Path("/source") / MEDIA

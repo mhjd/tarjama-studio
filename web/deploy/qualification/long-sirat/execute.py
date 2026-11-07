@@ -75,9 +75,11 @@ def main():
     parser.add_argument("--resume", action="store_true", help="follow existing jobs without creating new ones")
     parser.add_argument("--resume-recovered", action="store_true", help="follow an explicitly recovered cancelled job")
     parser.add_argument("--resume-existing-job", action="store_true", help="use only the verified restored 70-checkpoint job")
+    parser.add_argument("--resume-memory-78", action="store_true", help="prepare the independently reconciled memory recovery")
     a = parser.parse_args()
     if a.resume and a.action != "run": parser.error("--resume is valid only for run")
     if a.resume_recovered and not a.resume: parser.error("--resume-recovered requires --resume")
+    if a.resume_memory_78 and (not a.resume_existing_job or a.action not in ("preflight", "prepare-existing", "verify-existing", "run")): parser.error("memory resume requires existing-job mode")
     if a.resume_existing_job and (a.resume or a.resume_recovered or a.action not in ("preflight", "prepare-existing", "verify-existing", "run")): parser.error("invalid existing-job mode")
     if a.action == "prepare-existing" and not a.resume_existing_job: parser.error("prepare-existing requires --resume-existing-job")
     objects = manifest.render(a.namespace, resume_existing=a.resume_existing_job)["items"]
@@ -167,7 +169,7 @@ def main():
     # crictl queries the local K3s node; run this script on the node hosting
     # the pod, and verify its actual placement as part of the preflight.
     image_statuses = {}
-    for reference, expected_config in ((manifest.WEB, "sha256:c3b877ba5a1cc63e75736c717f93c32c1d5e155c40741aa2956441c9b1b6db59"), (manifest.WORKER, "sha256:c90a40d5d471b661b9c0b035e1cd4d4a5f877b9c0fd92bc12001b25010c7904a")):
+    for reference, expected_config in ((manifest.WEB, "sha256:5741f6142a858aae76a33329fdf2fe222bc754d6bc85755b3b4fb3a094b6919f"), (manifest.WORKER, "sha256:a03132f0bc1411efea4fb0c7062fdb2a05719137b802d19ccd5846466cb6d302")):
         result = subprocess.run(["k3s", "crictl", "inspecti", reference], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if result.returncode: raise RuntimeError("CRI image inspection failed: " + reference)
         try:
@@ -195,7 +197,8 @@ def main():
     launch = ["-n", a.namespace, "exec", "-i", "long-sirat", "-c", "runner", "--", "python3", "/code/launch.py", "--confirmed-window"]
     if a.resume: launch.append("--resume")
     if a.resume_recovered: launch.append("--resume-recovered")
-    if a.resume_existing_job: launch.append("--resume-existing-job")
+    if a.resume_memory_78: launch.append("--resume-memory-78")
+    elif a.resume_existing_job: launch.append("--resume-existing-job")
     call(launch, capture=False)
 
 if __name__ == "__main__":

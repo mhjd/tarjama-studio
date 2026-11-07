@@ -11,7 +11,7 @@ import os
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURE = pathlib.Path("/srv/vps-storage/tts-release-build-20261105/voice-review-20261105/long-sirat-fixture-v2-20261106")
 PG = "sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
-WEB = "tarjama-web:recovery-75847f7"
+WEB = "tarjama-web:integrated-abda5b1-v2"
 SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
 
 @unittest.skipUnless(os.getenv("TARJAMA_RUN_RESUME_DB_TEST") == "1", "explicit isolated PostgreSQL test required")
@@ -129,6 +129,29 @@ class ResumeDatabaseTests(unittest.TestCase):
             copy("/job-pin-receipt/receipt.json", json.dumps(dict(job_receipt,id="a"*32)).encode())
             _, err, code=seed(); self.assertNotEqual(code,0); self.assertIn(b"restored snapshot validation failed",err)
             self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
+
+            # A second recovery retains the original audit and 78 checkpoints,
+            # but has a distinct committed pin and a new private session.
+            new_pin = "a"*32
+            memory_receipt = dict(job_receipt, id=new_pin)
+            copy("/job-pin-receipt/receipt.json", json.dumps(memory_receipt).encode())
+            copy("/tmp/renew_memory_session.sql", (HERE/"renew_memory_session.sql").read_bytes())
+            copy("/resume-session/cookie.txt", ("tarjama_session="+"7"*64+"\n").encode())
+            copy("/resume-session/csrf.txt", ("6"*32+"\n").encode())
+            sql(f"UPDATE source_pin_operations SET state='retired' WHERE key='{pin}'; INSERT INTO source_pin_operations(key,owner_id,project_id,media,generation,source_version,job_id,state,size,sha256) VALUES('{new_pin}','{owner}','{project}','137c057111f14904aba9086d91713665.mp4',1,1,'{job}','committed',315186658,'{source}'); INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) SELECT '{job}',n,p,'{{\"acknowledged\":true}}',0,1,1,1 FROM generate_series(35,38) n CROSS JOIN (VALUES('synthesize'),('align')) x(p); UPDATE dubbing_jobs SET input=jsonb_build_object('paragraphs',(SELECT jsonb_agg('{{}}'::jsonb) FROM generate_series(1,40))) WHERE id='{job}'; INSERT INTO dubbing_memory_retries(job_id,ordinal,phase,attempt,retry_token,old_key,remote_id,pin_id,reason) VALUES('{job}',39,'synthesize',1,'{'b'*32}','old-key','{'c'*32}','{new_pin}','memory_below_threshold')")
+            before78 = sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units")
+            def renew_memory(): return subprocess.run(["docker","exec","-e","PGPASSWORD=synthetic-only","-e","PGOPTIONS=-c search_path="+SCHEMA,name,"psql","-X","-v","ON_ERROR_STOP=1","-h","127.0.0.1","-U","qualification","-d","qualification","-f","/tmp/renew_memory_session.sql"],capture_output=True)
+            copy("/job-pin-receipt/receipt.json", json.dumps(dict(memory_receipt,sha256="a"*64)).encode())
+            self.assertNotEqual(renew_memory().returncode,0)
+            copy("/job-pin-receipt/receipt.json", json.dumps(memory_receipt).encode())
+            result=renew_memory(); self.assertEqual(result.returncode,0,result.stderr.decode())
+            self.assertEqual(renew_memory().returncode,0)
+            run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
+            out, err, code=seed(); self.assertEqual(code,0,err.decode())
+            restored=json.loads(run("exec",name,"cat","/coord/restore-checkpoints.json").stdout)
+            self.assertEqual(len(restored["units"]),78)
+            self.assertEqual(restored["memory_retries"][0]["ordinal"],39)
+            self.assertEqual(before78,sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units"))
         finally:
             subprocess.run(["docker","rm","-f",name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 

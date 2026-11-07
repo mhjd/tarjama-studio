@@ -36,6 +36,21 @@ def audit_prior_cancellation(path, original, dubbing, segments_sha):
         raise ValueError("prior journal already has a recovery intent")
     return {"legacy_journal_sha256": hashlib.sha256(raw).hexdigest(), "legacy_deadline_unix": starts[0]["deadline_unix"], "original_cancel": "unconfirmed_isolated_copy", "dubbing_cancel": "acknowledged_then_recovered", "interrupted_remote_id": "91eef9208ec9d3bcff1bd011f49694c1", "interrupted_remote_state": "acknowledged"}
 
+def audit_prior_memory_interruption(path, original, dubbing, segments_sha):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode): raise ValueError("prior memory journal is not regular")
+        raw = stream.read(2*1024*1024+1)
+        after = os.fstat(stream.fileno())
+    if len(raw) > 2*1024*1024 or (before.st_ino,before.st_size,before.st_mtime_ns,before.st_ctime_ns) != (after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns): raise ValueError("prior memory journal changed")
+    events = [json.loads(line) for line in raw.splitlines()]
+    intents = [event for event in events if event.get("event") == "existing_job_intent"]
+    stops = [(index,event) for index,event in enumerate(events) if event.get("event") == "stopped"]
+    if len(intents) != 1 or len(stops) != 1 or any(intents[0].get(k) != v for k,v in {"original_id":original,"dubbing_id":dubbing,"segments_sha256":segments_sha}.items()) or stops[0][1].get("original_id") != original or stops[0][1].get("dubbing_id") != dubbing: raise ValueError("prior memory history differs")
+    if not all(any(event.get("event") == name for event in events[stops[0][0]+1:]) for name in ("dubbing_cancel_unconfirmed","original_cancel_unconfirmed")): raise ValueError("prior memory cancellation evidence missing")
+    return {"memory_journal_sha256":hashlib.sha256(raw).hexdigest(),"memory_cancellation":"requires_independent_reconciliation"}
+
 def main():
     def terminate(_signal, _frame):
         raise KeyboardInterrupt("qualification terminated")
@@ -51,10 +66,12 @@ def main():
     p.add_argument("--resume", action="store_true", help="follow the same existing jobs without enqueuing")
     p.add_argument("--resume-recovered", action="store_true", help="follow an explicitly prepared cancelled job")
     p.add_argument("--resume-existing-job", action="store_true", help="follow the verified restored 70-checkpoint job without creating work")
+    p.add_argument("--resume-memory-78", action="store_true", help="use a new intent after the separately reconciled 78-checkpoint interruption")
     p.add_argument("--prepare-existing", action="store_true", help="persist a fenced intent before allowing workers to start")
     a = p.parse_args()
     if a.resume_recovered and not a.resume: p.error("--resume-recovered requires --resume")
     if a.resume_existing_job and (a.resume or a.resume_recovered): p.error("resume modes are exclusive")
+    if a.resume_memory_78 and not a.resume_existing_job: p.error("memory resume requires existing job mode")
     if a.prepare_existing and (not a.resume_existing_job or a.execute): p.error("prepare-existing requires only resume-existing-job")
     api = urllib.parse.urlsplit(a.api_base)
     if api.scheme != "http" or api.hostname != "127.0.0.1" or api.port is None or api.path not in ("", "/") or api.query or api.fragment or api.username or api.password: p.error("loopback API required")
@@ -99,6 +116,8 @@ def main():
         if not re.fullmatch(r"[a-f0-9]{32}", original): raise ValueError("invalid original job")
         stream_check.available(base + path + "/exports/" + original, cookie)
         prior = audit_prior_cancellation(pathlib.Path(a.events).with_name("scenario.jsonl"), original, dubbing, segment_identity)
+        if a.resume_memory_78:
+            prior.update(audit_prior_memory_interruption(pathlib.Path(a.events).with_name("resume-existing-v2.jsonl"), original, dubbing, segment_identity))
         if os.path.lexists(a.events):
             event_fd = os.open(a.events, os.O_RDONLY | os.O_NOFOLLOW)
             with os.fdopen(event_fd, "rb") as events: raw = events.read(2*1024*1024+1)

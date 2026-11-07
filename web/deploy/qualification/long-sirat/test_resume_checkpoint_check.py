@@ -30,6 +30,18 @@ class ResumeCheckpointTests(unittest.TestCase):
             next_dir = root/("dub-"+hashlib.sha256(json.dumps(identity,separators=(",", ":")).encode()).hexdigest()); next_dir.mkdir(); (next_dir/"audio.wav").write_bytes(b"synthetic")
             units.append({"ordinal":35,"phase":"synthesize","checkpoint":{"acknowledged":True,"source_pin_id":pin,"artifact_sha256":hashlib.sha256(b"synthetic").hexdigest()}})
             snapshot.write_text(json.dumps({"job":job,"recovery":recovery,"pin":pin,"units":units})); checker.verify(snapshot, root)
+            old_pin = "f"*32
+            retry = {"ordinal":35,"phase":"synthesize","token":"1"*32}
+            retried = dict(identity, Domain="tarjama-dubbing-v1/recovery/"+retry["token"])
+            retried_dir = root/("dub-"+hashlib.sha256(json.dumps(retried,separators=(",", ":")).encode()).hexdigest()); retried_dir.mkdir(); (retried_dir/"audio.wav").write_bytes(b"synthetic")
+            units[-1]["checkpoint"]["source_pin_id"] = old_pin
+            extended = {"job":job,"recovery":recovery,"pin":pin,"historical_pins":[pin,recovery["original_pin"],old_pin],"memory_retries":[retry],"units":units}
+            snapshot.write_text(json.dumps(extended)); checker.verify(snapshot, root)
+            extended["historical_pins"].remove(old_pin); snapshot.write_text(json.dumps(extended))
+            with self.assertRaises(ValueError): checker.verify(snapshot, root)
+            extended["historical_pins"].append(old_pin); extended["memory_retries"].append(retry); snapshot.write_text(json.dumps(extended))
+            with self.assertRaises(ValueError): checker.verify(snapshot, root)
+            units[-1]["checkpoint"]["source_pin_id"] = pin
             units[-1]["ordinal"] = 36; snapshot.write_text(json.dumps({"job":job,"recovery":recovery,"pin":pin,"units":units}))
             with self.assertRaises(ValueError): checker.verify(snapshot, root)
             units[-1]["ordinal"] = 35; snapshot.write_text(json.dumps({"job":job,"recovery":recovery,"pin":pin,"units":units}))

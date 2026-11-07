@@ -11,11 +11,11 @@ spec = importlib.util.spec_from_file_location("derived_manifest", HERE.parent / 
 base = importlib.util.module_from_spec(spec); spec.loader.exec_module(base)
 MEDIA = "137c057111f14904aba9086d91713665.mp4"
 SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
-WEB = "preview.local/atelier/dubbing-web-recovery-75847f7@sha256:17887f6158f6105643b8f3da2cc0eb69a0601106d1c5186e06f9548e9b6d1470"
-WORKER = "preview.local/atelier/dubbing-worker-recovery-75847f7@sha256:c9e1fadcff29e9c4847347fb212cbca9bdbe6e895ad7efe49b59f55816ebdf9d"
+WEB = "docker.io/library/tarjama-web@sha256:f5965a8f66702d763ca6c95ba5a41059ac76ee9259d4d1e8afe2931a84f3ba15"
+WORKER = "docker.io/library/tarjama-worker@sha256:2a110f08ac5c51544d9db7303338e3041a1204d0caf6e893f8e801d7201ea4e2"
 TEST = "preview.local/atelier/dubbing-qualifier@sha256:9e5f9068efe6ea73e71e00b32467a9e8300affccb9e731a92c12c1058d8ff98d"
 POSTGRES = "docker.io/library/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
-APP_BINARY_SHA = "0c2e425aace459d88ca6683c42d8de57133a57832648d122017a30836bac7c2c"
+APP_BINARY_SHA = "adc49f117b08573e77ac3f318b593815449be57eab8902151bfd8a29f0e713a4"
 SQL_SHA = "a98693f6f359ce28bac433f3d53cb11b10d5c3eebc0e11dd1873d66e5fbdfb52"
 IDENTITY_SHA = "68964e263e2e09f31f550bde1fab56fd23b52c8c0dfa05b04b5522ba86edb5f0"
 

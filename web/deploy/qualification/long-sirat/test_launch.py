@@ -15,6 +15,15 @@ from unittest.mock import patch
 import launch
 
 class LaunchTests(unittest.TestCase):
+    def test_memory_resume_refuses_before_opening_gate_when_receipt_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d);journal=root/"journal";journal.mkdir();coord=root/"coord";coord.mkdir();(coord/"ready").touch()
+            with patch.object(launch.boot,"verify_resume_pins"), patch.object(launch.boot,"verify_source"), patch.object(launch.boot,"verify_resources"), patch.object(launch.boot,"verify_interrupted_remote"), patch.object(launch.boot,"verify_memory_interrupted_remote",side_effect=ValueError("missing receipt")), patch.object(launch,"run_checked") as run:
+                with self.assertRaisesRegex(ValueError,"missing receipt"):
+                    launch.main(["--confirmed-window","--resume-memory-78"],journal,coord)
+            self.assertFalse((coord/"workers-enabled").exists())
+            self.assertFalse(any("--execute" in call.args[0] for call in run.call_args_list))
+
     def test_existing_job_intent_precedes_worker_gate_and_creates_no_legacy_marker(self):
         with tempfile.TemporaryDirectory() as d:
             root=pathlib.Path(d); journal=root/"journal"; journal.mkdir(); coord=root/"coord"; coord.mkdir(); (coord/"ready").touch()

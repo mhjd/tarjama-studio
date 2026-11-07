@@ -60,6 +60,12 @@ func (s *Store) allowDubbingCreate(ctx context.Context, w DubbingWork, key strin
 // ReconcileDubbingOperations is deliberately separate from the production
 // worker. Call only with the isolated TTS broker assigned to these operations.
 func (s *Store) ReconcileDubbingOperations(ctx context.Context, client *IsolatedClient) error {
+	return s.reconcileDubbingOperations(ctx, client, false)
+}
+
+// The key fence is opt-in until the candidate broker is qualified. A closed
+// fence alone is not proof that an existing remote job has reached terminal.
+func (s *Store) reconcileDubbingOperations(ctx context.Context, client *IsolatedClient, keyFence bool) error {
 	if client == nil {
 		return errors.New("Courtier de doublage indisponible")
 	}
@@ -100,6 +106,22 @@ func (s *Store) ReconcileDubbingOperations(ctx context.Context, client *Isolated
 			continue
 		}
 		if item.remote == "" {
+			if keyFence && item.obsolete {
+				receipt, fenceErr := client.cancelDubbingByKey(ctx, item.key)
+				if fenceErr == nil {
+					if receipt.JobID == "" {
+						_, fenceErr = s.DB.Exec(ctx, `UPDATE dubbing_operations SET cancel_requested=true,retired=true,reconcile_error='',updated_at=now() WHERE key=$1 AND remote_id='' AND NOT retired`, item.key)
+					} else {
+						_, fenceErr = s.DB.Exec(ctx, `UPDATE dubbing_operations SET cancel_requested=true,remote_id=$2,reconcile_error='',next_reconcile_at=now(),updated_at=now() WHERE key=$1 AND remote_id IN ('',$2) AND NOT retired`, item.key, receipt.JobID)
+					}
+					if fenceErr == nil {
+						continue
+					}
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+			}
 			// Creation may have succeeded before a response was lost. Never
 			// create an obsolete operation merely to discover its identity.
 			// Keep the intent for a broker tombstone/lookup by key.

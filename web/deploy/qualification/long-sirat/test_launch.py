@@ -15,6 +15,34 @@ from unittest.mock import patch
 import launch
 
 class LaunchTests(unittest.TestCase):
+    def test_existing_job_intent_precedes_worker_gate_and_creates_no_legacy_marker(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d); journal=root/"journal"; journal.mkdir(); coord=root/"coord"; coord.mkdir(); (coord/"ready").touch()
+            calls=[]
+            def fake_run(cmd, lock, monitor_path=None):
+                calls.append(cmd)
+                if "--prepare-existing" in cmd:
+                    self.assertFalse((coord/"workers-enabled").exists())
+                    (journal/"resume-existing.jsonl").write_text(json.dumps({"event":"existing_job_intent"})+"\n")
+                if "--execute" in cmd:
+                    self.assertTrue((coord/"workers-enabled").is_file())
+                    with (journal/"resume-existing.jsonl").open("a") as f: f.write(json.dumps({"event":"both_available","original_id":"a"*32,"dubbing_id":"b"*32})+"\n")
+            with patch.object(launch.boot,"verify_live_pin"), patch.object(launch.boot,"verify_source"), patch.object(launch.boot,"verify_resources"), patch.object(launch.resume_checkpoint_check,"verify"), patch.object(launch,"run_checked",side_effect=fake_run):
+                launch.main(["--confirmed-window", "--resume-existing-job"], journal, coord)
+            self.assertFalse((journal/"long-launch.once").exists())
+            self.assertTrue(any("--prepare-existing" in cmd for cmd in calls))
+            self.assertTrue(all("--resume-existing-job" in cmd for cmd in calls if "/code/run_scenario.py" in cmd))
+
+    def test_existing_job_never_opens_gate_if_checkpoint_audit_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d); journal=root/"journal"; journal.mkdir(); coord=root/"coord"; coord.mkdir(); (coord/"ready").touch()
+            calls=[]
+            with patch.object(launch.boot,"verify_live_pin"), patch.object(launch.boot,"verify_source"), patch.object(launch.boot,"verify_resources"), patch.object(launch.resume_checkpoint_check,"verify",side_effect=ValueError("tampered")), patch.object(launch,"run_checked",side_effect=lambda cmd, lock, monitor_path=None: calls.append(cmd)):
+                with self.assertRaisesRegex(ValueError,"tampered"):
+                    launch.main(["--confirmed-window", "--resume-existing-job"], journal, coord)
+            self.assertFalse((coord/"workers-enabled").exists())
+            self.assertFalse(any("--execute" in cmd for cmd in calls))
+
     def test_qualification_deadline_is_bounded(self):
         self.assertEqual(launch.qualification_deadline("172800"), "172800")
         for value in ("0", "172801", "-1", "garbage", "1.5"):

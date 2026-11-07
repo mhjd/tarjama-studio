@@ -1,0 +1,74 @@
+"""Explicit offline integration test with synthetic rows on disposable PostgreSQL."""
+import json
+import pathlib
+import shutil
+import subprocess
+import time
+import unittest
+import uuid
+import os
+
+HERE = pathlib.Path(__file__).resolve().parent
+FIXTURE = pathlib.Path("/srv/vps-storage/tts-release-build-20261105/voice-review-20261105/long-sirat-fixture-v2-20261106")
+PG = "sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73"
+WEB = "tarjama-web:recovery-75847f7"
+SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
+
+@unittest.skipUnless(os.getenv("TARJAMA_RUN_RESUME_DB_TEST") == "1", "explicit isolated PostgreSQL test required")
+class ResumeDatabaseTests(unittest.TestCase):
+    def test_restored_snapshot_is_read_only_and_rejects_missing_ack(self):
+        if shutil.disk_usage("/").free < 10*1024**3 + 256*1024**2: self.fail("root disk margin insufficient")
+        name = "tarjama-existing-db-"+uuid.uuid4().hex[:12]
+        def run(*args, **kwargs): return subprocess.run(["docker", *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
+        def copy(path, data): run("exec", "-i", name, "/bin/sh", "-c", "cat > "+path, input=data)
+        def sql(statement): return run("exec", "-e", "PGPASSWORD=synthetic-only", "-e", "PGOPTIONS=-c search_path="+SCHEMA, name, "psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification", "-c", statement).stdout
+        def seed():
+            process = subprocess.Popen(["docker", "exec", "-e", "PGPASSWORD=synthetic-only", name, "/bin/sh", "/tmp/resume_seed.sh"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            for _ in range(100):
+                if subprocess.run(["docker", "exec", name, "test", "-f", "/coord/schema"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0: break
+                if process.poll() is not None: return process.communicate()+(process.returncode,)
+                time.sleep(.05)
+            run("exec", name, "touch", "/coord/migrated")
+            out, err = process.communicate(timeout=20)
+            return out, err, process.returncode
+        try:
+            run("run", "-d", "--name", name, "--pull=never", "--network=none", "--read-only", "--user=10001:10001", "--memory=512m", "--cpus=1", "--pids-limit=128", "--tmpfs=/pg:rw,uid=10001,gid=10001,size=128m", "--tmpfs=/tmp:rw,uid=10001,gid=10001,size=16m", "--tmpfs=/fixture:rw,uid=10001,gid=10001,size=8m", "--tmpfs=/coord:rw,uid=10001,gid=10001,size=4m", "--tmpfs=/pin-receipt:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/var/run/postgresql:rw,uid=10001,gid=10001,size=16m", "-e", "POSTGRES_USER=qualification", "-e", "POSTGRES_DB=qualification", "-e", "POSTGRES_PASSWORD=synthetic-only", "-e", "PGDATA=/pg/data", PG, "postgres", "-c", "listen_addresses=127.0.0.1")
+            for _ in range(100):
+                if subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0: break
+                time.sleep(.1)
+            else: self.fail("database not ready")
+            for filename in ("fixture.sql", "identity.json", "cookie.txt", "csrf.txt"): copy("/fixture/"+filename, (FIXTURE/filename).read_bytes())
+            copy("/tmp/resume_seed.sh", (HERE/"resume_seed.sh").read_bytes())
+            pin = "e"*32
+            copy("/pin-receipt/receipt.json", json.dumps({"id":pin,"stage":"committed"}).encode())
+            sql("CREATE SCHEMA "+SCHEMA)
+            dsn="postgres://qualification:synthetic-only@127.0.0.1:5432/qualification?sslmode=disable&search_path="+SCHEMA
+            run("run", "--rm", "--pull=never", "--network=container:"+name, "--read-only", "--memory=256m", "--cpus=1", "-e", "DATABASE_URL="+dsn, WEB, "migrate")
+            run("exec", "-e", "PGPASSWORD=synthetic-only", "-e", "PGOPTIONS=-c search_path="+SCHEMA, name, "psql", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification", "-f", "/fixture/fixture.sql")
+            job="955d0ec1fa2ba59703cd6d166046e6af"; original="b"*32; owner="b8c904f88e9ee1ae6d21bdd19a688368"; project="9576d4fbe4eb7521b2c1f8644d79b944"; source="81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa"
+            sql(f"INSERT INTO jobs(id,owner_id,project_id,kind,source_version,generation,input,state) VALUES('{original}','{owner}','{project}','export_fr_low',1,1,'{{}}','succeeded'); INSERT INTO dubbing_jobs(id,owner_id,project_id,original_job,source_version,generation,voice_id,quality,recipe,input,state) VALUES('{job}','{owner}','{project}','{original}',1,1,'4482','low','direct-v1','{{}}','queued'); INSERT INTO dubbing_recoveries(job_id,owner_id,project_id,source_version,generation,original_pin,source_sha256,retry_ordinal,retry_phase,retry_token) VALUES('{job}','{owner}','{project}',1,1,'{'d'*32}','{source}',34,'synthesize','{'c'*32}'); INSERT INTO source_pin_operations(key,owner_id,project_id,media,generation,source_version,job_id,state,size,sha256) VALUES('{pin}','{owner}','{project}','137c057111f14904aba9086d91713665.mp4',1,1,'{job}','committed',315186658,'{source}'); INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) SELECT '{job}',n,p,'{{\"acknowledged\":true}}',0,1,1,1 FROM generate_series(0,34) n CROSS JOIN (VALUES('synthesize'),('align')) x(p)")
+            before=sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units")
+            # Restore an independent synthetic dump, never the administrator's source.
+            run("exec", "-e", "PGPASSWORD=synthetic-only", name, "pg_dump", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification", "-Fc", "-n", SCHEMA, "-f", "/tmp/copy.dump")
+            sql("DROP SCHEMA "+SCHEMA+" CASCADE")
+            run("exec", "-e", "PGPASSWORD=synthetic-only", name, "pg_restore", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification", "--no-owner", "/tmp/copy.dump")
+            self.assertEqual(before,sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units"))
+            out, err, code=seed()
+            if code:
+                self.fail("seed failed: "+err.decode()+" checks="+sql("SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM projects), (SELECT count(*) FROM jobs), (SELECT count(*) FROM dubbing_jobs), (SELECT count(*) FROM dubbing_units WHERE checkpoint->>'acknowledged'='true'), EXISTS(SELECT 1 FROM schema_migrations WHERE name='018_dubbing_recovery.sql'), (SELECT count(*) FROM sessions WHERE expires_at>now()+interval '1 hour'), (SELECT count(*) FROM source_pin_operations WHERE state='committed'), EXISTS(SELECT 1 FROM sessions WHERE token_hash=encode(sha256(convert_to(substring(btrim(pg_read_file('/fixture/cookie.txt')) from 17),'UTF8')),'hex') AND csrf=btrim(pg_read_file('/fixture/csrf.txt'))), EXISTS(SELECT 1 FROM projects p WHERE p.document->'segments'=(convert_from(decode(split_part(split_part(pg_read_file('/fixture/fixture.sql'), 'decode(''', 2), ''',''base64'')', 1),'base64'),'UTF8')::jsonb)->'segments'), EXISTS(SELECT 1 FROM dubbing_jobs d JOIN jobs o ON o.id=d.original_job WHERE d.state='queued' AND d.lease='' AND o.state='succeeded')").decode())
+            self.assertEqual(code,0,err.decode()); self.assertIn(b"PASS_EXISTING_70_DB_SESSION_PIN",out)
+            self.assertEqual(before,sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units"))
+            self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/pg/long-fixture.marker"]).returncode,0)
+            sql("UPDATE dubbing_units SET checkpoint='{}'::jsonb WHERE ordinal=34 AND phase='align'")
+            run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
+            _, err, code=seed(); self.assertNotEqual(code,0); self.assertIn(b"restored snapshot validation failed",err)
+            self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
+            sql("UPDATE dubbing_units SET checkpoint='{\"acknowledged\":true}'::jsonb WHERE ordinal=34 AND phase='align'")
+            run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
+            copy("/pin-receipt/receipt.json", json.dumps({"id":"f"*32,"stage":"committed"}).encode())
+            _, err, code=seed(); self.assertNotEqual(code,0); self.assertIn(b"restored snapshot validation failed",err)
+            self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
+        finally:
+            subprocess.run(["docker","rm","-f",name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+
+if __name__ == "__main__": unittest.main()

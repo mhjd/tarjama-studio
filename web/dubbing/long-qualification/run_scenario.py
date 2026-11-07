@@ -25,8 +25,12 @@ def main():
     p.add_argument("--execute", action="store_true", help="enqueue the synthetic export and dubbing")
     p.add_argument("--resume", action="store_true", help="follow the same existing jobs without enqueuing")
     p.add_argument("--resume-recovered", action="store_true", help="follow an explicitly prepared cancelled job")
+    p.add_argument("--resume-existing-job", action="store_true", help="follow the verified restored 70-checkpoint job without creating work")
+    p.add_argument("--prepare-existing", action="store_true", help="persist a fenced intent before allowing workers to start")
     a = p.parse_args()
     if a.resume_recovered and not a.resume: p.error("--resume-recovered requires --resume")
+    if a.resume_existing_job and (a.resume or a.resume_recovered): p.error("resume modes are exclusive")
+    if a.prepare_existing and (not a.resume_existing_job or a.execute): p.error("prepare-existing requires only resume-existing-job")
     api = urllib.parse.urlsplit(a.api_base)
     if api.scheme != "http" or api.hostname != "127.0.0.1" or api.port is None or api.path not in ("", "/") or api.query or api.fragment or api.username or api.password: p.error("loopback API required")
     if not 0 < a.deadline_seconds <= 172800: p.error("deadline must be at most 48 hours")
@@ -62,7 +66,35 @@ def main():
         return hashlib.sha256(json.dumps(project.get("segments"), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
     segment_identity = segment_sha(doc)
     history = []
-    if a.resume:
+    if a.resume_existing_job:
+        if len(jobs) != 1 or jobs[0].get("kind") != "export_fr_low" or jobs[0].get("state") != "succeeded" or len(dub) != 1 or dub[0].get("id") != "955d0ec1fa2ba59703cd6d166046e6af" or dub[0].get("source_version") != 1 or dub[0].get("generation") != 1 or dub[0].get("recovery_prepared") is not True or dub[0].get("state") not in ("queued", "running", "succeeded"):
+            raise ValueError("restored job identity or state differs")
+        original, dubbing = jobs[0].get("id", ""), dub[0]["id"]
+        if not re.fullmatch(r"[a-f0-9]{32}", original): raise ValueError("invalid original job")
+        stream_check.available(base + path + "/exports/" + original, cookie)
+        if os.path.lexists(a.events):
+            event_fd = os.open(a.events, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(event_fd, "rb") as events: raw = events.read(2*1024*1024+1)
+            if len(raw) > 2*1024*1024: raise ValueError("event history too large")
+            history = [json.loads(line) for line in raw.splitlines()]
+            intents = [event for event in history if event.get("event") == "existing_job_intent"]
+            if len(intents) != 1 or any(event.get("event") == "stopped" for event in history): raise ValueError("existing job evidence requires review")
+            intent = intents[0]
+            if intent.get("original_id") != original or intent.get("dubbing_id") != dubbing or intent.get("segments_sha256") != segment_identity or type(intent.get("deadline_unix")) is not int: raise ValueError("existing job evidence differs")
+            if intent["deadline_unix"] <= int(time.time()): raise ValueError("existing job deadline expired")
+        elif a.execute:
+            raise ValueError("persist existing job intent before starting workers")
+        if a.prepare_existing and not history:
+            fd = os.open(a.events, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w") as evidence:
+                evidence.write(json.dumps({"event":"existing_job_intent", "original_id":original, "dubbing_id":dubbing, "segments_sha256":segment_identity, "deadline_unix":int(time.time())+a.deadline_seconds})+"\n")
+                evidence.flush(); os.fsync(evidence.fileno())
+            parent = os.open(str(pathlib.Path(a.events).parent), os.O_RDONLY)
+            try: os.fsync(parent)
+            finally: os.close(parent)
+            print("PASS_EXISTING_JOB_INTENT; no job created", flush=True)
+            return
+    elif a.resume:
         if len(jobs) != 1 or jobs[0].get("kind") != "export_fr_low" or len(dub) != 1 or dub[0].get("source_version") != 1 or dub[0].get("generation") != 1:
             raise ValueError("resume requires exactly the original jobs")
         history_fd = os.open(a.events, os.O_RDONLY | os.O_NOFOLLOW)
@@ -85,17 +117,21 @@ def main():
         raise ValueError("fixture already has jobs")
     print("PASS_SYNTHETIC_PROJECT_PREFLIGHT; no job launched", flush=True)
     if not a.execute: return
-    fd = os.open(a.events, os.O_WRONLY | os.O_NOFOLLOW | (os.O_APPEND if a.resume else os.O_CREAT | os.O_EXCL), 0o600)
+    fd = os.open(a.events, os.O_WRONLY | os.O_NOFOLLOW | (os.O_APPEND if a.resume or a.resume_existing_job else os.O_CREAT | os.O_EXCL), 0o600)
     start = time.monotonic()
     with os.fdopen(fd, "a" if a.resume else "w") as events:
         def record(name, **fields):
             events.write(json.dumps({"event": name, "elapsed_seconds": round(time.monotonic()-start, 3), **fields}) + "\n")
             events.flush(); os.fsync(events.fileno())
         original_id = dub_id = None
-        available_before = any(event.get("event") == "original_available_before_completion" for event in history)
+        available_before = a.resume_existing_job or any(event.get("event") == "original_available_before_completion" for event in history)
         available_during = any(event.get("event") == "original_available_during_dubbing" for event in history)
         try:
-            if a.resume:
+            if a.resume_existing_job:
+                deadline_unix = intent["deadline_unix"]
+                original_id, dub_id = original, dubbing
+                record("resumed_existing_job", original_id=original_id, dubbing_id=dub_id)
+            elif a.resume:
                 deadline_unix = starts[0]["deadline_unix"]
                 if a.resume_recovered:
                     deadline_unix = recoveries[0]["deadline_unix"] if recoveries else int(time.time()) + a.deadline_seconds

@@ -11,6 +11,14 @@ import boot
 import manifest
 
 class LongManifestTests(unittest.TestCase):
+    def test_existing_job_manifest_never_seeds_or_migrates(self):
+        config, policy, pod = manifest.render("tts-long-abcd1234", resume_existing=True)["items"]
+        containers = {c["name"]: c for c in pod["spec"]["containers"]}
+        self.assertEqual(containers["seed"]["command"], ["/bin/sh", "/code/resume_seed.sh"])
+        self.assertNotIn("tarjama migrate", " ".join(containers["migrate"]["command"]))
+        self.assertTrue(any(m["mountPath"] == "/pin-receipt" and m["readOnly"] for m in containers["seed"]["volumeMounts"]))
+        self.assertIn("resume_checkpoint_check.py", config["data"])
+
     def test_receipt_requires_every_identity_and_committed_stage(self):
         r = {"id": "a"*32, "owner": boot.OWNER, "project": boot.PROJECT, "media": boot.MEDIA, "generation": 1, "size": boot.SIZE, "sha256": boot.SHA, "stage": "committed"}
         boot.validate_receipt(r)

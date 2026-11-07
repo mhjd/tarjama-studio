@@ -19,9 +19,9 @@ APP_BINARY_SHA = "0c2e425aace459d88ca6683c42d8de57133a57832648d122017a30836bac7c
 SQL_SHA = "a98693f6f359ce28bac433f3d53cb11b10d5c3eebc0e11dd1873d66e5fbdfb52"
 IDENTITY_SHA = "68964e263e2e09f31f550bde1fab56fd23b52c8c0dfa05b04b5522ba86edb5f0"
 
-def render(namespace):
+def render(namespace, resume_existing=False):
     if not re.fullmatch(r"tts-long-[a-z0-9]{8,20}", namespace): raise ValueError("fresh tts-long- namespace required")
-    scripts = {name: (HERE / name).read_text() for name in ("boot.py", "launch.py", "seed.sh")}
+    scripts = {name: (HERE / name).read_text() for name in ("boot.py", "launch.py", "seed.sh", "resume_seed.sh", "resume_checkpoint_check.py")}
     scripts["issuer.py"] = (HERE.parent / "derived-pod" / "issuer.py").read_text()
     for name in ("run_scenario.py", "stream_check.py", "sample_resources.py"):
         scripts[name] = (HERE.parents[2] / "dubbing" / "long-qualification" / name).read_text()
@@ -43,6 +43,10 @@ assert u.scheme in ('postgres','postgresql') and u.hostname=='127.0.0.1' and u.u
     seed = c("seed", POSTGRES, ["/bin/sh", "/code/seed.sh"], [{"name":"PGPASSWORD","valueFrom":{"secretKeyRef":{"name":"long-app","key":"postgres-password"}}}], [coord, code, m("db", "/pg"), m("fixture", "/fixture", True), tmp], "500m", "256Mi")
     wait_schema = "i=0; until [ -f /coord/schema ]; do i=$((i+1)); [ $i -lt 180 ] || exit 1; sleep 1; done; "
     migrate = c("migrate", WEB, ["/bin/sh", "-c", "set -eu; echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c -; "+wait_schema+"python3 /code/dsn_guard.py; /usr/local/bin/tarjama migrate; touch /coord/migrated"], [e("DATABASE_URL_FILE", "/app-secrets/database-url")], [coord, code, app, tmp], "1", "512Mi")
+    if resume_existing:
+        seed["command"] = ["/bin/sh", "/code/resume_seed.sh"]
+        seed["volumeMounts"].append(m("pin", "/pin-receipt", True))
+        migrate["command"] = ["/bin/sh", "-c", "set -eu; echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c -; "+wait_schema+"python3 /code/dsn_guard.py; touch /coord/migrated"]
     # Even a retained DB can contain queued work. A recreated pod must remain
     # idle until the operator explicitly opens the coordinated window.
     wait_ready = "until [ -f /coord/workers-enabled ]; do sleep 1; done; "

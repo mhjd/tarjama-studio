@@ -10,6 +10,7 @@ import ssl
 import time
 import urllib.request
 import urllib.error
+import resume_checkpoint_check
 
 MEDIA = "137c057111f14904aba9086d91713665.mp4"
 SHA = "81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa"
@@ -91,6 +92,9 @@ def main():
     verify_resources()
     for name in ("checkpoints", "source", "compose", "vad", "render"):
         pathlib.Path("/journal", name).mkdir(mode=0o700, exist_ok=True)
+    if pathlib.Path("/coord/restore-checkpoints.json").exists():
+        resume_checkpoint_check.verify("/coord/restore-checkpoints.json", "/journal/checkpoints")
+        print("PASS_EXISTING_70_CHECKPOINT_FILES", flush=True)
     context = ssl.create_default_context(cafile="/oidc/tls.crt")
     end = time.monotonic() + 180
     while True:

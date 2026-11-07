@@ -50,7 +50,9 @@ def open_url(url, cookie, byte_range=None):
 
 def available(url, cookie):
     with open_url(url, cookie, "bytes=0-0") as response:
-        return {"available": True, "http_status": response.status, "probe_bytes": len(response.read(1))}
+        count = len(response.read(1))
+        if count != 1: raise ValueError("video response is empty")
+        return {"available": True, "http_status": response.status, "probe_bytes": count}
 
 def proc_rss(pid):
     try:

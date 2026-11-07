@@ -26,6 +26,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"synthetic-test-data" * 4096)
 
 class StreamTests(unittest.TestCase):
+    def test_empty_video_is_not_available(self):
+        from io import BytesIO
+        empty = BytesIO(b""); empty.status = 200
+        with patch.object(check, "open_url", return_value=empty):
+            with self.assertRaisesRegex(ValueError, "empty"): check.available("unused", "unused")
+
     def test_stream_timing_reports_start_duration_and_end_without_inventing_missing_values(self):
         timing = check.stream_timing({"video": {"start_time": "0.083438", "duration": "7200.25"}, "audio": {"start_time": "0", "duration": "7200.0"}})
         self.assertEqual(timing["video_minus_audio_start_seconds"], 0.083438)

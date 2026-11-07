@@ -81,6 +81,29 @@ Le lancement revérifie namespace, policy, ConfigMap, index OCI du pod, puis les
 
 ### Reprise après interruption
 
+#### Copie restaurée à 70 checkpoints, sans marqueurs historiques
+
+La variante explicite `--resume-existing-job` concerne exclusivement la copie privée du snapshot Sirat à 70 checkpoints. L'administrateur restaure d'abord le dump et les 181 fichiers dans des volumes isolés neufs ; ce programme ne lit ni n'écrit les originaux. Contrairement au bootstrap historique, `resume_seed.sh` refuse une base vide, ne crée ni schéma, ni lignes, ni migration, ni marqueur historique : il vérifie en lecture seule le projet, les segments par rapport à la fixture immuable, la session non expirée, l'export original réussi, l'unique job de doublage `955d0ec1fa2ba59703cd6d166046e6af` en file et sans bail, sa reprise préparée, le reçu du pin engagé et les 70 phases acquittées. Une preuve JSON éphémère sous `/coord` permet au runner de vérifier les 70 fichiers par leurs clés et SHA avant d'ouvrir la barrière ; des fichiers altérés ou des liens symboliques sont refusés. Les fichiers éphémères `/coord/schema`, `/coord/migrated` et `/coord/seeded` restent des synchronisations de conteneurs, pas des marqueurs historiques recréés.
+
+Après restauration administrateur et vérification des volumes, secrets synthétiques, reçu du pin, SHA des 181 fichiers et du premier MP4, dans un namespace privé neuf, utiliser depuis la racine du dépôt :
+
+```sh
+python3 web/deploy/qualification/long-sirat/execute.py --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --action preflight --resume-existing-job
+python3 web/deploy/qualification/long-sirat/execute.py --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --action prepare-existing --resume-existing-job
+```
+
+`prepare-existing` crée seulement le ConfigMap, la policy et le pod Kubernetes privés ; il ne lance pas l'API de création de projet ou d'export, ne met pas de job en file et ne démarre pas le worker. Attendre `PASS_EXISTING_70_DB_SESSION_PIN`, `PASS_EXISTING_70_CHECKPOINT_FILES` et `PASS_LONG_PREPARED_NO_JOB`, vérifier les images OCI/configs CRI et les limites. La session de la copie doit encore être valide au moins 11 h, pour couvrir le délai pilote par défaut de 10 h avec une marge ; un autre délai nécessite une revue conjointe de la session et de la durée de vie du pod. Si la session est trop courte, si le reçu ne correspond pas, si l'original est absent ou si le snapshot ne contient pas 70 phases acquittées, conserver les preuves et arrêter : aucune réparation silencieuse.
+
+Pendant un créneau administrateur coordonné uniquement, après vérification de la disponibilité du premier MP4, des réserves, du profil Qwen 4 CPU et de l'absence de travail concurrent :
+
+```sh
+python3 web/deploy/qualification/long-sirat/execute.py --context "$KUBE_CONTEXT" --namespace "$QUAL_NAMESPACE" --action run --confirmed-window --resume-existing-job
+```
+
+Le suivi vérifie par API l'identité/version/génération, l'état du job et le premier MP4. Il crée un **nouveau journal de preuve** `/journal/resume-existing.jsonl`, contenant une intention et une échéance durables, avant d'ouvrir la barrière ; il ne recrée pas `/journal/long-launch.once` ni `scenario.jsonl` et ne poste pas de demande de nouvel export. Il recontrôle les fichiers avant la barrière. Sur reprise après coupure, le même journal impose la même échéance ; une demande d'arrêt déjà inscrite impose une revue, pas une reprise automatique. Les volumes privés doivent exclure tout autre écrivain : les hashes vérifiés avant lancement ne constituent pas une protection contre une écriture concurrente ultérieure.
+
+Qualification hors réseau : restauration d'un dump PostgreSQL **synthétique** à 70 phases, vérification sans écriture ni marqueur, refus d'un ACK absent et d'un pin différent ; test de 70 fichiers synthétiques, refus de modification et de lien symbolique ; API simulée montrant absence de POST de création ; tests d'ordre intention/barrière. Ce n'est pas encore une lecture du snapshot administrateur root, un essai du courtier réel ou le pilote long. Les images restent celles de `75847f7`.
+
 Après diagnostic et vérification que le précédent pilote n'est plus actif, un pilote interrompu brutalement peut être réattaché aux **mêmes** deux jobs sans nouveau POST :
 
 ```sh

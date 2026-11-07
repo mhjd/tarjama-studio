@@ -40,14 +40,17 @@ def main():
     parser.add_argument("--context", required=True)
     parser.add_argument("--namespace", required=True)
     parser.add_argument("--kubectl-backend", choices=("k3s", "kubectl"), default="k3s")
-    parser.add_argument("--action", choices=("preflight", "create", "recreate", "run"), default="preflight")
+    parser.add_argument("--action", choices=("preflight", "create", "prepare-existing", "recreate", "run"), default="preflight")
     parser.add_argument("--confirmed-window", action="store_true")
     parser.add_argument("--resume", action="store_true", help="follow existing jobs without creating new ones")
     parser.add_argument("--resume-recovered", action="store_true", help="follow an explicitly recovered cancelled job")
+    parser.add_argument("--resume-existing-job", action="store_true", help="use only the verified restored 70-checkpoint job")
     a = parser.parse_args()
     if a.resume and a.action != "run": parser.error("--resume is valid only for run")
     if a.resume_recovered and not a.resume: parser.error("--resume-recovered requires --resume")
-    objects = manifest.render(a.namespace)["items"]
+    if a.resume_existing_job and (a.resume or a.resume_recovered or a.action not in ("preflight", "prepare-existing", "run")): parser.error("invalid existing-job mode")
+    if a.action == "prepare-existing" and not a.resume_existing_job: parser.error("prepare-existing requires --resume-existing-job")
+    objects = manifest.render(a.namespace, resume_existing=a.resume_existing_job)["items"]
     cmd = ["k3s", "kubectl"] if a.kubectl_backend == "k3s" else ["kubectl"]
     def call(args, input=None, capture=True):
         result = subprocess.run([*cmd, "--context", a.context, *args], input=input, text=True, stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE if capture else None)
@@ -75,13 +78,13 @@ def main():
         elif a.action == "recreate": allowed = {"pods": set(), "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
         else: allowed = set()
         if {x["metadata"]["name"] for x in items} != allowed: raise RuntimeError("namespace has unexpected " + kind)
-    if a.action in ("preflight", "create") and call(["-n", a.namespace, "get", "configmap", "long-sirat-code", "--ignore-not-found", "-o", "name"]).strip():
+    if a.action in ("preflight", "create", "prepare-existing") and call(["-n", a.namespace, "get", "configmap", "long-sirat-code", "--ignore-not-found", "-o", "name"]).strip():
         raise RuntimeError("qualification configmap already exists")
     print("PASS_ADMIN_PRECHECK: isolated namespace, synthetic fixture/DSN consistency and PVC capacities; verify provenance, physical reserves, image IDs and CNI separately.", flush=True)
     if a.action == "preflight": return
-    if a.action == "create":
+    if a.action in ("create", "prepare-existing"):
         for obj in objects: call(["create", "-f", "-"], input=json.dumps(obj))
-        print("Private pod created; it seeds the synthetic DB and validates the pin, but enqueues no job. Check runner logs for PASS_LONG_PREPARED_NO_JOB.", flush=True)
+        print("Private pod created; restored DB is verified read-only, no job or marker created. Check seed and runner logs." if a.resume_existing_job else "Private pod created; it seeds the synthetic DB and validates the pin, but enqueues no job. Check runner logs for PASS_LONG_PREPARED_NO_JOB.", flush=True)
         return
     def verify_config_policy():
         configmap = get("configmap", "long-sirat-code")
@@ -148,6 +151,7 @@ def main():
     launch = ["-n", a.namespace, "exec", "-i", "long-sirat", "-c", "runner", "--", "python3", "/code/launch.py", "--confirmed-window"]
     if a.resume: launch.append("--resume")
     if a.resume_recovered: launch.append("--resume-recovered")
+    if a.resume_existing_job: launch.append("--resume-existing-job")
     call(launch, capture=False)
 
 if __name__ == "__main__":

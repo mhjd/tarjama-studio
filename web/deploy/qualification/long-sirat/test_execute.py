@@ -10,7 +10,7 @@ import manifest
 ARGS = ["execute.py", "--context", "isolated", "--namespace", "tts-long-abcd1234"]
 
 class ExecuteTests(unittest.TestCase):
-    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False; self.env_case = None; self.bad_config = False
+    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False; self.env_case = None; self.bad_config = False; self.existing = False
     def fake(self, args, input=None, capture=True, **kwargs):
         self.calls.append((args, input))
         if args[:2] == ["get", "namespace"]: return json.dumps({"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"restricted"}}})
@@ -26,7 +26,7 @@ class ExecuteTests(unittest.TestCase):
                 keys = {"long-app": ["postgres-password","database-url","encryption-key","oidc-client-secret"], "long-oidc":["tls.crt","tls.key"], "long-mtls":["token","server.crt","client.crt","client.key"], "long-media-token":["token"], "long-pin-receipt":["receipt.json"], "long-fixture":["fixture.sql","identity.json","cookie.txt","csrf.txt"]}[args[4]]
                 return json.dumps({"immutable": True, "data": dict.fromkeys(keys, "")})
             if kind == "pod":
-                pod = manifest.render("tts-long-abcd1234")["items"][2]
+                pod = manifest.render("tts-long-abcd1234", resume_existing=self.existing)["items"][2]
                 containers = {c["name"]: c for c in pod["spec"]["containers"]}
                 if self.env_case == "omitted_empty": containers["issuer"].pop("env")
                 if self.env_case == "unexpected": containers["issuer"]["env"] = [{"name":"UNEXPECTED","value":"1"}]
@@ -46,6 +46,28 @@ class ExecuteTests(unittest.TestCase):
             if kind == "networkpolicy": return json.dumps(manifest.render("tts-long-abcd1234")["items"][1])
         if "exec" in args: return ""
         raise AssertionError(args)
+
+    def test_prepare_existing_has_read_only_seed_and_run_passes_mode(self):
+        from subprocess import CompletedProcess
+        def run_subprocess(cmd, **kwargs):
+            if cmd[:3] == ["k3s", "crictl", "inspecti"]:
+                sha = "c3b877ba5a1cc63e75736c717f93c32c1d5e155c40741aa2956441c9b1b6db59" if cmd[3] == manifest.WEB else "c90a40d5d471b661b9c0b035e1cd4d4a5f877b9c0fd92bc12001b25010c7904a"
+                return CompletedProcess(cmd, 0, stdout=json.dumps({"status":{"id":"sha256:"+sha}}), stderr="")
+            i = cmd.index("--context")
+            return CompletedProcess(cmd, 0, stdout=self.fake(cmd[i+2:], kwargs.get("input")), stderr="")
+        self.existing = True
+        with patch.object(sys, "argv", ARGS+["--action", "prepare-existing", "--resume-existing-job"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+            execute.main()
+        created = [json.loads(data) for args, data in self.calls if args[0] == "create"]
+        self.assertEqual([item["kind"] for item in created], ["ConfigMap", "NetworkPolicy", "Pod"])
+        seed = next(c for c in created[-1]["spec"]["containers"] if c["name"] == "seed")
+        self.assertEqual(seed["command"], ["/bin/sh", "/code/resume_seed.sh"])
+        self.calls.clear(); self.running = True
+        with patch.object(sys, "argv", ARGS+["--action", "run", "--confirmed-window", "--resume-existing-job"]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+            execute.main()
+        launch = [args for args, _ in self.calls if "/code/launch.py" in args]
+        self.assertEqual(len(launch), 1)
+        self.assertIn("--resume-existing-job", launch[0])
 
     def test_capacity_units(self):
         self.assertEqual(execute.quantity_bytes("4Gi"), 4*1024**3)

@@ -1,0 +1,52 @@
+#!/bin/sh
+# Read-only qualification of an explicitly restored 70-checkpoint database.
+# Unlike seed.sh this never creates schemas, rows, migrations or markers.
+set -eu
+schema='test_0854aafda71fef1cbda41f5ae1221908'
+sql_sha='a98693f6f359ce28bac433f3d53cb11b10d5c3eebc0e11dd1873d66e5fbdfb52'
+identity_sha='68964e263e2e09f31f550bde1fab56fd23b52c8c0dfa05b04b5522ba86edb5f0'
+umask 077
+i=0
+until pg_isready -h 127.0.0.1 -U qualification -d qualification >/dev/null; do
+  i=$((i+1)); [ "$i" -lt 120 ] || exit 1; sleep 1
+done
+echo "$sql_sha  /fixture/fixture.sql" | sha256sum -c -
+echo "$identity_sha  /fixture/identity.json" | sha256sum -c -
+touch /coord/schema
+i=0
+until [ -f /coord/migrated ]; do
+  i=$((i+1)); [ "$i" -lt 180 ] || exit 1; sleep 1
+done
+check=$(PGOPTIONS="-c search_path=$schema -c default_transaction_read_only=on" psql -X -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U qualification -d qualification <<'SQL'
+WITH fixture AS (
+ SELECT convert_from(decode(split_part(split_part(pg_read_file('/fixture/fixture.sql'), 'decode(''', 2), ''',''base64'')', 1),'base64'),'UTF8')::jsonb AS doc,
+        pg_read_file('/pin-receipt/receipt.json')::jsonb AS pin,
+        encode(sha256(convert_to(substring(btrim(pg_read_file('/fixture/cookie.txt'), E' \t\n\r') from 17),'UTF8')),'hex') AS token,
+        btrim(pg_read_file('/fixture/csrf.txt'), E' \t\n\r') AS csrf
+), job AS (
+ SELECT d.* FROM dubbing_jobs d WHERE d.id='955d0ec1fa2ba59703cd6d166046e6af'
+)
+SELECT CASE WHEN current_database()='qualification' AND current_schema()='test_0854aafda71fef1cbda41f5ae1221908'
+ AND NOT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema','test_0854aafda71fef1cbda41f5ae1221908') AND table_schema NOT LIKE 'pg_%')
+ AND EXISTS(SELECT 1 FROM schema_migrations WHERE name='018_dubbing_recovery.sql')
+ AND (SELECT count(*) FROM users)=1 AND (SELECT count(*) FROM projects)=1
+ AND EXISTS(SELECT 1 FROM projects p, fixture f WHERE p.id='9576d4fbe4eb7521b2c1f8644d79b944' AND p.owner_id='b8c904f88e9ee1ae6d21bdd19a688368' AND p.document->'segments'=f.doc->'segments' AND p.document->>'version'='1' AND p.document->>'generation'='1' AND p.document->>'media'='137c057111f14904aba9086d91713665.mp4' AND p.document->'media_identity'->>'sha256'='81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa')
+ AND EXISTS(SELECT 1 FROM sessions s, fixture f WHERE s.token_hash=f.token AND s.csrf=f.csrf AND s.user_id='b8c904f88e9ee1ae6d21bdd19a688368' AND s.expires_at>now()+interval '11 hours')
+ AND (SELECT count(*) FROM jobs)=1 AND (SELECT count(*) FROM dubbing_jobs)=1
+ AND EXISTS(SELECT 1 FROM job d JOIN jobs o ON o.id=d.original_job WHERE d.project_id='9576d4fbe4eb7521b2c1f8644d79b944' AND d.owner_id='b8c904f88e9ee1ae6d21bdd19a688368' AND d.source_version=1 AND d.generation=1 AND d.state='queued' AND d.lease='' AND d.voice_id='4482' AND o.state='succeeded' AND o.kind='export_fr_low' AND o.owner_id=d.owner_id AND o.project_id=d.project_id AND o.source_version=d.source_version AND o.generation=d.generation)
+ AND EXISTS(SELECT 1 FROM dubbing_recoveries r JOIN job d ON r.job_id=d.id WHERE r.owner_id=d.owner_id AND r.project_id=d.project_id AND r.source_version=d.source_version AND r.generation=d.generation AND r.source_sha256='81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa')
+ AND EXISTS(SELECT 1 FROM source_pin_operations p, fixture f, job d WHERE p.key=f.pin->>'id' AND f.pin->>'stage'='committed' AND p.state='committed' AND p.owner_id=d.owner_id AND p.project_id=d.project_id AND p.job_id=d.id AND p.generation=d.generation AND p.source_version=d.source_version AND p.media='137c057111f14904aba9086d91713665.mp4' AND p.size=315186658 AND p.sha256='81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa')
+ AND (SELECT count(*) FROM dubbing_units WHERE job_id='955d0ec1fa2ba59703cd6d166046e6af')=70
+ AND NOT EXISTS(SELECT 1 FROM generate_series(0,34) n CROSS JOIN (VALUES('synthesize'),('align')) f(phase) WHERE NOT EXISTS(SELECT 1 FROM dubbing_units u WHERE u.job_id='955d0ec1fa2ba59703cd6d166046e6af' AND u.ordinal=n AND u.phase=f.phase AND u.checkpoint->>'acknowledged'='true'))
+ THEN 1 ELSE 0 END;
+SQL
+)
+[ "$check" = 1 ] || { echo 'restored snapshot validation failed' >&2; exit 1; }
+PGOPTIONS="-c search_path=$schema -c default_transaction_read_only=on" psql -X -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U qualification -d qualification > /coord/restore-checkpoints.json <<'SQL'
+SELECT json_build_object('job',json_build_object('id',d.id,'owner',d.owner_id,'project',d.project_id,'voice',d.voice_id,'quality',d.quality,'recipe',d.recipe,'version',d.source_version,'generation',d.generation),
+ 'recovery',json_build_object('ordinal',r.retry_ordinal,'phase',r.retry_phase,'token',r.retry_token,'original_pin',r.original_pin),
+ 'pin',p.key,'units',(SELECT json_agg(json_build_object('ordinal',u.ordinal,'phase',u.phase,'checkpoint',u.checkpoint) ORDER BY u.ordinal,CASE WHEN u.phase='synthesize' THEN 0 ELSE 1 END) FROM dubbing_units u WHERE u.job_id=d.id))
+FROM dubbing_jobs d JOIN dubbing_recoveries r ON r.job_id=d.id JOIN source_pin_operations p ON p.job_id=d.id AND p.state='committed' WHERE d.id='955d0ec1fa2ba59703cd6d166046e6af';
+SQL
+touch /coord/seeded
+echo 'PASS_EXISTING_70_DB_SESSION_PIN; no rows or markers created'

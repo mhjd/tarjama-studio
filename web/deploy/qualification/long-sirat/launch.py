@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import boot
+import resume_checkpoint_check
 
 PROJECT = "9576d4fbe4eb7521b2c1f8644d79b944"
 SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
@@ -49,9 +50,10 @@ def run_checked(command, lock, monitor_path=None):
 
 def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord")):
     argv = sys.argv[1:] if argv is None else argv
-    if argv not in (["--confirmed-window"], ["--confirmed-window", "--resume"], ["--confirmed-window", "--resume", "--resume-recovered"]):
+    if argv not in (["--confirmed-window"], ["--confirmed-window", "--resume"], ["--confirmed-window", "--resume", "--resume-recovered"], ["--confirmed-window", "--resume-existing-job"]):
         raise SystemExit("explicit --confirmed-window required")
     resume = "--resume" in argv
+    existing = "--resume-existing-job" in argv
     if not (coord / "ready").is_file(): raise SystemExit("pod preflight missing")
     boot.verify_live_pin(); boot.verify_source(); boot.verify_resources()
     lock = os.open(journal / "long-active.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -66,11 +68,17 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
                 if json.load(src) != expected: raise SystemExit("launch marker differs")
         base = "http://127.0.0.1:18100"
         deadline = qualification_deadline(os.environ.get("TARJAMA_QUALIFICATION_DEADLINE_SECONDS", "36000"))
-        scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", str(journal / "scenario.jsonl"), "--deadline-seconds", deadline]
+        scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", str(journal / ("resume-existing.jsonl" if existing else "scenario.jsonl")), "--deadline-seconds", deadline]
         if resume: scenario.append("--resume")
         if "--resume-recovered" in argv: scenario.append("--resume-recovered")
+        if existing: scenario.append("--resume-existing-job")
         run_checked(scenario, lock)
-        if not resume:
+        if existing:
+            run_checked(scenario + ["--prepare-existing"], lock)
+            # Revalidate after preparing the intent and immediately before the
+            # barrier. Private volumes still require exclusion of other writers.
+            resume_checkpoint_check.verify("/coord/restore-checkpoints.json", "/journal/checkpoints")
+        elif not resume:
             fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w") as out:
                 json.dump(expected, out); out.write("\n"); out.flush(); os.fsync(out.fileno())
@@ -85,7 +93,7 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
             if not stat.S_ISREG(os.fstat(fd).st_mode): raise SystemExit("invalid worker gate")
         finally: os.close(fd)
         run_checked(scenario + ["--execute"], lock, "/delivery")
-        events = [json.loads(line) for line in (journal / "scenario.jsonl").read_text().splitlines()]
+        events = [json.loads(line) for line in (journal / ("resume-existing.jsonl" if existing else "scenario.jsonl")).read_text().splitlines()]
         last = [e for e in events if e.get("event") == "both_available"]
         if len(last) != 1: raise SystemExit("missing or duplicated final event")
         original, dubbed = last[0]["original_id"], last[0]["dubbing_id"]

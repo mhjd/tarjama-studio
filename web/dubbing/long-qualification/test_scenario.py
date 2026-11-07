@@ -13,6 +13,7 @@ SCRIPT = pathlib.Path(__file__).with_name("run_scenario.py")
 PID, ORIGINAL, DUB = "a"*32, "b"*32, "c"*32
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    dub_id = DUB
     started = False
     polls = 0
     posts = 0
@@ -36,12 +37,45 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not type(self).started: return self.send_json([])
             type(self).polls += 1
             state = "failed" if type(self).fail else ("running" if type(self).block_completion or type(self).polls == 1 else "succeeded")
-            return self.send_json([{"id": DUB, "source_version": 1, "generation": 1, "state": state, "recovery_prepared": type(self).recovery_prepared}])
-        if self.path in (project + "/exports/" + ORIGINAL, project + "/doublages/" + DUB):
+            return self.send_json([{"id": type(self).dub_id, "source_version": 1, "generation": 1, "state": state, "recovery_prepared": type(self).recovery_prepared}])
+        if self.path in (project + "/exports/" + ORIGINAL, project + "/doublages/" + type(self).dub_id):
             self.send_response(200); self.send_header("Content-Type", "video/mp4"); self.end_headers(); self.wfile.write(b"x"); return
         self.send_error(404)
 
 class ScenarioTests(unittest.TestCase):
+    def test_existing_job_prepares_intent_without_create_and_resumes(self):
+        Handler.started = True; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.block_completion = True; Handler.mutate_segments = False; Handler.recovery_prepared = True
+        Handler.dub_id = "955d0ec1fa2ba59703cd6d166046e6af"
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                root = pathlib.Path(d)
+                (root/"identity.json").write_text(json.dumps({"project": PID, "schema": "test_"+"f"*32, "version": 1, "media": "d"*32+".mp4", "source_sha256": "e"*64,"source_size":100,"duration_ms":1000,"segments_count":1}))
+                (root/"cookie.txt").write_text("tarjama_session="+"a"*32); (root/"csrf.txt").write_text("f"*32)
+                events = root/"resume-existing.jsonl"
+                args = [sys.executable, str(SCRIPT), "--api-base", f"http://127.0.0.1:{server.server_port}", "--fixture-dir", d, "--events", str(events), "--deadline-seconds", "30", "--poll-seconds", "1", "--resume-existing-job"]
+                self.assertNotEqual(subprocess.run(args+["--execute"], capture_output=True).returncode, 0)
+                self.assertFalse(events.exists())
+                subprocess.run(args+["--prepare-existing"], check=True, capture_output=True)
+                first = events.read_bytes()
+                subprocess.run(args+["--prepare-existing"], check=True, capture_output=True)
+                self.assertEqual(events.read_bytes(), first)
+                Handler.dub_id = DUB
+                self.assertNotEqual(subprocess.run(args+["--prepare-existing"], capture_output=True).returncode, 0)
+                self.assertEqual(events.read_bytes(), first)
+                Handler.dub_id = "955d0ec1fa2ba59703cd6d166046e6af"
+                Handler.polls = 0
+                timer = threading.Timer(1.5, lambda: setattr(Handler, "block_completion", False)); timer.start()
+                try: result = subprocess.run(args+["--execute"], capture_output=True, text=True, timeout=10)
+                finally: timer.cancel()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(Handler.posts, 0)
+                self.assertIn("both_available", [json.loads(line)["event"] for line in events.read_text().splitlines()])
+        finally:
+            Handler.dub_id = DUB; Handler.recovery_prepared = False; Handler.block_completion = False
+            server.shutdown(); server.server_close(); thread.join()
+
     def test_explicit_recovered_resume_never_enqueues(self):
         Handler.started = True; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.block_completion = False; Handler.mutate_segments = False; Handler.recovery_prepared = False
         server = http.server.HTTPServer(("127.0.0.1", 0), Handler)

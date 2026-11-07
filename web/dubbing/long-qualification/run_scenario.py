@@ -149,7 +149,7 @@ def main():
     if not a.execute: return
     fd = os.open(a.events, os.O_WRONLY | os.O_NOFOLLOW | (os.O_APPEND if a.resume or a.resume_existing_job else os.O_CREAT | os.O_EXCL), 0o600)
     start = time.monotonic()
-    with os.fdopen(fd, "a" if a.resume else "w") as events:
+    with os.fdopen(fd, "a" if a.resume or a.resume_existing_job else "w") as events:
         def record(name, **fields):
             events.write(json.dumps({"event": name, "elapsed_seconds": round(time.monotonic()-start, 3), **fields}) + "\n")
             events.flush(); os.fsync(events.fileno())

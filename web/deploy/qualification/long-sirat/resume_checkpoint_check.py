@@ -9,7 +9,7 @@ import stat
 def verify(path, root):
     data = json.loads(pathlib.Path(path).read_text())
     job, recovery, units = data["job"], data["recovery"], data["units"]
-    if job["id"] != "955d0ec1fa2ba59703cd6d166046e6af" or len(units) != 70:
+    if job["id"] != "955d0ec1fa2ba59703cd6d166046e6af" or type(job.get("paragraph_count")) is not int or not 35 <= job["paragraph_count"] <= 1000 or not 70 <= len(units) <= 2*job["paragraph_count"]:
         raise ValueError("checkpoint job or count differs")
     if not all(re.fullmatch(r"[a-f0-9]{32}", str(value)) for value in (data["pin"], recovery["original_pin"], recovery["token"])):
         raise ValueError("invalid pin or recovery identity")

@@ -46,6 +46,45 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_error(404)
 
 class ScenarioTests(unittest.TestCase):
+    def test_existing_job_sigkill_reuses_intent_without_new_export(self):
+        Handler.started = True; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.block_completion = True; Handler.mutate_segments = False; Handler.recovery_prepared = True
+        Handler.dub_id = "955d0ec1fa2ba59703cd6d166046e6af"
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                root=pathlib.Path(d)
+                (root/"identity.json").write_text(json.dumps({"project":PID,"schema":"test_"+"f"*32,"version":1,"media":"d"*32+".mp4","source_sha256":"e"*64,"source_size":100,"duration_ms":1000,"segments_count":1}))
+                (root/"cookie.txt").write_text("tarjama_session="+"a"*32); (root/"csrf.txt").write_text("f"*32)
+                segment_sha=hashlib.sha256(json.dumps([{"id":"x"}],sort_keys=True,separators=(",",":")).encode()).hexdigest()
+                legacy=[{"event":"start_intent","deadline_unix":1794025546,"segments_sha256":segment_sha},{"event":"stopped","original_id":ORIGINAL,"dubbing_id":Handler.dub_id},{"event":"dubbing_cancel_requested"},{"event":"original_cancel_unconfirmed"}]
+                (root/"scenario.jsonl").write_text("".join(json.dumps(e)+"\n" for e in legacy))
+                events=root/"resume-existing-v2.jsonl"
+                args=[sys.executable,str(SCRIPT),"--api-base",f"http://127.0.0.1:{server.server_port}","--fixture-dir",d,"--events",str(events),"--deadline-seconds","30","--poll-seconds","1","--resume-existing-job"]
+                subprocess.run(args+["--prepare-existing"],check=True,capture_output=True)
+                intent=json.loads(events.read_text().splitlines()[0]); process=subprocess.Popen(args+["--execute"],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                try:
+                    until=time.monotonic()+5
+                    while time.monotonic()<until:
+                        if '"resumed_existing_job"' in events.read_text(): break
+                        if process.poll() is not None: self.fail("existing runner exited before kill")
+                        time.sleep(.05)
+                    else: self.fail("existing runner did not start")
+                    process.kill(); process.communicate(timeout=3)
+                finally:
+                    if process.poll() is None: process.kill(); process.communicate()
+                Handler.polls=0
+                timer=threading.Timer(1.5,lambda:setattr(Handler,"block_completion",False)); timer.start()
+                try: resumed=subprocess.run(args+["--execute"],capture_output=True,text=True,timeout=10)
+                finally: timer.cancel()
+                self.assertEqual(resumed.returncode,0,resumed.stderr)
+                records=[json.loads(line) for line in events.read_text().splitlines()]
+                self.assertEqual([r for r in records if r["event"]=="existing_job_intent"],[intent])
+                self.assertEqual(Handler.posts,0)
+        finally:
+            Handler.dub_id=DUB; Handler.recovery_prepared=False; Handler.block_completion=False
+            server.shutdown(); server.server_close(); thread.join()
+
     def test_existing_job_prepares_intent_without_create_and_resumes(self):
         Handler.started = True; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.block_completion = True; Handler.mutate_segments = False; Handler.recovery_prepared = True
         Handler.dub_id = "955d0ec1fa2ba59703cd6d166046e6af"
@@ -87,7 +126,9 @@ class ScenarioTests(unittest.TestCase):
                 finally: timer.cancel()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(Handler.posts, 0)
-                self.assertIn("both_available", [json.loads(line)["event"] for line in events.read_text().splitlines()])
+                records = [json.loads(line) for line in events.read_text().splitlines()]
+                self.assertEqual(sum(e["event"] == "existing_job_intent" for e in records), 1)
+                self.assertIn("both_available", [e["event"] for e in records])
         finally:
             Handler.dub_id = DUB; Handler.expected_cookie = None; Handler.recovery_prepared = False; Handler.block_completion = False
             server.shutdown(); server.server_close(); thread.join()

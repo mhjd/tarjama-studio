@@ -10,7 +10,7 @@ import manifest
 ARGS = ["execute.py", "--context", "isolated", "--namespace", "tts-long-abcd1234"]
 
 class ExecuteTests(unittest.TestCase):
-    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False; self.env_case = None; self.bad_config = False; self.existing = False
+    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False; self.env_case = None; self.bad_config = False; self.existing = False; self.alias = False
     def fake(self, args, input=None, capture=True, **kwargs):
         self.calls.append((args, input))
         if args[:2] == ["get", "namespace"]: return json.dumps({"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"restricted"}}})
@@ -39,7 +39,14 @@ class ExecuteTests(unittest.TestCase):
                 for name in ("postgres", "issuer", "media", "runner"):
                     statuses.append({"name":name,"state":{"running":{"startedAt":"2026-11-06T00:00:00Z"}}})
                 for name in ("seed", "migrate"):
-                    statuses.append({"name":name,"state":{"terminated":{"exitCode":0}}})
+                    entry = {"name":name,"state":{"terminated":{"exitCode":0}}}
+                    if name == "migrate": entry["imageID"] = manifest.WEB
+                    statuses.append(entry)
+                if self.alias:
+                    for entry in statuses:
+                        if entry["name"] in ("web", "migrate"):
+                            entry["imageID"] = "docker.io/library/import@sha256:" + "c" * 64
+                            entry["containerID"] = "containerd://" + "a" * 64
                 pod["status"] = {"containerStatuses":statuses}
                 return json.dumps(pod)
             if kind == "configmap": return json.dumps(manifest.render("tts-long-abcd1234")["items"][0])
@@ -72,6 +79,49 @@ class ExecuteTests(unittest.TestCase):
     def test_capacity_units(self):
         self.assertEqual(execute.quantity_bytes("4Gi"), 4*1024**3)
         with self.assertRaises(ValueError): execute.quantity_bytes("invalid")
+
+    def test_runtime_alias_requires_image_and_container_proofs(self):
+        import copy
+        reference = manifest.WEB
+        config = "sha256:" + "b" * 64
+        alias = "docker.io/library/import-2026-11-07@sha256:" + "c" * 64
+        container_id = "a" * 64
+        entry = {"imageID": alias, "containerID": "containerd://" + container_id}
+        image_status = {"id": config, "repoDigests": [reference, alias]}
+        inspection = {"status": {"id": container_id}, "info": {"config": {"image": {"image": config, "user_specified_image": reference}}}}
+        def check(e, s, i):
+            execute.verify_runtime_image(e, reference, config, s, lambda cid: i)
+        check(entry, image_status, inspection)
+        for case in ("alias", "config", "container", "container_id", "actual_config", "requested"):
+            e, s, i = copy.deepcopy((entry, image_status, inspection))
+            if case == "alias": s["repoDigests"] = [reference]
+            if case == "config": s["id"] = "sha256:" + "d" * 64
+            if case == "container": e.pop("containerID")
+            if case == "container_id": i["status"]["id"] = "d" * 64
+            if case == "actual_config": i["info"]["config"]["image"]["image"] = "sha256:" + "d" * 64
+            if case == "requested": i["info"]["config"]["image"]["user_specified_image"] = "wrong"
+            with self.subTest(case=case), self.assertRaises(RuntimeError): check(e, s, i)
+
+    def test_run_inspects_alias_for_web_and_migrate(self):
+        from subprocess import CompletedProcess
+        alias = "docker.io/library/import@sha256:" + "c" * 64
+        web_config = "sha256:c3b877ba5a1cc63e75736c717f93c32c1d5e155c40741aa2956441c9b1b6db59"
+        worker_config = "sha256:c90a40d5d471b661b9c0b035e1cd4d4a5f877b9c0fd92bc12001b25010c7904a"
+        inspections = []
+        def subprocess_mock(cmd, **kwargs):
+            if cmd[:3] == ["k3s", "crictl", "inspecti"]:
+                config = web_config if cmd[3] == manifest.WEB else worker_config
+                return CompletedProcess(cmd, 0, json.dumps({"status":{"id":config,"repoDigests":[cmd[3],alias]}}), "")
+            if cmd[:3] == ["k3s", "crictl", "inspect"]:
+                inspections.append(cmd[3])
+                return CompletedProcess(cmd, 0, json.dumps({"status":{"id":cmd[3]},"info":{"config":{"image":{"image":web_config,"user_specified_image":manifest.WEB}}}}), "")
+            i = cmd.index("--context")
+            return CompletedProcess(cmd, 0, self.fake(cmd[i+2:], kwargs.get("input")), "")
+        self.running = True; self.alias = True
+        with patch.object(sys, "argv", ARGS+["--action", "verify-existing"]), patch.object(execute.subprocess, "run", side_effect=subprocess_mock), patch.object(execute, "validate_secret_values"):
+            execute.main()
+        self.assertEqual(inspections, ["a" * 64, "a" * 64])
+        self.assertFalse(any("/code/launch.py" in args for args, _ in self.calls))
 
     def test_secret_consistency_and_no_token_in_sql(self):
         enc = lambda data: base64.b64encode(data).decode()

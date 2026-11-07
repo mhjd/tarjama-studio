@@ -10,7 +10,7 @@ class ResumeCheckpointTests(unittest.TestCase):
     def test_valid_70_and_refusal_of_tamper_and_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            job = {"id":"955d0ec1fa2ba59703cd6d166046e6af", "owner":"a"*32, "project":"b"*32, "voice":"4482", "quality":"low", "recipe":"direct-v1", "version":1, "generation":1}
+            job = {"id":"955d0ec1fa2ba59703cd6d166046e6af", "owner":"a"*32, "project":"b"*32, "voice":"4482", "quality":"low", "recipe":"direct-v1", "version":1, "generation":1, "paragraph_count":36}
             recovery = {"ordinal":34, "phase":"synthesize", "token":"c"*32, "original_pin":"d"*32}
             pin = "e"*32
             units = []
@@ -26,6 +26,13 @@ class ResumeCheckpointTests(unittest.TestCase):
                     units.append({"ordinal":ordinal,"phase":phase,"checkpoint":{"acknowledged":True,"source_pin_id":pin if ordinal == 34 else recovery["original_pin"],"artifact_sha256":hashlib.sha256(b"synthetic").hexdigest()}})
             snapshot = root/"snapshot.json"; snapshot.write_text(json.dumps({"job":job,"recovery":recovery,"pin":pin,"units":units}))
             checker.verify(snapshot, root)
+            identity = {"Domain":"tarjama-dubbing-v1", "Job":job["id"], "Owner":job["owner"], "Project":job["project"], "Voice":job["voice"], "Quality":job["quality"], "Recipe":job["recipe"], "Phase":"synthesize", "Version":1, "Generation":1, "Ordinal":35}
+            next_dir = root/("dub-"+hashlib.sha256(json.dumps(identity,separators=(",", ":")).encode()).hexdigest()); next_dir.mkdir(); (next_dir/"audio.wav").write_bytes(b"synthetic")
+            units.append({"ordinal":35,"phase":"synthesize","checkpoint":{"acknowledged":True,"source_pin_id":pin,"artifact_sha256":hashlib.sha256(b"synthetic").hexdigest()}})
+            snapshot.write_text(json.dumps({"job":job,"recovery":recovery,"pin":pin,"units":units})); checker.verify(snapshot, root)
+            units[-1]["ordinal"] = 36; snapshot.write_text(json.dumps({"job":job,"recovery":recovery,"pin":pin,"units":units}))
+            with self.assertRaises(ValueError): checker.verify(snapshot, root)
+            units[-1]["ordinal"] = 35; snapshot.write_text(json.dumps({"job":job,"recovery":recovery,"pin":pin,"units":units}))
             paths[-1].write_bytes(b"tampered")
             with self.assertRaises(ValueError): checker.verify(snapshot, root)
             paths[-1].unlink(); paths[-1].symlink_to(paths[0])

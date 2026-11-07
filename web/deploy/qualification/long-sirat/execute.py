@@ -17,6 +17,28 @@ def quantity_bytes(value):
     units = {None: 1, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3, "Ti": 1024**4, "K": 1000, "M": 1000**2, "G": 1000**3, "T": 1000**4}
     return int(match.group(1)) * units[match.group(2)]
 
+def verify_runtime_image(entry, reference, expected_config, image_status, inspect_container):
+    if image_status.get("id") != expected_config:
+        raise RuntimeError("CRI image configuration mismatch: " + reference)
+    observed = entry.get("imageID", "")
+    if observed.startswith("containerd://"): observed = observed.removeprefix("containerd://")
+    if observed in (reference, reference.split("@", 1)[1]):
+        return
+    aliases = image_status.get("repoDigests")
+    if not isinstance(aliases, list) or observed not in aliases:
+        raise RuntimeError("candidate image runtime identity unconfirmed: " + reference)
+    container = entry.get("containerID", "")
+    if not re.fullmatch(r"containerd://[a-f0-9]{64}", container):
+        raise RuntimeError("candidate container identity missing: " + reference)
+    container_id = container.removeprefix("containerd://")
+    inspection = inspect_container(container_id)
+    try:
+        image = inspection["info"]["config"]["image"]
+        if inspection["status"]["id"] != container_id or image["image"] != expected_config or image["user_specified_image"] != reference:
+            raise ValueError()
+    except (KeyError, TypeError, ValueError):
+        raise RuntimeError("candidate container image proof mismatch: " + reference) from None
+
 def validate_secret_values(secrets, resume_existing=False):
     try:
         def value(name, key): return base64.b64decode(secrets[name][key], validate=True)
@@ -48,7 +70,7 @@ def main():
     parser.add_argument("--context", required=True)
     parser.add_argument("--namespace", required=True)
     parser.add_argument("--kubectl-backend", choices=("k3s", "kubectl"), default="k3s")
-    parser.add_argument("--action", choices=("preflight", "create", "prepare-existing", "recreate", "run"), default="preflight")
+    parser.add_argument("--action", choices=("preflight", "create", "prepare-existing", "recreate", "verify-existing", "run"), default="preflight")
     parser.add_argument("--confirmed-window", action="store_true")
     parser.add_argument("--resume", action="store_true", help="follow existing jobs without creating new ones")
     parser.add_argument("--resume-recovered", action="store_true", help="follow an explicitly recovered cancelled job")
@@ -56,7 +78,7 @@ def main():
     a = parser.parse_args()
     if a.resume and a.action != "run": parser.error("--resume is valid only for run")
     if a.resume_recovered and not a.resume: parser.error("--resume-recovered requires --resume")
-    if a.resume_existing_job and (a.resume or a.resume_recovered or a.action not in ("preflight", "prepare-existing", "run")): parser.error("invalid existing-job mode")
+    if a.resume_existing_job and (a.resume or a.resume_recovered or a.action not in ("preflight", "prepare-existing", "verify-existing", "run")): parser.error("invalid existing-job mode")
     if a.action == "prepare-existing" and not a.resume_existing_job: parser.error("prepare-existing requires --resume-existing-job")
     objects = manifest.render(a.namespace, resume_existing=a.resume_existing_job)["items"]
     cmd = ["k3s", "kubectl"] if a.kubectl_backend == "k3s" else ["kubectl"]
@@ -85,7 +107,7 @@ def main():
         if quantity_bytes(pvc.get("status", {}).get("capacity", {}).get("storage")) < minimum: raise RuntimeError("PVC capacity too small: " + name)
     for kind in ("pods", "services", "networkpolicies"):
         items = json.loads(call(["-n", a.namespace, "get", kind, "-o", "json"])).get("items", [])
-        if a.action == "run": allowed = {"pods": {"long-sirat"}, "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
+        if a.action in ("run", "verify-existing"): allowed = {"pods": {"long-sirat"}, "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
         elif a.action == "recreate": allowed = {"pods": set(), "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
         else: allowed = set()
         if {x["metadata"]["name"] for x in items} != allowed: raise RuntimeError("namespace has unexpected " + kind)
@@ -109,7 +131,7 @@ def main():
         call(["create", "-f", "-"], input=json.dumps(objects[2]))
         print("Private pod recreated; persistent database and journal are retained, no job is enqueued. Review runner logs before resume.", flush=True)
         return
-    if not a.confirmed_window: raise RuntimeError("--confirmed-window required for long processing")
+    if a.action == "run" and not a.confirmed_window: raise RuntimeError("--confirmed-window required for long processing")
     pod = get("pod", "long-sirat")
     actual = pod.get("spec", {})
     expected = objects[2]["spec"]
@@ -142,22 +164,33 @@ def main():
     for name in ("seed", "migrate"):
         if status.get(name, {}).get("state", {}).get("terminated", {}).get("exitCode") != 0:
             raise RuntimeError("qualification initialization not completed: " + name)
-    for name, reference in (("web", manifest.WEB), ("worker", manifest.WORKER), ("dubbing-worker", manifest.WORKER)):
-        entry = status.get(name, {})
-        image_id = entry.get("imageID", "")
-        if image_id.startswith("containerd://"): image_id = image_id.removeprefix("containerd://")
-        if not entry.get("state", {}).get("running") or image_id not in (reference, reference.split("@", 1)[1]): raise RuntimeError("candidate image runtime identity unconfirmed: " + name)
     # crictl queries the local K3s node; run this script on the node hosting
     # the pod, and verify its actual placement as part of the preflight.
+    image_statuses = {}
     for reference, expected_config in ((manifest.WEB, "sha256:c3b877ba5a1cc63e75736c717f93c32c1d5e155c40741aa2956441c9b1b6db59"), (manifest.WORKER, "sha256:c90a40d5d471b661b9c0b035e1cd4d4a5f877b9c0fd92bc12001b25010c7904a")):
         result = subprocess.run(["k3s", "crictl", "inspecti", reference], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if result.returncode: raise RuntimeError("CRI image inspection failed: " + reference)
         try:
-            config_id = json.loads(result.stdout)["status"]["id"]
+            image_status = json.loads(result.stdout)["status"]
+            config_id = image_status["id"]
         except (ValueError, KeyError, TypeError):
             raise RuntimeError("invalid CRI image inspection: " + reference) from None
         if config_id != expected_config: raise RuntimeError("CRI image configuration mismatch: " + reference)
+        image_statuses[reference] = (image_status, expected_config)
+    def inspect_container(container_id):
+        result = subprocess.run(["k3s", "crictl", "inspect", container_id], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result.returncode: raise RuntimeError("CRI container inspection failed")
+        try: return json.loads(result.stdout)
+        except ValueError: raise RuntimeError("invalid CRI container inspection") from None
+    for name, reference in (("web", manifest.WEB), ("migrate", manifest.WEB), ("worker", manifest.WORKER), ("dubbing-worker", manifest.WORKER)):
+        if name != "migrate" and not status.get(name, {}).get("state", {}).get("running"):
+            raise RuntimeError("candidate container not running: " + name)
+        image_status, expected_config = image_statuses[reference]
+        verify_runtime_image(status.get(name, {}), reference, expected_config, image_status, inspect_container)
     call(["-n", a.namespace, "exec", "long-sirat", "-c", "runner", "--", "test", "-f", "/coord/ready"])
+    if a.action == "verify-existing":
+        print("PASS_PRIVATE_POD_VERIFIED: no job started", flush=True)
+        return
     print("Starting coordinated private long test; preserve journal and broker state on any failure.", flush=True)
     launch = ["-n", a.namespace, "exec", "-i", "long-sirat", "-c", "runner", "--", "python3", "/code/launch.py", "--confirmed-window"]
     if a.resume: launch.append("--resume")

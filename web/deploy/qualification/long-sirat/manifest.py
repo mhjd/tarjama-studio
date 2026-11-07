@@ -45,11 +45,13 @@ assert u.scheme in ('postgres','postgresql') and u.hostname=='127.0.0.1' and u.u
     migrate = c("migrate", WEB, ["/bin/sh", "-c", "set -eu; echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c -; "+wait_schema+"python3 /code/dsn_guard.py; /usr/local/bin/tarjama migrate; touch /coord/migrated"], [e("DATABASE_URL_FILE", "/app-secrets/database-url")], [coord, code, app, tmp], "1", "512Mi")
     if resume_existing:
         vols.append(base.secret("resume-session", "long-resume-session"))
+        vols.append(base.secret("job-pin", "long-job-pin-receipt"))
         seed["command"] = ["/bin/sh", "/code/resume_seed.sh"]
         seed["volumeMounts"].append(m("pin", "/pin-receipt", True))
         seed["volumeMounts"].append(m("resume-session", "/resume-session", True))
+        seed["volumeMounts"].append(m("job-pin", "/job-pin-receipt", True))
         # pg_read_file runs inside PostgreSQL, not the seed container.
-        pg["volumeMounts"].extend([m("fixture", "/fixture", True), m("pin", "/pin-receipt", True), m("resume-session", "/resume-session", True)])
+        pg["volumeMounts"].extend([m("fixture", "/fixture", True), m("pin", "/pin-receipt", True), m("job-pin", "/job-pin-receipt", True), m("resume-session", "/resume-session", True)])
         migrate["command"] = ["/bin/sh", "-c", "set -eu; echo '"+APP_BINARY_SHA+"  /usr/local/bin/tarjama' | sha256sum -c -; "+wait_schema+"python3 /code/dsn_guard.py; touch /coord/migrated"]
     # Even a retained DB can contain queued work. A recreated pod must remain
     # idle until the operator explicitly opens the coordinated window.
@@ -67,7 +69,7 @@ assert u.scheme in ('postgres','postgresql') and u.hostname=='127.0.0.1' and u.u
     media_script = "echo 'ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc  /worker/tarjama' | sha256sum -c - || exit 1; exec /worker/tarjama media"
     media = c("media", TEST, ["/bin/sh", "-c", media_script], [e("APP_MODE", "test"), e("LISTEN_ADDR", "127.0.0.1:18103"), e("MEDIA_TOKEN_FILE", "/media-secret/token"), e("TMPDIR", "/scratch"), e("SUBTITLE_LAYOUT_SCRIPT", "/layout/main.py")], [m("media-token", "/media-secret", True), m("scratch", "/scratch"), tmp], "2", "1Gi")
     runner = c("runner", TEST, ["python3", "/code/boot.py"], [], [code, coord, app, m("oidc", "/oidc", True), m("mtls", "/run/vps-tts-test-client", True), m("media-token", "/media-secret", True), m("pin", "/pin-receipt", True), m("fixture", "/fixture", True), m("source", "/source", True), m("delivery", "/delivery", True), m("journal", "/journal"), m("scratch", "/scratch"), *common_storage, tmp], "1", "512Mi")
-    if resume_existing: runner["volumeMounts"].append(m("resume-session", "/resume-session", True))
+    if resume_existing: runner["volumeMounts"].extend([m("resume-session", "/resume-session", True), m("job-pin", "/job-pin-receipt", True)])
     pod = {"apiVersion":"v1", "kind":"Pod", "metadata":{"name":"long-sirat", "namespace":namespace}, "spec":{"automountServiceAccountToken":False, "restartPolicy":"Never", "activeDeadlineSeconds":72000, "securityContext":{"runAsNonRoot":True,"runAsUser":10001,"runAsGroup":10001,"fsGroup":10001,"seccompProfile":{"type":"RuntimeDefault"}}, "volumes":vols, "containers":[pg, issuer, seed, migrate, web, ordinary, dubbing, media, runner]}}
     return {"apiVersion":"v1", "kind":"List", "items":[config, policy, pod]}
 

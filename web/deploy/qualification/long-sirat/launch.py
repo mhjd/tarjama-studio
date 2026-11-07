@@ -55,7 +55,9 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
     resume = "--resume" in argv
     existing = "--resume-existing-job" in argv
     if not (coord / "ready").is_file(): raise SystemExit("pod preflight missing")
-    boot.verify_live_pin(); boot.verify_source(); boot.verify_resources()
+    if existing: boot.verify_resume_pins()
+    else: boot.verify_live_pin()
+    boot.verify_source(); boot.verify_resources()
     lock = os.open(journal / "long-active.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -79,6 +81,7 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
             # Revalidate after preparing the intent and immediately before the
             # barrier. Private volumes still require exclusion of other writers.
             resume_checkpoint_check.verify("/coord/restore-checkpoints.json", "/journal/checkpoints")
+            boot.verify_resume_pins()
             boot.verify_interrupted_remote()
         elif not resume:
             fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

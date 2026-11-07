@@ -11,6 +11,21 @@ import boot
 import manifest
 
 class LongManifestTests(unittest.TestCase):
+    def test_resume_pin_pair_requires_retired_source_and_distinct_committed_job(self):
+        source = {"id":"a"*32,"owner":boot.OWNER,"project":boot.PROJECT,"media":boot.MEDIA,"generation":1,"size":boot.SIZE,"sha256":boot.SHA,"stage":"retired"}
+        job = dict(source,id="b"*32,stage="committed")
+        boot.validate_pin_pair(source, job)
+        for changed in (dict(job,id=source["id"]),dict(job,stage="retired"),dict(job,owner="c"*32),dict(job,sha256="f"*64),dict(job,size=1),dict(job,generation=2)):
+            with self.assertRaises(ValueError): boot.validate_pin_pair(source, changed)
+        with self.assertRaises(ValueError): boot.validate_pin_pair(dict(source,stage="committed"),job)
+
+    def test_resume_pin_pair_is_checked_live_independently(self):
+        source = {"id":"a"*32,"owner":boot.OWNER,"project":boot.PROJECT,"media":boot.MEDIA,"generation":1,"size":boot.SIZE,"sha256":boot.SHA,"stage":"retired"}
+        job = dict(source,id="b"*32,stage="committed")
+        with patch.object(boot.pathlib.Path, "read_text", side_effect=[json.dumps(source),json.dumps(job)]), patch.object(boot,"verify_live_pin") as check:
+            boot.verify_resume_pins()
+        self.assertEqual(check.call_args_list, [unittest.mock.call("/pin-receipt/receipt.json","retired"),unittest.mock.call("/job-pin-receipt/receipt.json","committed")])
+
     def test_interrupted_operation_requires_exact_acknowledged_receipt(self):
         receipt = {"id":"91eef9208ec9d3bcff1bd011f49694c1", "state":"acknowledged"}
         boot.validate_interrupted_receipt(receipt)
@@ -25,7 +40,7 @@ class LongManifestTests(unittest.TestCase):
         self.assertTrue(any(m["mountPath"] == "/pin-receipt" and m["readOnly"] for m in containers["seed"]["volumeMounts"]))
         for name in ("postgres", "seed", "runner"):
             self.assertTrue(any(m["mountPath"] == "/resume-session" and m["readOnly"] for m in containers[name]["volumeMounts"]))
-        for path in ("/fixture", "/pin-receipt"):
+        for path in ("/fixture", "/pin-receipt", "/job-pin-receipt"):
             self.assertTrue(any(m["mountPath"] == path and m["readOnly"] for m in containers["postgres"]["volumeMounts"]))
         self.assertIn("resume_checkpoint_check.py", config["data"])
 

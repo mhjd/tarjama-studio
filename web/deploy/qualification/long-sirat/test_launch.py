@@ -27,7 +27,7 @@ class LaunchTests(unittest.TestCase):
                 if "--execute" in cmd:
                     self.assertTrue((coord/"workers-enabled").is_file())
                     with (journal/"resume-existing-v2.jsonl").open("a") as f: f.write(json.dumps({"event":"both_available","original_id":"a"*32,"dubbing_id":"b"*32})+"\n")
-            with patch.object(launch.boot,"verify_live_pin"), patch.object(launch.boot,"verify_source"), patch.object(launch.boot,"verify_resources"), patch.object(launch.boot,"verify_interrupted_remote"), patch.object(launch.resume_checkpoint_check,"verify"), patch.object(launch,"run_checked",side_effect=fake_run):
+            with patch.object(launch.boot,"verify_resume_pins"), patch.object(launch.boot,"verify_source"), patch.object(launch.boot,"verify_resources"), patch.object(launch.boot,"verify_interrupted_remote"), patch.object(launch.resume_checkpoint_check,"verify"), patch.object(launch,"run_checked",side_effect=fake_run):
                 launch.main(["--confirmed-window", "--resume-existing-job"], journal, coord)
             self.assertFalse((journal/"long-launch.once").exists())
             self.assertTrue(any("--prepare-existing" in cmd for cmd in calls))
@@ -37,7 +37,7 @@ class LaunchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=pathlib.Path(d); journal=root/"journal"; journal.mkdir(); coord=root/"coord"; coord.mkdir(); (coord/"ready").touch()
             calls=[]
-            with patch.object(launch.boot,"verify_live_pin"), patch.object(launch.boot,"verify_source"), patch.object(launch.boot,"verify_resources"), patch.object(launch.boot,"verify_interrupted_remote"), patch.object(launch.resume_checkpoint_check,"verify",side_effect=ValueError("tampered")), patch.object(launch,"run_checked",side_effect=lambda cmd, lock, monitor_path=None: calls.append(cmd)):
+            with patch.object(launch.boot,"verify_resume_pins"), patch.object(launch.boot,"verify_source"), patch.object(launch.boot,"verify_resources"), patch.object(launch.boot,"verify_interrupted_remote"), patch.object(launch.resume_checkpoint_check,"verify",side_effect=ValueError("tampered")), patch.object(launch,"run_checked",side_effect=lambda cmd, lock, monitor_path=None: calls.append(cmd)):
                 with self.assertRaisesRegex(ValueError,"tampered"):
                     launch.main(["--confirmed-window", "--resume-existing-job"], journal, coord)
             self.assertFalse((coord/"workers-enabled").exists())

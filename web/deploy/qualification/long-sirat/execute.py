@@ -30,7 +30,11 @@ def validate_secret_values(secrets, resume_existing=False):
             new_cookie = value("long-resume-session", "cookie.txt").decode().strip()
             new_csrf = value("long-resume-session", "csrf.txt").decode().strip()
             if not re.fullmatch(r"tarjama_session=[a-f0-9]{64}", new_cookie) or not re.fullmatch(r"[a-f0-9]{32}", new_csrf) or new_cookie == cookie or new_csrf == csrf: raise ValueError()
-        boot.validate_receipt(json.loads(value("long-pin-receipt", "receipt.json")))
+        initial_pin = json.loads(value("long-pin-receipt", "receipt.json"))
+        if resume_existing:
+            boot.validate_pin_pair(initial_pin, json.loads(value("long-job-pin-receipt", "receipt.json")))
+        else:
+            boot.validate_receipt(initial_pin)
         if len(value("long-media-token", "token").strip()) < 32: raise ValueError()
         dsn = urllib.parse.urlsplit(value("long-app", "database-url").decode().strip())
         password = value("long-app", "postgres-password").decode().strip()
@@ -64,7 +68,9 @@ def main():
     ns = json.loads(call(["get", "namespace", a.namespace, "-o", "json"]))
     if ns.get("metadata", {}).get("labels", {}).get("pod-security.kubernetes.io/enforce") != "restricted": raise RuntimeError("namespace must enforce restricted")
     required = {"long-app": {"postgres-password", "database-url", "encryption-key", "oidc-client-secret"}, "long-oidc": {"tls.crt", "tls.key"}, "long-mtls": {"token", "server.crt", "client.crt", "client.key"}, "long-media-token": {"token"}, "long-pin-receipt": {"receipt.json"}, "long-fixture": {"fixture.sql", "identity.json", "cookie.txt", "csrf.txt"}}
-    if a.resume_existing_job: required["long-resume-session"] = {"cookie.txt", "csrf.txt"}
+    if a.resume_existing_job:
+        required["long-resume-session"] = {"cookie.txt", "csrf.txt"}
+        required["long-job-pin-receipt"] = {"receipt.json"}
     secrets = {}
     for name, keys in required.items():
         secret = get("secret", name)

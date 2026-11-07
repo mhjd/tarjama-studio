@@ -23,7 +23,7 @@ class ExecuteTests(unittest.TestCase):
                 return json.dumps({"items":[{"metadata":{"name":name}} for name in names]})
             if kind == "pvc": return '{"status":{"phase":"Bound","capacity":{"storage":"16Gi"}}}'
             if kind == "secret":
-                keys = {"long-app": ["postgres-password","database-url","encryption-key","oidc-client-secret"], "long-oidc":["tls.crt","tls.key"], "long-mtls":["token","server.crt","client.crt","client.key"], "long-media-token":["token"], "long-pin-receipt":["receipt.json"], "long-fixture":["fixture.sql","identity.json","cookie.txt","csrf.txt"], "long-resume-session":["cookie.txt","csrf.txt"]}[args[4]]
+                keys = {"long-app": ["postgres-password","database-url","encryption-key","oidc-client-secret"], "long-oidc":["tls.crt","tls.key"], "long-mtls":["token","server.crt","client.crt","client.key"], "long-media-token":["token"], "long-pin-receipt":["receipt.json"], "long-job-pin-receipt":["receipt.json"], "long-fixture":["fixture.sql","identity.json","cookie.txt","csrf.txt"], "long-resume-session":["cookie.txt","csrf.txt"]}[args[4]]
                 return json.dumps({"immutable": True, "data": dict.fromkeys(keys, "")})
             if kind == "pod":
                 pod = manifest.render("tts-long-abcd1234", resume_existing=self.existing)["items"][2]
@@ -82,12 +82,19 @@ class ExecuteTests(unittest.TestCase):
         with patch.object(manifest, "SQL_SHA", hashlib.sha256(sql).hexdigest()), patch.object(manifest, "IDENTITY_SHA", hashlib.sha256(identity).hexdigest()):
             execute.validate_secret_values(values)
             values["long-resume-session"] = {"cookie.txt":enc(("tarjama_session="+"d"*64).encode()), "csrf.txt":enc(("e"*32).encode())}
+            historical = dict(receipt, stage="retired")
+            job_pin = dict(receipt, id="b"*32)
+            values["long-pin-receipt"]["receipt.json"] = enc(json.dumps(historical).encode())
+            values["long-job-pin-receipt"] = {"receipt.json":enc(json.dumps(job_pin).encode())}
             execute.validate_secret_values(values, resume_existing=True)
+            values["long-job-pin-receipt"]["receipt.json"] = enc(json.dumps(dict(job_pin, id=historical["id"])).encode())
+            with self.assertRaises(ValueError): execute.validate_secret_values(values, resume_existing=True)
+            values["long-job-pin-receipt"]["receipt.json"] = enc(json.dumps(job_pin).encode())
             values["long-resume-session"]["cookie.txt"] = values["long-fixture"]["cookie.txt"]
             with self.assertRaises(ValueError): execute.validate_secret_values(values, resume_existing=True)
             values["long-resume-session"]["cookie.txt"] = enc(("tarjama_session="+"d"*64).encode())
             values["long-fixture"]["csrf.txt"] = enc(b"c"*32)
-            with self.assertRaises(ValueError): execute.validate_secret_values(values)
+            with self.assertRaises(ValueError): execute.validate_secret_values(values, resume_existing=True)
 
     def test_preflight_is_read_only_and_create_does_not_launch(self):
         def run_subprocess(cmd, **kwargs):

@@ -25,15 +25,20 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         raise urllib.error.HTTPError(args[0].full_url, args[1], "redirect refused", args[3], args[4])
 
-def validate_receipt(receipt):
+def validate_receipt(receipt, stage="committed"):
     expected = {"owner": OWNER, "project": PROJECT, "media": MEDIA, "generation": 1, "size": SIZE, "sha256": SHA}
     if not all(receipt.get(k) == v for k, v in expected.items()): raise ValueError("pin receipt identity mismatch")
     if not re.fullmatch(r"[a-f0-9]{32}", receipt.get("id", "")): raise ValueError("invalid pin id")
-    if receipt.get("stage") != "committed": raise ValueError("pin must be committed")
+    if receipt.get("stage") != stage: raise ValueError("unexpected pin stage")
 
-def verify_live_pin():
-    receipt = json.loads(pathlib.Path("/pin-receipt/receipt.json").read_text())
-    validate_receipt(receipt)
+def validate_pin_pair(source, job):
+    validate_receipt(source, "retired")
+    validate_receipt(job, "committed")
+    if source["id"] == job["id"]: raise ValueError("source and job pins must differ")
+
+def verify_live_pin(path="/pin-receipt/receipt.json", stage="committed"):
+    receipt = json.loads(pathlib.Path(path).read_text())
+    validate_receipt(receipt, stage)
     client = ssl.create_default_context(cafile="/run/vps-tts-test-client/server.crt")
     client.load_cert_chain("/run/vps-tts-test-client/client.crt", "/run/vps-tts-test-client/client.key")
     token = pathlib.Path("/run/vps-tts-test-client/token").read_text().strip()
@@ -44,8 +49,15 @@ def verify_live_pin():
         data = response.read(16385)
         if len(data) > 16384: raise SystemExit("pin receipt too large")
         live = json.loads(data)
-    validate_receipt(live)
+    validate_receipt(live, stage)
     if live["id"] != receipt["id"]: raise SystemExit("live pin mismatch")
+
+def verify_resume_pins():
+    source_path, job_path = "/pin-receipt/receipt.json", "/job-pin-receipt/receipt.json"
+    source, job = json.loads(pathlib.Path(source_path).read_text()), json.loads(pathlib.Path(job_path).read_text())
+    validate_pin_pair(source, job)
+    verify_live_pin(source_path, "retired")
+    verify_live_pin(job_path, "committed")
 
 def validate_interrupted_receipt(receipt):
     if receipt.get("id") != "91eef9208ec9d3bcff1bd011f49694c1" or receipt.get("state") != "acknowledged": raise ValueError("interrupted operation not reconciled")
@@ -106,7 +118,8 @@ def main():
     binary_hash = hashlib.sha256(pathlib.Path("/worker/tarjama").read_bytes()).hexdigest()
     if binary_hash != "ee58819e2b2eff175d43fdae07d63704e9e38e71df1e864a84e9e21b6b50a1dc": raise SystemExit("qualification media binary mismatch")
     if len(pathlib.Path("/media-secret/token").read_text().strip()) < 32: raise SystemExit("qualification media token too short")
-    verify_live_pin()
+    if pathlib.Path("/coord/restore-checkpoints.json").exists(): verify_resume_pins()
+    else: verify_live_pin()
     verify_source()
     verify_resources()
     for name in ("checkpoints", "source", "compose", "vad", "render"):

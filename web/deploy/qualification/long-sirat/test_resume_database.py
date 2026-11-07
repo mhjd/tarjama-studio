@@ -32,7 +32,7 @@ class ResumeDatabaseTests(unittest.TestCase):
             out, err = process.communicate(timeout=20)
             return out, err, process.returncode
         try:
-            run("run", "-d", "--name", name, "--pull=never", "--network=none", "--read-only", "--user=10001:10001", "--memory=512m", "--cpus=1", "--pids-limit=128", "--tmpfs=/pg:rw,uid=10001,gid=10001,size=128m", "--tmpfs=/tmp:rw,uid=10001,gid=10001,size=16m", "--tmpfs=/fixture:rw,uid=10001,gid=10001,size=8m", "--tmpfs=/resume-session:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/coord:rw,uid=10001,gid=10001,size=4m", "--tmpfs=/pin-receipt:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/var/run/postgresql:rw,uid=10001,gid=10001,size=16m", "-e", "POSTGRES_USER=qualification", "-e", "POSTGRES_DB=qualification", "-e", "POSTGRES_PASSWORD=synthetic-only", "-e", "PGDATA=/pg/data", PG, "postgres", "-c", "listen_addresses=127.0.0.1")
+            run("run", "-d", "--name", name, "--pull=never", "--network=none", "--read-only", "--user=10001:10001", "--memory=512m", "--cpus=1", "--pids-limit=128", "--tmpfs=/pg:rw,uid=10001,gid=10001,size=128m", "--tmpfs=/tmp:rw,uid=10001,gid=10001,size=16m", "--tmpfs=/fixture:rw,uid=10001,gid=10001,size=8m", "--tmpfs=/resume-session:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/coord:rw,uid=10001,gid=10001,size=4m", "--tmpfs=/pin-receipt:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/job-pin-receipt:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/var/run/postgresql:rw,uid=10001,gid=10001,size=16m", "-e", "POSTGRES_USER=qualification", "-e", "POSTGRES_DB=qualification", "-e", "POSTGRES_PASSWORD=synthetic-only", "-e", "PGDATA=/pg/data", PG, "postgres", "-c", "listen_addresses=127.0.0.1")
             for _ in range(100):
                 if subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0: break
                 time.sleep(.1)
@@ -42,8 +42,11 @@ class ResumeDatabaseTests(unittest.TestCase):
             copy("/tmp/renew_private_session.sql", (HERE/"renew_private_session.sql").read_bytes())
             copy("/resume-session/cookie.txt", ("tarjama_session="+"9"*64+"\n").encode())
             copy("/resume-session/csrf.txt", ("8"*32+"\n").encode())
-            pin = "e"*32
-            copy("/pin-receipt/receipt.json", json.dumps({"id":pin,"stage":"committed","owner":"b8c904f88e9ee1ae6d21bdd19a688368","project":"9576d4fbe4eb7521b2c1f8644d79b944","media":"137c057111f14904aba9086d91713665.mp4","generation":1,"size":315186658,"sha256":"81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa"}).encode())
+            pin = "f"*32
+            source_receipt = {"id":"e"*32,"stage":"retired","owner":"b8c904f88e9ee1ae6d21bdd19a688368","project":"9576d4fbe4eb7521b2c1f8644d79b944","media":"137c057111f14904aba9086d91713665.mp4","generation":1,"size":315186658,"sha256":"81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa"}
+            job_receipt = dict(source_receipt,id=pin,stage="committed")
+            copy("/pin-receipt/receipt.json", json.dumps(source_receipt).encode())
+            copy("/job-pin-receipt/receipt.json", json.dumps(job_receipt).encode())
             sql("CREATE SCHEMA "+SCHEMA)
             dsn="postgres://qualification:synthetic-only@127.0.0.1:5432/qualification?sslmode=disable&search_path="+SCHEMA
             run("run", "--rm", "--pull=never", "--network=container:"+name, "--read-only", "--memory=256m", "--cpus=1", "-e", "DATABASE_URL="+dsn, WEB, "migrate")
@@ -51,6 +54,7 @@ class ResumeDatabaseTests(unittest.TestCase):
             job="955d0ec1fa2ba59703cd6d166046e6af"; original="b"*32; owner="b8c904f88e9ee1ae6d21bdd19a688368"; project="9576d4fbe4eb7521b2c1f8644d79b944"; source="81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa"
             sql(f"INSERT INTO jobs(id,owner_id,project_id,kind,source_version,generation,input,state) VALUES('{original}','{owner}','{project}','export_fr_low',1,1,'{{}}','succeeded'); INSERT INTO dubbing_jobs(id,owner_id,project_id,original_job,source_version,generation,voice_id,quality,recipe,input,state) VALUES('{job}','{owner}','{project}','{original}',1,1,'4482','low','direct-v1','{{}}','queued'); INSERT INTO dubbing_recoveries(job_id,owner_id,project_id,source_version,generation,original_pin,source_sha256,retry_ordinal,retry_phase,retry_token) VALUES('{job}','{owner}','{project}',1,1,'{'d'*32}','{source}',34,'synthesize','{'c'*32}'); INSERT INTO source_pin_operations(key,owner_id,project_id,media,generation,source_version,job_id,state,size,sha256) VALUES('{pin}','{owner}','{project}','137c057111f14904aba9086d91713665.mp4',1,1,'{job}','committed',315186658,'{source}'); INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) SELECT '{job}',n,p,'{{\"acknowledged\":true}}',0,1,1,1 FROM generate_series(0,34) n CROSS JOIN (VALUES('synthesize'),('align')) x(p)")
             sql(f"INSERT INTO dubbing_operations(key,job_id,owner_id,project_id,ordinal,phase,profile,voice_id,remote_id,retired) VALUES('synthetic','{job}','{owner}','{project}',34,'synthesize','tarjama-tts-qwen-v1','4482','91eef9208ec9d3bcff1bd011f49694c1',true)")
+            sql(f"INSERT INTO source_pin_operations(key,owner_id,project_id,media,generation,source_version,job_id,state,size,sha256) VALUES('{'d'*32}','{owner}','{project}','137c057111f14904aba9086d91713665.mp4',1,1,'{job}','retired',315186658,'{source}')")
             before=sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units")
             # Restore an independent synthetic dump, never the administrator's source.
             run("exec", "-e", "PGPASSWORD=synthetic-only", name, "pg_dump", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification", "-Fc", "-n", SCHEMA, "-f", "/tmp/copy.dump")
@@ -64,6 +68,16 @@ class ResumeDatabaseTests(unittest.TestCase):
             self.assertNotEqual(renew().returncode,0)
             self.assertEqual(sql("SELECT to_regclass('qualification_session_renewals') IS NULL").strip(), b"t")
             sql("UPDATE projects SET document=jsonb_set(document,'{version}','1'::jsonb)")
+            for wrong in (dict(source_receipt,stage="committed"),dict(source_receipt,project="a"*32)):
+                copy("/pin-receipt/receipt.json",json.dumps(wrong).encode())
+                self.assertNotEqual(renew().returncode,0)
+                self.assertEqual(sql("SELECT to_regclass('qualification_session_renewals') IS NULL").strip(), b"t")
+            copy("/pin-receipt/receipt.json",json.dumps(source_receipt).encode())
+            for wrong in (dict(job_receipt,id=source_receipt["id"]),dict(job_receipt,stage="retired"),dict(job_receipt,owner="a"*32),dict(job_receipt,generation=2),dict(job_receipt,size=1),dict(job_receipt,sha256="a"*64)):
+                copy("/job-pin-receipt/receipt.json",json.dumps(wrong).encode())
+                self.assertNotEqual(renew().returncode,0)
+                self.assertEqual(sql("SELECT to_regclass('qualification_session_renewals') IS NULL").strip(), b"t")
+            copy("/job-pin-receipt/receipt.json",json.dumps(job_receipt).encode())
             first = renew(); self.assertEqual(first.returncode,0,first.stderr.decode())
             self.assertNotIn(b"9"*64, first.stdout+first.stderr)
             self.assertEqual(renew().returncode,0)
@@ -95,13 +109,13 @@ class ResumeDatabaseTests(unittest.TestCase):
             self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
             run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
             sql("UPDATE dubbing_units SET checkpoint='{\"acknowledged\":true}'::jsonb WHERE ordinal=34 AND phase='align'")
-            copy("/pin-receipt/receipt.json", json.dumps({"id":pin,"stage":"committed"}).encode())
+            copy("/pin-receipt/receipt.json", json.dumps(source_receipt).encode())
             sql("UPDATE dubbing_operations SET retired=false WHERE remote_id='91eef9208ec9d3bcff1bd011f49694c1'")
             _, err, code=seed(); self.assertNotEqual(code,0); self.assertIn(b"restored snapshot validation failed",err)
             self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
             sql("UPDATE dubbing_operations SET retired=true WHERE remote_id='91eef9208ec9d3bcff1bd011f49694c1'")
             run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
-            copy("/pin-receipt/receipt.json", json.dumps({"id":"f"*32,"stage":"committed"}).encode())
+            copy("/job-pin-receipt/receipt.json", json.dumps(dict(job_receipt,id="a"*32)).encode())
             _, err, code=seed(); self.assertNotEqual(code,0); self.assertIn(b"restored snapshot validation failed",err)
             self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
         finally:

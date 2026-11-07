@@ -29,6 +29,8 @@ class LongManifestTests(unittest.TestCase):
         self.assertNotIn("hostNetwork", pod["spec"])
         self.assertEqual(len(pod["spec"]["containers"]), 9)
         containers = {c["name"]: c for c in pod["spec"]["containers"]}
+        dub_env = {item["name"]: item.get("value") for item in containers["dubbing-worker"]["env"]}
+        self.assertEqual(dub_env["TARJAMA_DUBBING_QWEN_PROFILE"], "tarjama-tts-qwen-4cpu-v1")
         self.assertEqual(containers["web"]["image"], "preview.local/atelier/dubbing-web-long@sha256:10894ea2db9936237061e1f385d238541abf066f6a9d0881cc8acc129f29b785")
         for name in ("worker", "dubbing-worker"):
             self.assertEqual(containers[name]["image"], "preview.local/atelier/dubbing-worker-long@sha256:466e6ba306d5343f87a4536cde0b826405d8069a051a0dc8b3ecdfbb5d387eb3")

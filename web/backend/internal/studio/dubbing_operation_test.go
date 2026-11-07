@@ -60,6 +60,24 @@ func TestDubbingRecoveryKeyChangesOnlyInterruptedPhase(t *testing.T) {
 	}
 }
 
+// A second failure cannot be recovered by overwriting migration 018's single
+// retry row: ordinal 34 already has a checkpoint at its first retry key.
+func TestSecondRecoveryMustPreservePriorRetryKey(t *testing.T) {
+	w := DubbingWork{ID: "job", Owner: "owner", ProjectID: "project", Voice: "4482", Quality: "low", Recipe: directDubbingRecipe, Version: 1, Generation: 1, Phase: "synthesize", Ordinal: 34, RecoveryOrdinal: 34, RecoveryPhase: "synthesize", RecoveryToken: strings.Repeat("a", 32)}
+	priorKey, err := dubbingOperationKey(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.RecoveryOrdinal, w.RecoveryToken = 39, strings.Repeat("b", 32)
+	keyAfterOverwrite, err := dubbingOperationKey(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if priorKey == keyAfterOverwrite {
+		t.Fatal("test does not expose loss of first retry key")
+	}
+}
+
 func TestDubbingRejectsDifferentRecoveredInputs(t *testing.T) {
 	data := []byte("ancien")
 	sum := sha256.Sum256(data)

@@ -10,7 +10,7 @@ import manifest
 ARGS = ["execute.py", "--context", "isolated", "--namespace", "tts-long-abcd1234"]
 
 class ExecuteTests(unittest.TestCase):
-    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False; self.env_case = None; self.bad_config = False; self.existing = False; self.alias = False
+    def setUp(self): self.calls = []; self.running = False; self.recreate = False; self.tamper = False; self.old_image = False; self.env_case = None; self.bad_config = False; self.existing = False; self.alias = False; self.db_check = False; self.migration_result = "1"; self.db_tamper = False
     def fake(self, args, input=None, capture=True, **kwargs):
         self.calls.append((args, input))
         if args[:2] == ["get", "namespace"]: return json.dumps({"metadata":{"labels":{"pod-security.kubernetes.io/enforce":"restricted"}}})
@@ -20,12 +20,20 @@ class ExecuteTests(unittest.TestCase):
             kind = args[3]
             if kind in ("pods", "services", "networkpolicies"):
                 names = ({"pods":["long-sirat"], "services":[], "networkpolicies":["long-sirat-only"]}[kind] if self.running else ({"pods":[], "services":[], "networkpolicies":["long-sirat-only"]}[kind] if self.recreate else []))
+                if self.db_check and kind == "pods": names = ["long-db-preflight"]
+                if self.db_check and kind == "networkpolicies": names = ["long-db-preflight-only"]
                 return json.dumps({"items":[{"metadata":{"name":name}} for name in names]})
             if kind == "pvc": return '{"status":{"phase":"Bound","capacity":{"storage":"16Gi"}}}'
             if kind == "secret":
                 keys = {"long-app": ["postgres-password","database-url","encryption-key","oidc-client-secret"], "long-oidc":["tls.crt","tls.key"], "long-mtls":["token","server.crt","client.crt","client.key"], "long-media-token":["token"], "long-pin-receipt":["receipt.json"], "long-job-pin-receipt":["receipt.json"], "long-fixture":["fixture.sql","identity.json","cookie.txt","csrf.txt"], "long-resume-session":["cookie.txt","csrf.txt"]}[args[4]]
                 return json.dumps({"immutable": True, "data": dict.fromkeys(keys, "")})
             if kind == "pod":
+                if self.db_check and args[4] == "long-db-preflight":
+                    spec = manifest.render("tts-long-abcd1234", resume_existing=True)["items"][2]["spec"]
+                    postgres = next(c for c in spec["containers"] if c["name"] == "postgres")
+                    volumes = [v for v in spec["volumes"] if v["name"] in ("db", "pgsocket", "tmp")]
+                    if self.db_tamper: volumes[0]["persistentVolumeClaim"]["claimName"] = "other"
+                    return json.dumps({"metadata":{"name":"long-db-preflight"},"spec":{"securityContext":spec["securityContext"],"containers":[postgres],"volumes":volumes},"status":{"containerStatuses":[{"name":"postgres","state":{"running":{ "startedAt":"2026-11-06T00:00:00Z"}}}]}})
                 pod = manifest.render("tts-long-abcd1234", resume_existing=self.existing)["items"][2]
                 containers = {c["name"]: c for c in pod["spec"]["containers"]}
                 if self.env_case == "omitted_empty": containers["issuer"].pop("env")
@@ -50,8 +58,10 @@ class ExecuteTests(unittest.TestCase):
                 pod["status"] = {"containerStatuses":statuses}
                 return json.dumps(pod)
             if kind == "configmap": return json.dumps(manifest.render("tts-long-abcd1234")["items"][0])
-            if kind == "networkpolicy": return json.dumps(manifest.render("tts-long-abcd1234")["items"][1])
-        if "exec" in args: return ""
+            if kind == "networkpolicy":
+                if self.db_check and args[4] == "long-db-preflight-only": return json.dumps({"spec":{"podSelector":{},"policyTypes":["Ingress","Egress"],"ingress":[],"egress":[]}})
+                return json.dumps(manifest.render("tts-long-abcd1234")["items"][1])
+        if "exec" in args: return self.migration_result if self.db_check and "long-db-preflight" in args else ""
         raise AssertionError(args)
 
     def test_prepare_existing_has_read_only_seed_and_run_passes_mode(self):
@@ -163,6 +173,34 @@ class ExecuteTests(unittest.TestCase):
         kinds = [json.loads(data)["kind"] for args,data in self.calls if args[0] == "create"]
         self.assertEqual(kinds, ["ConfigMap", "NetworkPolicy", "Pod"])
         self.assertFalse(any("exec" in args for args, _ in self.calls))
+
+    def test_memory_preflight_requires_live_copy_migrations(self):
+        from subprocess import CompletedProcess
+        def run_subprocess(cmd, **kwargs):
+            i = cmd.index("--context")
+            return CompletedProcess(cmd, 0, stdout=self.fake(cmd[i+2:], kwargs.get("input")), stderr="")
+        args = ARGS+["--action", "preflight", "--resume-existing-job", "--resume-memory-78", "--migration-db-pod", "long-db-preflight"]
+        with patch.object(sys, "argv", args[:-2]), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+            with self.assertRaises(SystemExit): execute.main()
+        self.assertFalse(self.calls)
+        self.db_check = True
+        with patch.object(sys, "argv", args), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+            execute.main()
+        checks = [a for a,_ in self.calls if "exec" in a]
+        self.assertEqual(len(checks), 1)
+        command = checks[0][-1]
+        self.assertIn("default_transaction_read_only=on", command)
+        for migration in ("019_dubbing_memory_retries.sql", "020_dubbing_memory_wait.sql", "021_dubbing_capacity_wait.sql"):
+            self.assertIn(migration, command)
+        for missing in ("019", "020", "021"):
+            self.migration_result = "0"
+            with self.subTest(missing=missing), patch.object(sys, "argv", args), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+                with self.assertRaisesRegex(RuntimeError, "migrations 019, 020 and 021"):
+                    execute.main()
+        self.migration_result = "1"; self.db_tamper = True
+        with patch.object(sys, "argv", args), patch.object(execute.subprocess, "run", side_effect=run_subprocess), patch.object(execute, "validate_secret_values"):
+            with self.assertRaisesRegex(RuntimeError, "volume differs"):
+                execute.main()
 
     def test_run_requires_window_and_rejects_changed_volume(self):
         def run_subprocess(cmd, **kwargs):

@@ -7,6 +7,7 @@ import time
 import unittest
 import uuid
 import os
+import execute
 
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURE = pathlib.Path("/srv/vps-storage/tts-release-build-20261105/voice-review-20261105/long-sirat-fixture-v2-20261106")
@@ -50,6 +51,12 @@ class ResumeDatabaseTests(unittest.TestCase):
             sql("CREATE SCHEMA "+SCHEMA)
             dsn="postgres://qualification:synthetic-only@127.0.0.1:5432/qualification?sslmode=disable&search_path="+SCHEMA
             run("run", "--rm", "--pull=never", "--network=container:"+name, "--read-only", "--memory=256m", "--cpus=1", "-e", "DATABASE_URL="+dsn, WEB, "migrate")
+            # The preserved v2 image ends at 019; add only the reviewed
+            # subsequent migrations in this throwaway synthetic schema.
+            migrations=HERE.parents[2]/"backend/internal/studio/migrations"
+            for filename in ("020_dubbing_memory_wait.sql","021_dubbing_capacity_wait.sql"):
+                sql((migrations/filename).read_text())
+                sql("INSERT INTO schema_migrations(name) VALUES('"+filename+"')")
             run("exec", "-e", "PGPASSWORD=synthetic-only", "-e", "PGOPTIONS=-c search_path="+SCHEMA, name, "psql", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification", "-f", "/fixture/fixture.sql")
             job="955d0ec1fa2ba59703cd6d166046e6af"; original="b"*32; owner="b8c904f88e9ee1ae6d21bdd19a688368"; project="9576d4fbe4eb7521b2c1f8644d79b944"; source="81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa"
             sql(f"INSERT INTO jobs(id,owner_id,project_id,kind,source_version,generation,input,state) VALUES('{original}','{owner}','{project}','export_fr_low',1,1,'{{}}','succeeded'); INSERT INTO dubbing_jobs(id,owner_id,project_id,original_job,source_version,generation,voice_id,quality,recipe,input,state) VALUES('{job}','{owner}','{project}','{original}',1,1,'4482','low','direct-v1','{{}}','queued'); INSERT INTO dubbing_recoveries(job_id,owner_id,project_id,source_version,generation,original_pin,source_sha256,retry_ordinal,retry_phase,retry_token) VALUES('{job}','{owner}','{project}',1,1,'{'d'*32}','{source}',34,'synthesize','{'c'*32}'); INSERT INTO source_pin_operations(key,owner_id,project_id,media,generation,source_version,job_id,state,size,sha256) VALUES('{pin}','{owner}','{project}','137c057111f14904aba9086d91713665.mp4',1,1,'{job}','committed',315186658,'{source}'); INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) SELECT '{job}',n,p,'{{\"acknowledged\":true}}',0,1,1,1 FROM generate_series(0,34) n CROSS JOIN (VALUES('synthesize'),('align')) x(p)")
@@ -152,6 +159,16 @@ class ResumeDatabaseTests(unittest.TestCase):
             self.assertEqual(len(restored["units"]),78)
             self.assertEqual(restored["memory_retries"][0]["ordinal"],39)
             self.assertEqual(before78,sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units"))
+            self.assertEqual(sql(execute.migration_check_sql()).strip(), b"1")
+            for missing in ("019_dubbing_memory_retries.sql", "020_dubbing_memory_wait.sql", "021_dubbing_capacity_wait.sql"):
+                sql("DELETE FROM schema_migrations WHERE name='"+missing+"'")
+                self.assertEqual(sql(execute.migration_check_sql()).strip(), b"0", missing)
+                run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
+                _, err, code=seed()
+                self.assertNotEqual(code,0,missing)
+                self.assertIn(b"restored snapshot validation failed",err)
+                self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
+                sql("INSERT INTO schema_migrations(name) VALUES('"+missing+"')")
         finally:
             subprocess.run(["docker","rm","-f",name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 

@@ -17,6 +17,29 @@ def quantity_bytes(value):
     units = {None: 1, "Ki": 1024, "Mi": 1024**2, "Gi": 1024**3, "Ti": 1024**4, "K": 1000, "M": 1000**2, "G": 1000**3, "T": 1000**4}
     return int(match.group(1)) * units[match.group(2)]
 
+def verify_migration_db_pod(pod, name):
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name): raise RuntimeError("invalid migration inspection pod")
+    if pod.get("metadata", {}).get("name") != name: raise RuntimeError("migration inspection pod identity differs")
+    spec = pod.get("spec", {})
+    if spec.get("hostNetwork", False) or spec.get("hostPID", False) or spec.get("hostIPC", False) or spec.get("initContainers", []) or spec.get("ephemeralContainers", []): raise RuntimeError("unsafe migration inspection pod")
+    security = spec.get("securityContext", {})
+    if security.get("runAsUser") != 10001 or security.get("runAsNonRoot") is not True or security.get("seccompProfile", {}).get("type") != "RuntimeDefault": raise RuntimeError("unsafe migration inspection identity")
+    containers = spec.get("containers", [])
+    if len(containers) != 1 or containers[0].get("name") != "postgres" or containers[0].get("image") != manifest.POSTGRES or containers[0].get("imagePullPolicy") != "Never": raise RuntimeError("unexpected migration inspection container")
+    c = containers[0]; cs = c.get("securityContext", {})
+    if cs.get("allowPrivilegeEscalation") is not False or cs.get("readOnlyRootFilesystem") is not True or cs.get("capabilities", {}).get("drop") != ["ALL"]: raise RuntimeError("unsafe migration inspection container")
+    if c.get("command") != ["docker-entrypoint.sh", "postgres", "-c", "listen_addresses=127.0.0.1"]: raise RuntimeError("unexpected migration database command")
+    env = {x.get("name"): x for x in c.get("env", [])}
+    if env.get("POSTGRES_USER", {}).get("value") != "qualification" or env.get("POSTGRES_DB", {}).get("value") != "qualification" or env.get("PGDATA", {}).get("value") != "/pg/data" or env.get("POSTGRES_PASSWORD", {}).get("valueFrom", {}).get("secretKeyRef") != {"name":"long-app","key":"postgres-password"}: raise RuntimeError("unexpected migration database settings")
+    volumes = {v.get("name"): v for v in spec.get("volumes", [])}
+    if set(volumes) != {"db", "pgsocket", "tmp"} or volumes.get("db", {}).get("persistentVolumeClaim", {}).get("claimName") != "long-db" or "emptyDir" not in volumes.get("pgsocket", {}) or "emptyDir" not in volumes.get("tmp", {}): raise RuntimeError("migration inspection database volume differs")
+    if not any(m.get("name") == "db" and m.get("mountPath") == "/pg" for m in c.get("volumeMounts", [])): raise RuntimeError("migration database mount missing")
+    statuses = pod.get("status", {}).get("containerStatuses", [])
+    if len(statuses) != 1 or statuses[0].get("name") != "postgres" or not statuses[0].get("state", {}).get("running"): raise RuntimeError("migration inspection database is not running")
+
+def migration_check_sql():
+    return "SELECT CASE WHEN current_database()='qualification' AND current_schema()='" + manifest.SCHEMA + "' AND (SELECT count(*) FROM schema_migrations WHERE name IN ('019_dubbing_memory_retries.sql','020_dubbing_memory_wait.sql','021_dubbing_capacity_wait.sql'))=3 THEN '1' ELSE '0' END"
+
 def verify_runtime_image(entry, reference, expected_config, image_status, inspect_container):
     if image_status.get("id") != expected_config:
         raise RuntimeError("CRI image configuration mismatch: " + reference)
@@ -76,12 +99,15 @@ def main():
     parser.add_argument("--resume-recovered", action="store_true", help="follow an explicitly recovered cancelled job")
     parser.add_argument("--resume-existing-job", action="store_true", help="use only the verified restored 70-checkpoint job")
     parser.add_argument("--resume-memory-78", action="store_true", help="prepare the independently reconciled memory recovery")
+    parser.add_argument("--migration-db-pod", help="running private PostgreSQL inspection pod for memory preflight")
     a = parser.parse_args()
     if a.resume and a.action != "run": parser.error("--resume is valid only for run")
     if a.resume_recovered and not a.resume: parser.error("--resume-recovered requires --resume")
     if a.resume_memory_78 and (not a.resume_existing_job or a.action not in ("preflight", "prepare-existing", "verify-existing", "run")): parser.error("memory resume requires existing-job mode")
     if a.resume_existing_job and (a.resume or a.resume_recovered or a.action not in ("preflight", "prepare-existing", "verify-existing", "run")): parser.error("invalid existing-job mode")
     if a.action == "prepare-existing" and not a.resume_existing_job: parser.error("prepare-existing requires --resume-existing-job")
+    if a.migration_db_pod and not (a.action == "preflight" and a.resume_memory_78): parser.error("migration DB pod is only valid for memory preflight")
+    if a.action == "preflight" and a.resume_memory_78 and not a.migration_db_pod: parser.error("memory preflight requires --migration-db-pod")
     objects = manifest.render(a.namespace, resume_existing=a.resume_existing_job)["items"]
     cmd = ["k3s", "kubectl"] if a.kubectl_backend == "k3s" else ["kubectl"]
     def call(args, input=None, capture=True):
@@ -111,10 +137,20 @@ def main():
         items = json.loads(call(["-n", a.namespace, "get", kind, "-o", "json"])).get("items", [])
         if a.action in ("run", "verify-existing"): allowed = {"pods": {"long-sirat"}, "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
         elif a.action == "recreate": allowed = {"pods": set(), "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
+        elif a.action == "preflight" and a.resume_memory_78: allowed = {a.migration_db_pod} if kind == "pods" else ({"long-db-preflight-only"} if kind == "networkpolicies" else set())
         else: allowed = set()
         if {x["metadata"]["name"] for x in items} != allowed: raise RuntimeError("namespace has unexpected " + kind)
     if a.action in ("preflight", "create", "prepare-existing") and call(["-n", a.namespace, "get", "configmap", "long-sirat-code", "--ignore-not-found", "-o", "name"]).strip():
         raise RuntimeError("qualification configmap already exists")
+    if a.action == "preflight" and a.resume_memory_78:
+        policy = get("networkpolicy", "long-db-preflight-only").get("spec", {})
+        if policy.get("podSelector") != {} or set(policy.get("policyTypes", [])) != {"Ingress", "Egress"} or policy.get("ingress", []) != [] or policy.get("egress", []) != []: raise RuntimeError("migration preflight requires deny-all network policy")
+        verify_migration_db_pod(get("pod", a.migration_db_pod), a.migration_db_pod)
+        sql = migration_check_sql()
+        cmdline = "export PGPASSWORD=\"$POSTGRES_PASSWORD\"; export PGOPTIONS='-c search_path="+manifest.SCHEMA+" -c default_transaction_read_only=on'; exec psql -X -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U qualification -d qualification -c \""+sql+"\""
+        observed = call(["-n", a.namespace, "exec", a.migration_db_pod, "-c", "postgres", "--", "/bin/sh", "-c", cmdline]).strip()
+        if observed != "1": raise RuntimeError("private database migrations 019, 020 and 021 are required")
+        print("PASS_PRIVATE_MIGRATIONS_019_020_021_READ_ONLY", flush=True)
     print("PASS_ADMIN_PRECHECK: isolated namespace, synthetic fixture/DSN consistency and PVC capacities; verify provenance, physical reserves, image IDs and CNI separately.", flush=True)
     if a.action == "preflight": return
     if a.action in ("create", "prepare-existing"):

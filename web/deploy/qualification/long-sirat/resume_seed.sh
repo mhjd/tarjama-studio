@@ -34,6 +34,8 @@ SELECT CASE WHEN current_database()='qualification' AND current_schema()='test_0
  AND NOT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema','test_0854aafda71fef1cbda41f5ae1221908') AND table_schema NOT LIKE 'pg_%')
  AND EXISTS(SELECT 1 FROM schema_migrations WHERE name='018_dubbing_recovery.sql')
  AND EXISTS(SELECT 1 FROM schema_migrations WHERE name='019_dubbing_memory_retries.sql')
+ AND EXISTS(SELECT 1 FROM schema_migrations WHERE name='020_dubbing_memory_wait.sql')
+ AND EXISTS(SELECT 1 FROM schema_migrations WHERE name='021_dubbing_capacity_wait.sql')
  AND (SELECT count(*) FROM users)=1 AND (SELECT count(*) FROM projects)=1
  AND EXISTS(SELECT 1 FROM projects p, fixture f WHERE p.id='9576d4fbe4eb7521b2c1f8644d79b944' AND p.owner_id='b8c904f88e9ee1ae6d21bdd19a688368' AND p.document->'segments'=f.doc->'segments' AND p.document->>'version'='1' AND p.document->>'generation'='1' AND p.document->>'media'='137c057111f14904aba9086d91713665.mp4' AND p.document->'media_identity'->>'sha256'='81eb39de20e5bd422be10f984a70e620f6b59fa12a65191c8243f9f35b8d54fa')
  AND EXISTS(SELECT 1 FROM sessions s, fixture f WHERE s.token_hash=f.old_token AND s.user_id='b8c904f88e9ee1ae6d21bdd19a688368')

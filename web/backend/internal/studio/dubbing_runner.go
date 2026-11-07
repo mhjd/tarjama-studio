@@ -181,6 +181,7 @@ type DubbingWorker struct {
 	Heartbeat        time.Duration
 	Broker           *IsolatedClient
 	Pins             *SourcePinCoordinator
+	CancelByKey      bool
 	VADRoot          string
 	DirectQuarantine string
 	SourceAudio      *brokerSourceAudio
@@ -238,7 +239,7 @@ func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 		if err := w.Store.ReconcileDubbingVADAcks(ctx, w.Broker, w.VADRoot); err != nil {
 			return false, err
 		}
-		if err := w.Store.ReconcileDubbingOperations(ctx, w.Broker); err != nil {
+		if err := w.Store.reconcileDubbingOperations(ctx, w.Broker, w.CancelByKey); err != nil {
 			return false, err
 		}
 		if err := w.Store.ReconcileDubbingAcknowledgements(ctx, w.Broker); err != nil {

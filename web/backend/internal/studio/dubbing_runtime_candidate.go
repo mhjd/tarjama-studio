@@ -14,6 +14,7 @@ type DubbingRuntimeCandidate struct {
 	CheckpointRoot, SourceRoot, ComposeRoot, VADRoot      string
 	RenderInputRoot, QuarantineRoot, AudioDeliveryRoot    string
 	SafePinRetirement                                     bool
+	CancelByKey                                           bool
 	QwenProfile                                           string
 }
 
@@ -40,8 +41,15 @@ func LoadDubbingRuntimeCandidate() (DubbingRuntimeCandidate, error) {
 	default:
 		return DubbingRuntimeCandidate{}, errors.New("Configuration du retrait sécurisé invalide")
 	}
-	if os.Getenv("APP_MODE") == "production" && (cfg.QwenProfile == "" || !cfg.SafePinRetirement) {
-		return DubbingRuntimeCandidate{}, errors.New("Le profil vocal et le retrait sécurisé doivent être configurés explicitement")
+	switch os.Getenv("TARJAMA_DUBBING_CANCEL_BY_KEY") {
+	case "", "0":
+	case "1":
+		cfg.CancelByKey = true
+	default:
+		return DubbingRuntimeCandidate{}, errors.New("Configuration de la tombe de doublage invalide")
+	}
+	if os.Getenv("APP_MODE") == "production" && (cfg.QwenProfile == "" || !cfg.SafePinRetirement || !cfg.CancelByKey) {
+		return DubbingRuntimeCandidate{}, errors.New("Le profil vocal, le retrait sécurisé et la tombe de doublage doivent être configurés explicitement")
 	}
 	if (cfg.Address == "") == (cfg.Socket == "") {
 		return DubbingRuntimeCandidate{}, errors.New("Adresse de doublage invalide")
@@ -100,5 +108,5 @@ func newDubbingWorkerCandidateWithClient(s *Store, cfg DubbingRuntimeCandidate, 
 	compose := &brokerComposeAudio{Store: s, Client: client, Root: cfg.ComposeRoot, AudioDeliveryRoot: cfg.AudioDeliveryRoot}
 	models := &BrokerDubbingExecutor{Operations: s, Client: client, Root: cfg.CheckpointRoot, LoadCheckpoint: s.LoadDubbingCheckpoint, QwenProfile: cfg.QwenProfile}
 	renderer := &brokerDirectRenderer{Store: s, Client: client, Source: source, VAD: vad, ComposeRoot: cfg.ComposeRoot, CheckpointRoot: cfg.CheckpointRoot, OutputRoot: cfg.RenderInputRoot, Quarantine: cfg.QuarantineRoot, AudioDeliveryRoot: cfg.AudioDeliveryRoot}
-	return &DubbingWorker{Store: s, Broker: client, Pins: pins, SourceAudio: source, ComposeAudio: compose, VADRoot: cfg.VADRoot, DirectQuarantine: cfg.QuarantineRoot, Executor: DubbingExecutorRouter{Models: pinnedDubbingModels{Pins: pins, Models: models}, Media: PinnedDubbingExecutor{Pins: pins, Renderer: renderer}}}
+	return &DubbingWorker{Store: s, Broker: client, Pins: pins, CancelByKey: cfg.CancelByKey, SourceAudio: source, ComposeAudio: compose, VADRoot: cfg.VADRoot, DirectQuarantine: cfg.QuarantineRoot, Executor: DubbingExecutorRouter{Models: pinnedDubbingModels{Pins: pins, Models: models}, Media: PinnedDubbingExecutor{Pins: pins, Renderer: renderer}}}
 }

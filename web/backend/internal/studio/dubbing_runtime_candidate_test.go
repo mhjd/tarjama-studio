@@ -39,6 +39,10 @@ func TestDubbingCandidateWiresSamePrivateClient(t *testing.T) {
 	if !newDubbingWorkerCandidateWithClient(s, cfg, client).Pins.SafeRetirement {
 		t.Fatal("safe pin option not wired")
 	}
+	cfg.CancelByKey = true
+	if !newDubbingWorkerCandidateWithClient(s, cfg, client).CancelByKey {
+		t.Fatal("key fence option not wired")
+	}
 	if w.Broker != client || w.ComposeAudio.Client != client || w.Pins.Client != client {
 		t.Fatal("reconciliation client differs")
 	}
@@ -115,6 +119,14 @@ func TestDubbingRuntimeRequiresExplicitCompleteConfiguration(t *testing.T) {
 		t.Fatal("production accepted unsafe retirement")
 	}
 	t.Setenv("TARJAMA_DUBBING_SAFE_PIN_RETIREMENT", "1")
+	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
+		t.Fatal("production accepted missing key fence")
+	}
+	t.Setenv("TARJAMA_DUBBING_CANCEL_BY_KEY", "bad")
+	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
+		t.Fatal("invalid key fence option accepted")
+	}
+	t.Setenv("TARJAMA_DUBBING_CANCEL_BY_KEY", "1")
 	if _, err := LoadDubbingRuntimeCandidate(); err != nil {
 		t.Fatal("explicit production settings rejected", err)
 	}

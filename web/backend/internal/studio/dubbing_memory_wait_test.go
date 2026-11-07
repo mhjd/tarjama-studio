@@ -531,3 +531,48 @@ func TestCheckpointAck503DoesNotRepeatTake(t *testing.T) {
 		t.Fatalf("checkpoint %d %s %v", n, label, err)
 	}
 }
+
+func TestDubbingWorkerFencesCancelled503BeforeOtherJob(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	owner, p, job := enqueueSyntheticDubbing(t, s)
+	creates, fences := 0, 0
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/jobs":
+			creates++
+			http.Error(out, "admission unavailable", 503)
+		case "/v1/jobs/cancel-by-key":
+			fences++
+			var body struct {
+				Key string `json:"key"`
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil || !dubbingBrokerKeyPattern.MatchString(body.Key) {
+				t.Error("invalid fence key")
+			}
+			json.NewEncoder(out).Encode(map[string]string{"fence": "closed"})
+		default:
+			http.Error(out, "unexpected", 500)
+		}
+	}))
+	defer server.Close()
+	client := &IsolatedClient{URL: server.URL, Token: "synthetic", HTTP: server.Client()}
+	executor := &BrokerDubbingExecutor{Operations: s, Client: client, Root: t.TempDir()}
+	worker := &DubbingWorker{Store: s, Broker: client, Executor: executor, CancelByKey: true}
+	if worked, err := worker.Once(ctx); err != nil || !worked || creates != 1 {
+		t.Fatalf("actual broker executor: %v %v %d", worked, err, creates)
+	}
+	if err := s.CancelDubbing(ctx, owner, p.ID, job); err != nil {
+		t.Fatal(err)
+	}
+	_, _, next := enqueueSyntheticDubbing(t, s)
+	observed := &observingAdmissionExecutor{}
+	worker.Executor = observed
+	if worked, err := worker.Once(ctx); err != nil || !worked || observed.seen != next || fences != 1 || creates != 1 {
+		t.Fatalf("fence/next job: %v %v %s %d %d", worked, err, observed.seen, fences, creates)
+	}
+	var retired, marked bool
+	if err := s.DB.QueryRow(ctx, `SELECT retired,cancel_requested FROM dubbing_operations WHERE job_id=$1`, job).Scan(&retired, &marked); err != nil || !retired || !marked {
+		t.Fatalf("fence not durable: %v %v %v", retired, marked, err)
+	}
+}

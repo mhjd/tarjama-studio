@@ -20,7 +20,8 @@ def main():
     fd = os.open(a.source, os.O_RDONLY | os.O_NOFOLLOW)
     try:
         before = os.fstat(fd)
-        if not 0 < before.st_size <= 16 * 1024**3: raise ValueError("invalid source size")
+        # The application and the original-export service accept at most 1 GiB.
+        if not 0 < before.st_size <= 1024**3: raise ValueError("source exceeds application limit of 1 GiB")
         h = hashlib.sha256()
         with os.fdopen(fd, "rb", closefd=False) as stream:
             for chunk in iter(lambda: stream.read(1024*1024), b""): h.update(chunk)

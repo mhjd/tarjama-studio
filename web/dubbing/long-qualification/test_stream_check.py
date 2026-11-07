@@ -26,6 +26,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b"synthetic-test-data" * 4096)
 
 class StreamTests(unittest.TestCase):
+    def test_stream_timing_reports_start_duration_and_end_without_inventing_missing_values(self):
+        timing = check.stream_timing({"video": {"start_time": "0.083438", "duration": "7200.25"}, "audio": {"start_time": "0", "duration": "7200.0"}})
+        self.assertEqual(timing["video_minus_audio_start_seconds"], 0.083438)
+        self.assertEqual(timing["video_minus_audio_duration_seconds"], 0.25)
+        self.assertEqual(timing["video_minus_audio_end_seconds"], 0.333438)
+        missing = check.stream_timing({"video": {"start_time": "nan", "duration": "N/A"}, "audio": {"start_time": "0", "duration": "2"}})
+        self.assertTrue(all(value is None for value in missing.values()))
+
     def test_restrict_url_and_cookie(self):
         with self.assertRaises(ValueError): check.checked_url("http://example.com/api/projects/" + "a"*32 + "/exports/" + "b"*32)
         with self.assertRaises(ValueError): check.checked_url("http://127.0.0.1:80/anything")

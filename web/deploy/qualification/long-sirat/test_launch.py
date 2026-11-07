@@ -13,6 +13,11 @@ from unittest.mock import patch
 import launch
 
 class LaunchTests(unittest.TestCase):
+    def test_qualification_deadline_is_bounded(self):
+        self.assertEqual(launch.qualification_deadline("172800"), "172800")
+        for value in ("0", "172801", "-1", "garbage", "1.5"):
+            with self.assertRaises(SystemExit): launch.qualification_deadline(value)
+
     def test_lock_is_held_by_child_after_parent_closes_descriptor(self):
         with tempfile.TemporaryDirectory() as d:
             path = pathlib.Path(d)/"lock"

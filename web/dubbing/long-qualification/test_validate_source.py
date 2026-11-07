@@ -9,6 +9,17 @@ import unittest
 SCRIPT = pathlib.Path(__file__).with_name("validate_source.py")
 
 class SourceTests(unittest.TestCase):
+    def test_rejects_over_limit_before_reading_sparse_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            source = root / "source.mp4"
+            with source.open("wb") as f: f.truncate(1024**3 + 1)
+            segments = root / "segments.json"; segments.write_text("{}")
+            result = subprocess.run([sys.executable, str(SCRIPT), "--source", str(source), "--segments", str(segments), "--expected-sha256", "a"*64, "--duration-ms", "7200000", "--output", str(root/"report.json")], capture_output=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"1 GiB", result.stderr)
+            self.assertFalse((root/"report.json").exists())
+
     def test_valid_copy_and_overlapping_segments_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)

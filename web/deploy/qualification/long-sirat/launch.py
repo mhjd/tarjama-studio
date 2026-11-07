@@ -14,6 +14,11 @@ import boot
 PROJECT = "9576d4fbe4eb7521b2c1f8644d79b944"
 SCHEMA = "test_0854aafda71fef1cbda41f5ae1221908"
 
+def qualification_deadline(value):
+    if not re.fullmatch(r"[0-9]{1,6}", value) or not 0 < int(value) <= 172800:
+        raise SystemExit("qualification deadline must be 1–172800 seconds")
+    return value
+
 def run_checked(command, lock, monitor_path=None):
     if monitor_path is not None:
         boot.verify_reserve(monitor_path)
@@ -60,7 +65,8 @@ def main(argv=None, journal=pathlib.Path("/journal"), coord=pathlib.Path("/coord
             with os.fdopen(fd) as src:
                 if json.load(src) != expected: raise SystemExit("launch marker differs")
         base = "http://127.0.0.1:18100"
-        scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", str(journal / "scenario.jsonl"), "--deadline-seconds", "36000"]
+        deadline = qualification_deadline(os.environ.get("TARJAMA_QUALIFICATION_DEADLINE_SECONDS", "36000"))
+        scenario = ["python3", "/code/run_scenario.py", "--api-base", base, "--fixture-dir", "/fixture", "--events", str(journal / "scenario.jsonl"), "--deadline-seconds", deadline]
         if resume: scenario.append("--resume")
         if "--resume-recovered" in argv: scenario.append("--resume-recovered")
         run_checked(scenario, lock)

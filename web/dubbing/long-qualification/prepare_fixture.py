@@ -36,7 +36,7 @@ def main():
     if not isinstance(segments, list) or len(segments) != report.get("segments_count") or not segments: raise ValueError("segments invalid")
     source_sha = report.get("source_sha256", "")
     size, duration = report.get("source_bytes"), report.get("declared_duration_ms")
-    if not re.fullmatch(r"[a-f0-9]{64}", source_sha) or type(size) is not int or not 0 < size <= 16*1024**3 or type(duration) is not int or not 0 < duration <= 7200000: raise ValueError("source report invalid")
+    if not re.fullmatch(r"[a-f0-9]{64}", source_sha) or type(size) is not int or not 0 < size <= 1024**3 or type(duration) is not int or not 0 < duration <= 7200000: raise ValueError("source report invalid")
     owner, project, token, csrf = (secrets.token_hex(16), secrets.token_hex(16), secrets.token_hex(32), secrets.token_hex(16))
     # Only text/timing fields and stable segment IDs enter the new project;
     # original project/account identifiers are not copied.
@@ -52,7 +52,7 @@ DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM users) OR EXISTS (SELECT 1 FROM projects) OR EXISTS (SELECT 1 FROM jobs) THEN RAISE EXCEPTION 'schema must be empty'; END IF;
 END $$;
 INSERT INTO users(id,issuer,subject) VALUES ('{owner}','qualification-private','{owner}');
-INSERT INTO sessions(token_hash,user_id,csrf,expires_at) VALUES ('{token_hash}','{owner}','{csrf}',now()+interval '24 hours');
+INSERT INTO sessions(token_hash,user_id,csrf,expires_at) VALUES ('{token_hash}','{owner}','{csrf}',now()+interval '72 hours');
 INSERT INTO projects(id,owner_id,document) VALUES ('{project}','{owner}',convert_from(decode('{payload}','base64'),'UTF8')::jsonb);
 COMMIT;
 '''

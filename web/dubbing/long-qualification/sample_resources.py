@@ -44,7 +44,7 @@ def main():
     p.add_argument("--duration-seconds", type=int, required=True)
     p.add_argument("--interval-seconds", type=int, default=5)
     a = p.parse_args()
-    if not 0 < a.duration_seconds <= 43200 or not 1 <= a.interval_seconds <= 60: p.error("invalid sampling interval or duration")
+    if not 0 < a.duration_seconds <= 172800 or not 1 <= a.interval_seconds <= 60: p.error("invalid sampling interval or duration")
     try: targets = [target(value) for value in a.target]
     except (ValueError, OSError) as e: p.error(str(e))
     if len({name for name, _ in targets}) != len(targets): p.error("duplicate target label")

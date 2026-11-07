@@ -84,7 +84,7 @@ func TestCancelledTakeAuditThirtyFourCompletedPairs(t *testing.T) {
 	root := t.TempDir()
 	pin := strings.Repeat("a", 32)
 	w := DubbingWork{ID: "job", Owner: "owner", ProjectID: "project", Version: 1, Generation: 1, Voice: "4482", Quality: "low", Recipe: directDubbingRecipe}
-	for i := 0; i < 35; i++ {
+	for i := 0; i < 36; i++ {
 		w.Paragraphs = append(w.Paragraphs, DubbingParagraph{Start: int64(i) * 4000, End: int64(i+1) * 4000, Text: "Bonjour."})
 	}
 	var rows []recoveryCheckpoint
@@ -116,6 +116,37 @@ func TestCancelledTakeAuditThirtyFourCompletedPairs(t *testing.T) {
 	got, err := auditCancelledTakes(w, pin, root, rows)
 	if err != nil || got.Synthesized != 34 || got.Aligned != 34 || got.NextOrdinal != 34 || got.NextPhase != "synthesize" {
 		t.Fatal(got, err)
+	}
+	for _, phase := range []string{"synthesize", "align"} {
+		prev := w
+		prev.Ordinal, prev.Phase = 34, phase
+		key, err := dubbingOperationKey(prev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(root, key)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		name, data := "audio.wav", []byte("new synthetic audio")
+		if phase == "align" {
+			name, data = "alignment.json", []byte(`{"words":[{"word":"Bonjour","start":0.1,"end":0.8}]}`)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		rows = append(rows, recoveryCheckpoint{Ordinal: 34, Phase: phase, Checkpoint: DubbingCheckpoint{ArtifactSHA256: hex.EncodeToString(sum[:]), SourcePinID: pin, AudioMS: 1000, SourceMS: 4000, TextChars: 8}})
+		got, err = auditCancelledTakes(w, pin, root, rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if phase == "synthesize" && (got.Synthesized != 35 || got.Aligned != 34 || got.NextOrdinal != 34 || got.NextPhase != "align") {
+			t.Fatal("69 checkpoints", got)
+		}
+		if phase == "align" && (got.Synthesized != 35 || got.Aligned != 35 || got.NextOrdinal != 35 || got.NextPhase != "synthesize") {
+			t.Fatal("70 checkpoints", got)
+		}
 	}
 }
 

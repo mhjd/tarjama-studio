@@ -29,7 +29,7 @@ def main():
     if a.resume_recovered and not a.resume: p.error("--resume-recovered requires --resume")
     api = urllib.parse.urlsplit(a.api_base)
     if api.scheme != "http" or api.hostname != "127.0.0.1" or api.port is None or api.path not in ("", "/") or api.query or api.fragment or api.username or api.password: p.error("loopback API required")
-    if not 0 < a.deadline_seconds <= 43200: p.error("deadline must be at most 12 hours")
+    if not 0 < a.deadline_seconds <= 172800: p.error("deadline must be at most 48 hours")
     if not 1 <= a.poll_seconds <= 60: p.error("poll interval must be 1–60 seconds")
     root = pathlib.Path(a.fixture_dir)
     identity = json.loads((root / "identity.json").read_text())

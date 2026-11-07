@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import http.server
 import json
+import math
 import os
 import pathlib
 import re
@@ -59,6 +60,23 @@ def proc_rss(pid):
     except (FileNotFoundError, ProcessLookupError):
         pass
     return 0
+
+def stream_timing(streams):
+    """Report observed stream boundaries; missing metadata is not zero."""
+    def number(stream, field):
+        try:
+            value = float(stream[field])
+            return value if math.isfinite(value) else None
+        except (KeyError, TypeError, ValueError):
+            return None
+    video, audio = streams.get("video", {}), streams.get("audio", {})
+    vs, vd = number(video, "start_time"), number(video, "duration")
+    aus, ad = number(audio, "start_time"), number(audio, "duration")
+    return {
+        "video_minus_audio_start_seconds": round(vs-aus, 6) if vs is not None and aus is not None else None,
+        "video_minus_audio_duration_seconds": round(vd-ad, 6) if vd is not None and ad is not None else None,
+        "video_minus_audio_end_seconds": round((vs+vd)-(aus+ad), 6) if None not in (vs, vd, aus, ad) else None,
+    }
 
 def check_video(url, cookie, disk_path, max_bytes, deadline_seconds=14400):
     # ffmpeg needs random access for MP4 files whose index is at the end. A
@@ -147,11 +165,7 @@ def check_video(url, cookie, disk_path, max_bytes, deadline_seconds=14400):
             if not {"video", "audio"}.issubset(kinds): raise ValueError("audio or video stream missing")
             after_cpu = resource.getrusage(resource.RUSAGE_CHILDREN)
             streams = {s.get("codec_type"): s for s in info["streams"] if s.get("codec_type") in ("audio", "video")}
-            try:
-                offset = round(float(streams["video"]["start_time"]) - float(streams["audio"]["start_time"]), 6)
-            except (KeyError, ValueError, TypeError):
-                offset = None
-            return {"bytes": size, "sha256": digest.hexdigest(), "elapsed_seconds": round(time.monotonic()-begin, 3), "child_user_cpu_seconds": round(after_cpu.ru_utime-before_cpu.ru_utime, 3), "child_system_cpu_seconds": round(after_cpu.ru_stime-before_cpu.ru_stime, 3), "samples": samples, "video_minus_audio_start_seconds": offset, "metadata": info}
+            return {"bytes": size, "sha256": digest.hexdigest(), "elapsed_seconds": round(time.monotonic()-begin, 3), "child_user_cpu_seconds": round(after_cpu.ru_utime-before_cpu.ru_utime, 3), "child_system_cpu_seconds": round(after_cpu.ru_stime-before_cpu.ru_stime, 3), "samples": samples, **stream_timing(streams), "metadata": info}
         finally:
             stop.set()
             if "monitor" in locals(): monitor.join(timeout=2)

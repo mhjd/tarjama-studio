@@ -18,7 +18,7 @@
   },
   "limits": {
     "duration_ms_max": 7200000,
-    "source_bytes_max": 17179869184,
+    "source_bytes_max": 1073741824,
     "mp4_output_bytes_max_per_file": 8589934592,
     "voice_flac_bytes_max": 805306368,
     "qualification_profile_not_production": true

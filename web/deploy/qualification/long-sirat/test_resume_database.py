@@ -9,6 +9,7 @@ import uuid
 import os
 import execute
 import exit1_gate
+import prepare_exit1_admin
 
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURE = pathlib.Path("/srv/vps-storage/tts-release-build-20261105/voice-review-20261105/long-sirat-fixture-v2-20261106")
@@ -185,12 +186,20 @@ class ResumeDatabaseTests(unittest.TestCase):
                 self.assertIn(b"restored snapshot validation failed",err)
                 self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
                 sql("INSERT INTO schema_migrations(name) VALUES('"+missing+"')")
-            # Independently exercise the 142-checkpoint exit1 continuation.
-            for filename in ("022_dubbing_qwen_failure_diagnostics.sql", "023_dubbing_exit1_private_retry.sql"):
-                sql((migrations/filename).read_text())
-                sql("INSERT INTO schema_migrations(name) VALUES('"+filename+"')")
+            # Apply only reviewed migrations on this disposable copy.
+            with self.assertRaises(subprocess.CalledProcessError): sql(prepare_exit1_admin.migration_sql())
+            self.assertEqual(sql("SELECT to_regclass('dubbing_qwen_failure_diagnostics') IS NULL").strip(),b"t")
+            sql(f"INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) SELECT '{job}',n,p,'{{\"acknowledged\":true}}',0,1,1,1 FROM generate_series(39,70) n CROSS JOIN (VALUES('synthesize'),('align')) x(p); UPDATE dubbing_jobs SET input=jsonb_build_object('paragraphs',(SELECT jsonb_agg('{{}}'::jsonb) FROM generate_series(1,91))) WHERE id='{job}'")
+            checkpoint_hash=sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units")
+            try: sql(prepare_exit1_admin.migration_sql()); sql(prepare_exit1_admin.migration_sql())
+            except subprocess.CalledProcessError as exc: self.fail(exc.stderr.decode())
+            self.assertEqual(checkpoint_hash,sql("SELECT md5(string_agg(ordinal::text||phase||checkpoint::text,',' ORDER BY ordinal,phase)) FROM dubbing_units"))
+            for missing in ("022_dubbing_qwen_failure_diagnostics.sql", "023_dubbing_exit1_private_retry.sql"):
+                sql("DELETE FROM schema_migrations WHERE name='"+missing+"'")
+                with self.assertRaises(subprocess.CalledProcessError): sql(prepare_exit1_admin.migration_sql())
+                sql("INSERT INTO schema_migrations(name) VALUES('"+missing+"')")
             final_pin = "1"*32
-            sql(f"UPDATE source_pin_operations SET state='retired' WHERE key='{new_pin}'; INSERT INTO source_pin_operations(key,owner_id,project_id,media,generation,source_version,job_id,state,size,sha256) VALUES('{final_pin}','{owner}','{project}','137c057111f14904aba9086d91713665.mp4',1,1,'{job}','committed',315186658,'{source}'); INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) SELECT '{job}',n,p,'{{\"acknowledged\":true}}',0,1,1,1 FROM generate_series(39,70) n CROSS JOIN (VALUES('synthesize'),('align')) x(p); UPDATE dubbing_jobs SET input=jsonb_build_object('paragraphs',(SELECT jsonb_agg('{{}}'::jsonb) FROM generate_series(1,91))) WHERE id='{job}'; INSERT INTO dubbing_exit1_private_retries(job_id,ordinal,phase,retry_token,old_key,remote_id,pin_id,reason) VALUES('{job}',71,'synthesize','{'2'*32}','old-exit1','{'3'*32}','{final_pin}','exit_code_1_operator_attested')")
+            sql(f"UPDATE source_pin_operations SET state='retired' WHERE key='{new_pin}'; INSERT INTO source_pin_operations(key,owner_id,project_id,media,generation,source_version,job_id,state,size,sha256) VALUES('{final_pin}','{owner}','{project}','137c057111f14904aba9086d91713665.mp4',1,1,'{job}','committed',315186658,'{source}'); INSERT INTO dubbing_exit1_private_retries(job_id,ordinal,phase,retry_token,old_key,remote_id,pin_id,reason) VALUES('{job}',71,'synthesize','{'2'*32}','old-exit1','{'3'*32}','{final_pin}','exit_code_1_operator_attested')")
             copy("/exit1/retry-token",("2"*32+"\n").encode())
             copy("/exit1/pin-id",(final_pin+"\n").encode())
             self.assertEqual(sql(exit1_gate.db_check_sql()).strip(),b"prepared", sql("SELECT (SELECT count(*) FROM dubbing_units), (SELECT count(*) FROM dubbing_units WHERE checkpoint->>'acknowledged'='true'), (SELECT state||':'||lease||':'||(lease_until IS NULL)::text FROM dubbing_jobs), (SELECT count(*) FROM source_pin_operations WHERE state='committed'), (SELECT count(*) FROM dubbing_exit1_private_retries), (SELECT count(*) FROM schema_migrations WHERE name LIKE '02%'), (SELECT count(*) FROM users), (SELECT count(*) FROM projects), (SELECT count(*) FROM dubbing_jobs)").decode())

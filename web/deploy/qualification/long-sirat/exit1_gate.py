@@ -31,6 +31,10 @@ def contains(actual,expected):
     if isinstance(expected,list): return isinstance(actual,list) and len(actual)==len(expected) and all(contains(a,b) for a,b in zip(actual,expected))
     return actual==expected
 
+def verify_policy(actual, expected):
+    if actual.get('podSelector') != {} or set(actual.get('policyTypes', [])) != {'Ingress','Egress'} or actual.get('ingress', []) != [] or actual.get('egress', []) != expected['egress']:
+        raise ValueError('recovery network policy differs')
+
 def verify_pod(pod,expected):
     actual=pod.get('spec',{}); exp=expected['spec']
     if any(actual.get(k,False) for k in ('hostNetwork','hostPID','hostIPC','shareProcessNamespace')) or actual.get('automountServiceAccountToken') is not False or actual.get('initContainers',[]) or actual.get('ephemeralContainers',[]): raise ValueError('unsafe recovery pod')
@@ -59,7 +63,7 @@ def main():
     namespace=json.loads(subprocess.check_output(['k3s','kubectl','--context',args.context,'get','namespace',args.namespace,'-o','json'],text=True))
     if namespace.get('metadata',{}).get('labels',{}).get('pod-security.kubernetes.io/enforce')!='restricted': raise ValueError('namespace is not restricted')
     if get('configmap','long-exit1-code').get('immutable') is not True or get('configmap','long-exit1-code').get('data')!=config['data']: raise ValueError('recovery code differs')
-    if not contains(get('networkpolicy','long-exit1-only').get('spec'),policy['spec']): raise ValueError('recovery network policy differs')
+    verify_policy(get('networkpolicy','long-exit1-only').get('spec',{}),policy['spec'])
     for name,keys in (('long-app',{'database-url','encryption-key','postgres-password'}),('long-mtls',{'token','server.crt','client.crt','client.key'}),('long-exit1-recovery',{'retry-token','pin-id'})):
         secret=get('secret',name)
         if name!='long-mtls' and secret.get('immutable') is not True: raise ValueError('recovery secret is mutable')

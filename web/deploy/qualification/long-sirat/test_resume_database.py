@@ -8,6 +8,7 @@ import unittest
 import uuid
 import os
 import execute
+import exit1_gate
 
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURE = pathlib.Path("/srv/vps-storage/tts-release-build-20261105/voice-review-20261105/long-sirat-fixture-v2-20261106")
@@ -33,7 +34,7 @@ class ResumeDatabaseTests(unittest.TestCase):
             out, err = process.communicate(timeout=20)
             return out, err, process.returncode
         try:
-            run("run", "-d", "--name", name, "--pull=never", "--network=none", "--read-only", "--user=10001:10001", "--memory=512m", "--cpus=1", "--pids-limit=128", "--tmpfs=/pg:rw,uid=10001,gid=10001,size=128m", "--tmpfs=/tmp:rw,uid=10001,gid=10001,size=16m", "--tmpfs=/fixture:rw,uid=10001,gid=10001,size=8m", "--tmpfs=/resume-session:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/coord:rw,uid=10001,gid=10001,size=4m", "--tmpfs=/pin-receipt:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/job-pin-receipt:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/var/run/postgresql:rw,uid=10001,gid=10001,size=16m", "-e", "POSTGRES_USER=qualification", "-e", "POSTGRES_DB=qualification", "-e", "POSTGRES_PASSWORD=synthetic-only", "-e", "PGDATA=/pg/data", PG, "postgres", "-c", "listen_addresses=127.0.0.1")
+            run("run", "-d", "--name", name, "--pull=never", "--network=none", "--read-only", "--user=10001:10001", "--memory=512m", "--cpus=1", "--pids-limit=128", "--tmpfs=/pg:rw,uid=10001,gid=10001,size=128m", "--tmpfs=/tmp:rw,uid=10001,gid=10001,size=16m", "--tmpfs=/fixture:rw,uid=10001,gid=10001,size=8m", "--tmpfs=/resume-session:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/coord:rw,uid=10001,gid=10001,size=4m", "--tmpfs=/exit1:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/pin-receipt:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/job-pin-receipt:rw,uid=10001,gid=10001,size=1m", "--tmpfs=/var/run/postgresql:rw,uid=10001,gid=10001,size=16m", "-e", "POSTGRES_USER=qualification", "-e", "POSTGRES_DB=qualification", "-e", "POSTGRES_PASSWORD=synthetic-only", "-e", "PGDATA=/pg/data", PG, "postgres", "-c", "listen_addresses=127.0.0.1")
             for _ in range(100):
                 if subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "qualification", "-d", "qualification"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0: break
                 time.sleep(.1)
@@ -184,6 +185,57 @@ class ResumeDatabaseTests(unittest.TestCase):
                 self.assertIn(b"restored snapshot validation failed",err)
                 self.assertNotEqual(subprocess.run(["docker","exec",name,"test","-e","/coord/seeded"]).returncode,0)
                 sql("INSERT INTO schema_migrations(name) VALUES('"+missing+"')")
+            # Independently exercise the 142-checkpoint exit1 continuation.
+            for filename in ("022_dubbing_qwen_failure_diagnostics.sql", "023_dubbing_exit1_private_retry.sql"):
+                sql((migrations/filename).read_text())
+                sql("INSERT INTO schema_migrations(name) VALUES('"+filename+"')")
+            final_pin = "1"*32
+            sql(f"UPDATE source_pin_operations SET state='retired' WHERE key='{new_pin}'; INSERT INTO source_pin_operations(key,owner_id,project_id,media,generation,source_version,job_id,state,size,sha256) VALUES('{final_pin}','{owner}','{project}','137c057111f14904aba9086d91713665.mp4',1,1,'{job}','committed',315186658,'{source}'); INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) SELECT '{job}',n,p,'{{\"acknowledged\":true}}',0,1,1,1 FROM generate_series(39,70) n CROSS JOIN (VALUES('synthesize'),('align')) x(p); UPDATE dubbing_jobs SET input=jsonb_build_object('paragraphs',(SELECT jsonb_agg('{{}}'::jsonb) FROM generate_series(1,91))) WHERE id='{job}'; INSERT INTO dubbing_exit1_private_retries(job_id,ordinal,phase,retry_token,old_key,remote_id,pin_id,reason) VALUES('{job}',71,'synthesize','{'2'*32}','old-exit1','{'3'*32}','{final_pin}','exit_code_1_operator_attested')")
+            copy("/exit1/retry-token",("2"*32+"\n").encode())
+            copy("/exit1/pin-id",(final_pin+"\n").encode())
+            self.assertEqual(sql(exit1_gate.db_check_sql()).strip(),b"prepared", sql("SELECT (SELECT count(*) FROM dubbing_units), (SELECT count(*) FROM dubbing_units WHERE checkpoint->>'acknowledged'='true'), (SELECT state||':'||lease||':'||(lease_until IS NULL)::text FROM dubbing_jobs), (SELECT count(*) FROM source_pin_operations WHERE state='committed'), (SELECT count(*) FROM dubbing_exit1_private_retries), (SELECT count(*) FROM schema_migrations WHERE name LIKE '02%'), (SELECT count(*) FROM users), (SELECT count(*) FROM projects), (SELECT count(*) FROM dubbing_jobs)").decode())
+            staged = "BEGIN; DELETE FROM dubbing_exit1_private_retries; UPDATE dubbing_jobs SET state='failed'; "
+            self.assertIn(b"before_pinned",sql(staged+exit1_gate.db_check_sql()+"; ROLLBACK;"))
+            self.assertIn(b"before_retired",sql(staged+f"UPDATE source_pin_operations SET state='retired' WHERE key='{final_pin}'; "+exit1_gate.db_check_sql()+"; ROLLBACK;"))
+            copy("/exit1/retry-token",("4"*32+"\n").encode())
+            self.assertEqual(sql(exit1_gate.db_check_sql()).strip(),b"reject")
+            copy("/exit1/retry-token",("2"*32+"\n").encode())
+            copy("/exit1/pin-id",("0"*32+"\n").encode())
+            self.assertEqual(sql(exit1_gate.db_check_sql()).strip(),b"reject")
+            copy("/exit1/pin-id",(final_pin+"\n").encode())
+            duplicate = subprocess.run(["docker","exec","-e","PGPASSWORD=synthetic-only","-e","PGOPTIONS=-c search_path="+SCHEMA,name,"psql","-X","-v","ON_ERROR_STOP=1","-h","127.0.0.1","-U","qualification","-d","qualification","-c",f"INSERT INTO dubbing_exit1_private_retries SELECT * FROM dubbing_exit1_private_retries WHERE job_id='{job}'"],capture_output=True)
+            self.assertNotEqual(duplicate.returncode,0)
+            copy("/job-pin-receipt/receipt.json", json.dumps(dict(job_receipt,id=final_pin)).encode())
+            copy("/resume-session/cookie.txt", ("tarjama_session="+"4"*64+"\n").encode())
+            copy("/resume-session/csrf.txt", ("3"*32+"\n").encode())
+            copy("/tmp/renew_exit1_session.sql", (HERE/"renew_exit1_session.sql").read_bytes())
+            def renew_exit1(): return subprocess.run(["docker","exec","-e","PGPASSWORD=synthetic-only","-e","PGOPTIONS=-c search_path="+SCHEMA,name,"psql","-X","-v","ON_ERROR_STOP=1","-h","127.0.0.1","-U","qualification","-d","qualification","-f","/tmp/renew_exit1_session.sql"],capture_output=True)
+            copy("/job-pin-receipt/receipt.json",json.dumps(dict(job_receipt,id=final_pin,sha256="a"*64)).encode())
+            self.assertNotEqual(renew_exit1().returncode,0)
+            copy("/job-pin-receipt/receipt.json",json.dumps(dict(job_receipt,id=final_pin)).encode())
+            result=renew_exit1(); self.assertEqual(result.returncode,0,result.stderr.decode())
+            self.assertEqual(renew_exit1().returncode,0)
+            self.assertEqual(sql("SELECT count(*) FROM qualification_exit1_session_renewals").strip(),b"1")
+            copy("/tmp/resume_seed.sh", (HERE/"resume_exit1_seed.sh").read_bytes())
+            def exit1_seed():
+                process=subprocess.Popen(["docker","exec","-e","PGPASSWORD=synthetic-only","-e","TARJAMA_QUALIFICATION_EXIT1=1",name,"/bin/sh","/tmp/resume_seed.sh"],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                for _ in range(100):
+                    if subprocess.run(["docker","exec",name,"test","-f","/coord/schema"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode == 0: break
+                    if process.poll() is not None: return process.communicate()+(process.returncode,)
+                    time.sleep(.05)
+                run("exec",name,"touch","/coord/migrated")
+                out,err=process.communicate(timeout=20)
+                return out,err,process.returncode
+            def clear_coord(): run("exec",name,"rm","-f","/coord/schema","/coord/migrated","/coord/seeded","/coord/restore-checkpoints.json")
+            clear_coord(); out,err,code=exit1_seed(); self.assertEqual(code,0,err.decode())
+            data=json.loads(run("exec",name,"cat","/coord/restore-checkpoints.json").stdout)
+            self.assertEqual(len(data["units"]),142); self.assertEqual(data["exit1_remote"],"3"*32)
+            for change,restore in (("DELETE FROM dubbing_units WHERE ordinal=70 AND phase='align'", f"INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) VALUES('{job}',70,'align','{{\"acknowledged\":true}}',0,1,1,1)"), (f"UPDATE source_pin_operations SET state='retired' WHERE key='{final_pin}'",f"UPDATE source_pin_operations SET state='committed' WHERE key='{final_pin}'"), ("UPDATE dubbing_exit1_private_retries SET ordinal=71,reason='exit_code_1_operator_attested',pin_id='"+"0"*32+"'",f"UPDATE dubbing_exit1_private_retries SET pin_id='{final_pin}'")):
+                sql(change);clear_coord();_,err,code=exit1_seed();self.assertNotEqual(code,0,change);sql(restore)
+            self.assertEqual(sql(execute.migration_check_sql(True)).strip(), b"1")
+            for missing in ("022_dubbing_qwen_failure_diagnostics.sql", "023_dubbing_exit1_private_retry.sql"):
+                sql("DELETE FROM schema_migrations WHERE name='"+missing+"'");clear_coord();_,err,code=exit1_seed();self.assertNotEqual(code,0,missing);self.assertEqual(sql(execute.migration_check_sql(True)).strip(), b"0");sql("INSERT INTO schema_migrations(name) VALUES('"+missing+"')")
+            clear_coord();_,err,code=exit1_seed();self.assertEqual(code,0,err.decode())
         finally:
             subprocess.run(["docker","rm","-f",name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 

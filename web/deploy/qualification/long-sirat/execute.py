@@ -10,6 +10,7 @@ import sys
 import urllib.parse
 import boot
 import manifest
+import exit1_recovery_manifest as exit1
 
 def quantity_bytes(value):
     match = re.fullmatch(r"([0-9]+)(Ki|Mi|Gi|Ti|K|M|G|T)?", value or "")
@@ -38,7 +39,9 @@ def verify_migration_db_pod(pod, name):
     statuses = pod.get("status", {}).get("containerStatuses", [])
     if len(statuses) != 1 or statuses[0].get("name") != "postgres" or not statuses[0].get("state", {}).get("running"): raise RuntimeError("migration inspection database is not running")
 
-def migration_check_sql():
+def migration_check_sql(exit1_mode=False):
+    if exit1_mode:
+        return "SELECT CASE WHEN current_database()='qualification' AND current_schema()='" + manifest.SCHEMA + "' AND (SELECT count(*) FROM schema_migrations WHERE name IN ('019_dubbing_memory_retries.sql','020_dubbing_memory_wait.sql','021_dubbing_capacity_wait.sql','022_dubbing_qwen_failure_diagnostics.sql','023_dubbing_exit1_private_retry.sql'))=5 THEN '1' ELSE '0' END"
     return "SELECT CASE WHEN current_database()='qualification' AND current_schema()='" + manifest.SCHEMA + "' AND (SELECT count(*) FROM schema_migrations WHERE name IN ('019_dubbing_memory_retries.sql','020_dubbing_memory_wait.sql','021_dubbing_capacity_wait.sql'))=3 THEN '1' ELSE '0' END"
 
 def verify_runtime_image(entry, reference, expected_config, image_status, inspect_container):
@@ -100,16 +103,19 @@ def main():
     parser.add_argument("--resume-recovered", action="store_true", help="follow an explicitly recovered cancelled job")
     parser.add_argument("--resume-existing-job", action="store_true", help="use only the verified restored 70-checkpoint job")
     parser.add_argument("--resume-memory-78", action="store_true", help="prepare the independently reconciled memory recovery")
+    parser.add_argument("--resume-exit1-142", action="store_true", help="explicitly prepared exit1 snapshot only")
     parser.add_argument("--migration-db-pod", help="running private PostgreSQL inspection pod for memory preflight")
     a = parser.parse_args()
+    if a.namespace == exit1.NAMESPACE and not a.resume_exit1_142: parser.error("this namespace requires exit1 mode")
+    if a.resume_exit1_142 and (a.namespace != exit1.NAMESPACE or not a.resume_existing_job or a.resume_memory_78): parser.error("exit1 requires the fixed namespace and existing-job mode")
     if a.resume and a.action != "run": parser.error("--resume is valid only for run")
     if a.resume_recovered and not a.resume: parser.error("--resume-recovered requires --resume")
     if a.resume_memory_78 and (not a.resume_existing_job or a.action not in ("preflight", "prepare-existing", "verify-existing", "run")): parser.error("memory resume requires existing-job mode")
     if a.resume_existing_job and (a.resume or a.resume_recovered or a.action not in ("preflight", "prepare-existing", "verify-existing", "run")): parser.error("invalid existing-job mode")
     if a.action == "prepare-existing" and not a.resume_existing_job: parser.error("prepare-existing requires --resume-existing-job")
-    if a.migration_db_pod and not (a.action == "preflight" and a.resume_memory_78): parser.error("migration DB pod is only valid for memory preflight")
-    if a.action == "preflight" and a.resume_memory_78 and not a.migration_db_pod: parser.error("memory preflight requires --migration-db-pod")
-    objects = manifest.render(a.namespace, resume_existing=a.resume_existing_job)["items"]
+    if a.migration_db_pod and not (a.action == "preflight" and (a.resume_memory_78 or a.resume_exit1_142)): parser.error("migration DB pod is only valid for memory preflight")
+    if a.action == "preflight" and (a.resume_memory_78 or a.resume_exit1_142) and not a.migration_db_pod: parser.error("memory preflight requires --migration-db-pod")
+    objects = manifest.render(a.namespace, resume_existing=a.resume_existing_job, resume_exit1=a.resume_exit1_142)["items"]
     cmd = ["k3s", "kubectl"] if a.kubectl_backend == "k3s" else ["kubectl"]
     def call(args, input=None, capture=True):
         result = subprocess.run([*cmd, "--context", a.context, *args], input=input, text=True, stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE if capture else None)
@@ -120,14 +126,17 @@ def main():
     if ns.get("metadata", {}).get("labels", {}).get("pod-security.kubernetes.io/enforce") != "restricted": raise RuntimeError("namespace must enforce restricted")
     required = {"long-app": {"postgres-password", "database-url", "encryption-key", "oidc-client-secret"}, "long-oidc": {"tls.crt", "tls.key"}, "long-mtls": {"token", "server.crt", "client.crt", "client.key"}, "long-media-token": {"token"}, "long-pin-receipt": {"receipt.json"}, "long-fixture": {"fixture.sql", "identity.json", "cookie.txt", "csrf.txt"}}
     if a.resume_existing_job:
-        required["long-resume-session"] = {"cookie.txt", "csrf.txt"}
-        required["long-job-pin-receipt"] = {"receipt.json"}
+        required["long-exit1-session" if a.resume_exit1_142 else "long-resume-session"] = {"cookie.txt", "csrf.txt"}
+        required["long-exit1-job-pin-receipt" if a.resume_exit1_142 else "long-job-pin-receipt"] = {"receipt.json"}
     secrets = {}
     for name, keys in required.items():
         secret = get("secret", name)
         if name != "long-mtls" and secret.get("immutable") is not True: raise RuntimeError("qualification secret must be immutable: " + name)
         secrets[name] = secret.get("data", {})
         if not keys.issubset(secrets[name]): raise RuntimeError("missing secret keys: " + name)
+    if a.resume_exit1_142:
+        secrets["long-resume-session"] = secrets["long-exit1-session"]
+        secrets["long-job-pin-receipt"] = secrets["long-exit1-job-pin-receipt"]
     validate_secret_values(secrets, resume_existing=a.resume_existing_job)
     capacities = {"long-source": 315186658, "long-delivery": 8*1024**3, "long-storage": 4*1024**3, "long-scratch": 4*1024**3, "long-journal": 2*1024**3, "long-db": 1*1024**3}
     for name, minimum in capacities.items():
@@ -138,20 +147,20 @@ def main():
         items = json.loads(call(["-n", a.namespace, "get", kind, "-o", "json"])).get("items", [])
         if a.action in ("run", "verify-existing"): allowed = {"pods": {"long-sirat"}, "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
         elif a.action == "recreate": allowed = {"pods": set(), "services": set(), "networkpolicies": {"long-sirat-only"}}[kind]
-        elif a.action == "preflight" and a.resume_memory_78: allowed = {a.migration_db_pod} if kind == "pods" else ({"long-db-preflight-only"} if kind == "networkpolicies" else set())
+        elif a.action == "preflight" and (a.resume_memory_78 or a.resume_exit1_142): allowed = {a.migration_db_pod} if kind == "pods" else ({"long-db-preflight-only"} if kind == "networkpolicies" else set())
         else: allowed = set()
         if {x["metadata"]["name"] for x in items} != allowed: raise RuntimeError("namespace has unexpected " + kind)
     if a.action in ("preflight", "create", "prepare-existing") and call(["-n", a.namespace, "get", "configmap", "long-sirat-code", "--ignore-not-found", "-o", "name"]).strip():
         raise RuntimeError("qualification configmap already exists")
-    if a.action == "preflight" and a.resume_memory_78:
+    if a.action == "preflight" and (a.resume_memory_78 or a.resume_exit1_142):
         policy = get("networkpolicy", "long-db-preflight-only").get("spec", {})
         if policy.get("podSelector") != {} or set(policy.get("policyTypes", [])) != {"Ingress", "Egress"} or policy.get("ingress", []) != [] or policy.get("egress", []) != []: raise RuntimeError("migration preflight requires deny-all network policy")
         verify_migration_db_pod(get("pod", a.migration_db_pod), a.migration_db_pod)
-        sql = migration_check_sql()
+        sql = migration_check_sql(a.resume_exit1_142)
         cmdline = "export PGPASSWORD=\"$POSTGRES_PASSWORD\"; export PGOPTIONS='-c search_path="+manifest.SCHEMA+" -c default_transaction_read_only=on'; exec psql -X -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U qualification -d qualification -c \""+sql+"\""
         observed = call(["-n", a.namespace, "exec", a.migration_db_pod, "-c", "postgres", "--", "/bin/sh", "-c", cmdline]).strip()
-        if observed != "1": raise RuntimeError("private database migrations 019, 020 and 021 are required")
-        print("PASS_PRIVATE_MIGRATIONS_019_020_021_READ_ONLY", flush=True)
+        if observed != "1": raise RuntimeError("private database migrations 019, 020 and 021" + (", 022 and 023" if a.resume_exit1_142 else "") + " are required")
+        print("PASS_PRIVATE_MIGRATIONS_019_020_021_022_023_READ_ONLY" if a.resume_exit1_142 else "PASS_PRIVATE_MIGRATIONS_019_020_021_READ_ONLY", flush=True)
     print("PASS_ADMIN_PRECHECK: isolated namespace, synthetic fixture/DSN consistency and PVC capacities; verify provenance, physical reserves, image IDs and CNI separately.", flush=True)
     if a.action == "preflight": return
     if a.action in ("create", "prepare-existing"):
@@ -206,7 +215,9 @@ def main():
     # crictl queries the local K3s node; run this script on the node hosting
     # the pod, and verify its actual placement as part of the preflight.
     image_statuses = {}
-    for reference, expected_config in ((manifest.WEB, "sha256:c54c4e7960ce21d3c5206639f0d4bd05c390f94e711d3fd43b5a57099c32cf9c"), (manifest.WORKER, "sha256:8fd9e246769d6490831a7eaa68a44a1530084762c2eb756805d17bd269ad73b9")):
+    web_ref, worker_ref = (exit1.WEB, exit1.WORKER) if a.resume_exit1_142 else (manifest.WEB, manifest.WORKER)
+    expected_images = ((web_ref, "sha256:a72cfa3881835e63e29ba3555b2641ea5e141ab36add68398bab54d9c774275f"), (worker_ref, "sha256:e3aecaf09d2c4cd1693a123342e9d91c6bf79eb484dda8786a1c34bed5542291")) if a.resume_exit1_142 else ((web_ref, "sha256:c54c4e7960ce21d3c5206639f0d4bd05c390f94e711d3fd43b5a57099c32cf9c"), (worker_ref, "sha256:8fd9e246769d6490831a7eaa68a44a1530084762c2eb756805d17bd269ad73b9"))
+    for reference, expected_config in expected_images:
         result = subprocess.run(["k3s", "crictl", "inspecti", reference], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if result.returncode: raise RuntimeError("CRI image inspection failed: " + reference)
         try:
@@ -221,7 +232,7 @@ def main():
         if result.returncode: raise RuntimeError("CRI container inspection failed")
         try: return json.loads(result.stdout)
         except ValueError: raise RuntimeError("invalid CRI container inspection") from None
-    for name, reference in (("web", manifest.WEB), ("migrate", manifest.WEB), ("worker", manifest.WORKER), ("dubbing-worker", manifest.WORKER)):
+    for name, reference in (("web", web_ref), ("migrate", web_ref), ("worker", worker_ref), ("dubbing-worker", worker_ref)):
         if name != "migrate" and not status.get(name, {}).get("state", {}).get("running"):
             raise RuntimeError("candidate container not running: " + name)
         image_status, expected_config = image_statuses[reference]
@@ -234,7 +245,8 @@ def main():
     launch = ["-n", a.namespace, "exec", "-i", "long-sirat", "-c", "runner", "--", "python3", "/code/launch.py", "--confirmed-window"]
     if a.resume: launch.append("--resume")
     if a.resume_recovered: launch.append("--resume-recovered")
-    if a.resume_memory_78: launch.append("--resume-memory-78")
+    if a.resume_exit1_142: launch.append("--resume-exit1-142")
+    elif a.resume_memory_78: launch.append("--resume-memory-78")
     elif a.resume_existing_job: launch.append("--resume-existing-job")
     call(launch, capture=False)
 

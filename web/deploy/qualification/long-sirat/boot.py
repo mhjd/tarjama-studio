@@ -97,6 +97,22 @@ def verify_memory_interrupted_remote():
         if len(raw)>16384: raise SystemExit("remote receipt too large")
     validate_memory_interrupted_receipt(json.loads(raw),remote)
 
+def verify_exit1_interrupted_remote():
+    data = json.loads(pathlib.Path("/coord/restore-checkpoints.json").read_text())
+    remote = data.get("exit1_remote")
+    if not isinstance(remote, str) or not re.fullmatch(r"[a-f0-9]{32}", remote): raise ValueError("missing exit1 operation identity")
+    client = ssl.create_default_context(cafile="/run/vps-tts-test-client/server.crt")
+    client.load_cert_chain("/run/vps-tts-test-client/client.crt", "/run/vps-tts-test-client/client.key")
+    token = pathlib.Path("/run/vps-tts-test-client/token").read_text().strip()
+    if not token or "\n" in token or "\r" in token: raise ValueError("invalid broker credential")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), urllib.request.HTTPSHandler(context=client))
+    request = urllib.request.Request("https://10.42.0.1:40007/v1/jobs/"+remote, headers={"Authorization":"Bearer "+token})
+    with opener.open(request, timeout=15) as response:
+        raw = response.read(16385)
+        if len(raw)>16384: raise ValueError("remote receipt too large")
+    receipt = json.loads(raw)
+    if receipt.get("id") != remote or receipt.get("state") != "acknowledged" or receipt.get("final_state") != "failed" or receipt.get("error") != "operation failed" or receipt.get("outputs") not in (None, {}): raise ValueError("exit1 receipt not reconciled")
+
 def verify_source(source=None, target=None, mountinfo=None):
     source = source or pathlib.Path("/source") / MEDIA
     target = target or pathlib.Path("/shared/storage") / MEDIA
@@ -144,9 +160,12 @@ def main():
     for name in ("checkpoints", "source", "compose", "vad", "render"):
         pathlib.Path("/journal", name).mkdir(mode=0o700, exist_ok=True)
     if pathlib.Path("/coord/restore-checkpoints.json").exists():
-        resume_checkpoint_check.verify("/coord/restore-checkpoints.json", "/journal/checkpoints")
+        resume_checkpoint_check.verify("/coord/restore-checkpoints.json", "/journal/checkpoints", expected_count=142 if os.getenv("TARJAMA_QUALIFICATION_EXIT1") == "1" else None)
         verify_interrupted_remote()
-        print("PASS_EXISTING_70_CHECKPOINT_FILES", flush=True)
+        if os.getenv("TARJAMA_QUALIFICATION_EXIT1") == "1":
+            verify_memory_interrupted_remote()
+            verify_exit1_interrupted_remote()
+        print("PASS_EXIT1_142_CHECKPOINT_FILES" if os.getenv("TARJAMA_QUALIFICATION_EXIT1") == "1" else "PASS_EXISTING_70_CHECKPOINT_FILES", flush=True)
     context = ssl.create_default_context(cafile="/oidc/tls.crt")
     end = time.monotonic() + 180
     while True:

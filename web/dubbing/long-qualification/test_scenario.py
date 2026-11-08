@@ -72,6 +72,32 @@ class ScenarioTests(unittest.TestCase):
             Handler.dub_id=DUB;Handler.recovery_prepared=False;Handler.block_completion=False
             server.shutdown();server.server_close();thread.join()
 
+    def test_exit1_resume_creates_new_intent_without_create(self):
+        Handler.started=True; Handler.polls=0; Handler.posts=0; Handler.fail=False; Handler.block_completion=True; Handler.mutate_segments=False; Handler.recovery_prepared=True
+        Handler.dub_id="955d0ec1fa2ba59703cd6d166046e6af"
+        server=http.server.HTTPServer(("127.0.0.1",0),Handler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                root=pathlib.Path(d)
+                (root/"identity.json").write_text(json.dumps({"project":PID,"schema":"test_"+"f"*32,"version":1,"media":"d"*32+".mp4","source_sha256":"e"*64,"source_size":100,"duration_ms":1000,"segments_count":1}))
+                (root/"cookie.txt").write_text("tarjama_session="+"a"*32);(root/"csrf.txt").write_text("f"*32)
+                sha=hashlib.sha256(json.dumps([{"id":"x"}],sort_keys=True,separators=(",",":")).encode()).hexdigest()
+                legacy=[{"event":"start_intent","deadline_unix":1794025546,"segments_sha256":sha},{"event":"stopped","original_id":ORIGINAL,"dubbing_id":Handler.dub_id},{"event":"dubbing_cancel_requested"},{"event":"original_cancel_unconfirmed"}]
+                earlier=[{"event":"existing_job_intent","original_id":ORIGINAL,"dubbing_id":Handler.dub_id,"segments_sha256":sha},{"event":"stopped","original_id":ORIGINAL,"dubbing_id":Handler.dub_id},{"event":"dubbing_cancel_unconfirmed"},{"event":"original_cancel_unconfirmed"}]
+                old=root/"scenario.jsonl";mid=root/"resume-existing-v2.jsonl";memory=root/"resume-memory-v1.jsonl";events=root/"resume-exit1-v1.jsonl"
+                old.write_text("".join(json.dumps(e)+"\n" for e in legacy));mid.write_text("".join(json.dumps(e)+"\n" for e in earlier));old_bytes=old.read_bytes();mid_bytes=mid.read_bytes();memory.write_text("".join(json.dumps(e)+"\n" for e in earlier));memory_bytes=memory.read_bytes()
+                args=[sys.executable,str(SCRIPT),"--api-base",f"http://127.0.0.1:{server.server_port}","--fixture-dir",d,"--events",str(events),"--deadline-seconds","30","--poll-seconds","1","--resume-existing-job","--resume-exit1-142"]
+                result=subprocess.run(args+["--prepare-existing"],capture_output=True,text=True); self.assertEqual(result.returncode,0,result.stderr)
+                intent=json.loads(events.read_text());self.assertEqual(intent["memory_journal_sha256"],hashlib.sha256(mid_bytes).hexdigest());self.assertEqual(intent["exit1_journal_sha256"],hashlib.sha256(memory_bytes).hexdigest())
+                result=subprocess.run(args+["--prepare-existing"],capture_output=True,text=True); self.assertEqual(result.returncode,0,result.stderr)
+                self.assertEqual(old.read_bytes(),old_bytes);self.assertEqual(mid.read_bytes(),mid_bytes);self.assertEqual(memory.read_bytes(),memory_bytes);self.assertEqual(Handler.posts,0)
+                memory.write_bytes(memory_bytes+b" ")
+                self.assertNotEqual(subprocess.run(args+["--prepare-existing"],capture_output=True).returncode,0)
+        finally:
+            Handler.dub_id=DUB;Handler.recovery_prepared=False;Handler.block_completion=False
+            server.shutdown();server.server_close();thread.join()
+
     def test_existing_job_sigkill_reuses_intent_without_new_export(self):
         Handler.started = True; Handler.polls = 0; Handler.posts = 0; Handler.fail = False; Handler.block_completion = True; Handler.mutate_segments = False; Handler.recovery_prepared = True
         Handler.dub_id = "955d0ec1fa2ba59703cd6d166046e6af"

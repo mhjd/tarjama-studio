@@ -6,9 +6,10 @@ import pathlib
 import re
 import stat
 
-def verify(path, root):
+def verify(path, root, expected_count=None):
     data = json.loads(pathlib.Path(path).read_text())
     job, recovery, units = data["job"], data["recovery"], data["units"]
+    if expected_count is not None and len(units) != expected_count: raise ValueError("checkpoint count differs")
     if job["id"] != "955d0ec1fa2ba59703cd6d166046e6af" or type(job.get("paragraph_count")) is not int or not 35 <= job["paragraph_count"] <= 1000 or not 70 <= len(units) <= 2*job["paragraph_count"]:
         raise ValueError("checkpoint job or count differs")
     if not all(re.fullmatch(r"[a-f0-9]{32}", str(value)) for value in (data["pin"], recovery["original_pin"], recovery["token"])):

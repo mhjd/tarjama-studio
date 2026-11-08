@@ -90,6 +90,10 @@ func run() error {
 		return studio.DubbingMemoryRecoveryQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-memory-repin-qualification":
 		return studio.DubbingMemoryRepinQualificationCommand(ctx, s, os.Args[2:])
+	case "dubbing-exit1-recovery-qualification":
+		return studio.DubbingExit1PrivateRecoveryQualificationCommand(ctx, s, os.Args[2:])
+	case "dubbing-exit1-repin-qualification":
+		return studio.DubbingExit1PrivateRepinQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-worker":
 		dubbing, err := studio.LoadDubbingRuntimeCandidate()
 		if err != nil {

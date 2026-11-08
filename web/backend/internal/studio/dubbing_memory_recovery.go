@@ -62,7 +62,10 @@ func (s *Store) prepareMemoryRecoveryMode(ctx context.Context, client *IsolatedC
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return empty, err
 	}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (ordinal,phase) ordinal,phase,retry_token FROM dubbing_memory_retries WHERE job_id=$1 ORDER BY ordinal,phase,attempt DESC`, job)
+	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (ordinal,phase) ordinal,phase,retry_token FROM (
+ SELECT ordinal,phase,retry_token,created_at,1 AS priority FROM dubbing_memory_retries WHERE job_id=$1
+ UNION ALL SELECT ordinal,phase,retry_token,created_at,0 AS priority FROM dubbing_exit1_private_retries WHERE job_id=$1
+ ) retries ORDER BY ordinal,phase,created_at DESC,priority DESC`, job)
 	if err != nil {
 		return empty, err
 	}

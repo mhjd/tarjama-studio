@@ -47,6 +47,22 @@ func (s *Store) waitForDubbingMemory(ctx context.Context, w DubbingWork, stop *d
 	if !ok {
 		return ErrConflict
 	}
+	// A privately attested exit-1 recovery authorizes one attempt only. Even a
+	// subsequent capacity or memory stop must not silently start another one.
+	var singleAttempt bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dubbing_exit1_private_retries WHERE job_id=$1 AND ordinal=$2 AND phase=$3)`, w.ID, w.Ordinal, w.Phase).Scan(&singleAttempt); err != nil {
+		return err
+	}
+	if singleAttempt {
+		tag, e := tx.Exec(ctx, `UPDATE dubbing_jobs SET state='failed',lease='',lease_until=NULL,message='Reprise unique interrompue ; revue nécessaire.',updated_at=now() WHERE id=$1 AND state='running' AND lease=$2 AND lease_until>now()`, w.ID, w.Lease)
+		if e != nil {
+			return e
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrConflict
+		}
+		return tx.Commit(ctx)
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO dubbing_memory_waits(job_id,ordinal,phase,old_key,remote_id,retry_token,reason) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, w.ID, w.Ordinal, w.Phase, key, stop.remote, id(), stop.reason)
 	if err != nil {
 		return err

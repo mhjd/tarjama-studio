@@ -16,10 +16,21 @@ import (
 // the source library protected by the broker's pin helper and reservations.
 // Each external action follows a durable DB intent, keyed by caller-provided ID.
 func (s *Store) prepareMemoryReplacementPin(ctx context.Context, client *IsolatedClient, job, token, root, key string) error {
+	return s.preparePrivateReplacementPin(ctx, client, job, token, root, key, false, func() error { _, err := s.prepareMemoryRecoveryMode(ctx, client, job, token, root, true); return err })
+}
+
+func (s *Store) prepareExit1ReplacementPin(ctx context.Context, client *IsolatedClient, job, token, root, key string) error {
+	return s.preparePrivateReplacementPin(ctx, client, job, token, root, key, true, func() error {
+		_, err := s.prepareExit1PrivateRecoveryMode(ctx, client, job, token, root, true)
+		return err
+	})
+}
+
+func (s *Store) preparePrivateReplacementPin(ctx context.Context, client *IsolatedClient, job, token, root, key string, failedOnly bool, validate func() error) error {
 	if !pinIDPattern.MatchString(key) {
 		return ErrConflict
 	}
-	if _, err := s.prepareMemoryRecoveryMode(ctx, client, job, token, root, true); err != nil {
+	if err := validate(); err != nil {
 		return err
 	}
 	conn, err := s.DB.Acquire(ctx)
@@ -53,7 +64,7 @@ func (s *Store) prepareMemoryReplacementPin(ctx context.Context, client *Isolate
 			return op, err
 		}
 		op.Key = key
-		if (state != "failed" && state != "cancelled") || (state == "cancelled" && message != "Garde mémoire confirmé") || lease != "" || !leaseNull || !originalReady || !noMedia || !validPinRequest(op.sourcePinRequest) || op.Size <= 0 || op.Size > MaxMediaBytes || !validSHA(op.ExpectedSHA256) {
+		if (state != "failed" && state != "cancelled") || (failedOnly && state != "failed") || (state == "cancelled" && message != "Garde mémoire confirmé") || lease != "" || !leaseNull || !originalReady || !noMedia || !validPinRequest(op.sourcePinRequest) || op.Size <= 0 || op.Size > MaxMediaBytes || !validSHA(op.ExpectedSHA256) {
 			return op, ErrConflict
 		}
 		return op, nil

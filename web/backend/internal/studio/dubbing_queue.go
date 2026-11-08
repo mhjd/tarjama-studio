@@ -97,7 +97,10 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 	if err == nil && (!pinIDPattern.MatchString(work.RecoveryToken) || work.RecoveryOrdinal < 0 || work.RecoveryOrdinal >= len(work.Paragraphs) || (work.RecoveryPhase != "synthesize" && work.RecoveryPhase != "align")) {
 		return work, ErrConflict
 	}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (ordinal,phase) ordinal,phase,retry_token FROM dubbing_memory_retries WHERE job_id=$1 ORDER BY ordinal,phase,attempt DESC`, work.ID)
+	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (ordinal,phase) ordinal,phase,retry_token FROM (
+ SELECT ordinal,phase,retry_token,created_at,1 AS priority FROM dubbing_memory_retries WHERE job_id=$1
+ UNION ALL SELECT ordinal,phase,retry_token,created_at,0 AS priority FROM dubbing_exit1_private_retries WHERE job_id=$1
+ ) retries ORDER BY ordinal,phase,created_at DESC,priority DESC`, work.ID)
 	if err != nil {
 		return work, err
 	}

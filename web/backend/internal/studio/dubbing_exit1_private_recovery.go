@@ -64,7 +64,8 @@ func (s *Store) prepareExit1PrivateRecoveryMode(ctx context.Context, client *Iso
 	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (ordinal,phase) ordinal,phase,retry_token FROM (
  SELECT ordinal,phase,retry_token,created_at,1 AS priority FROM dubbing_memory_retries WHERE job_id=$1
  UNION ALL SELECT ordinal,phase,retry_token,created_at,0 AS priority FROM dubbing_exit1_private_retries WHERE job_id=$1
- ) retries ORDER BY ordinal,phase,created_at DESC,priority DESC`, job)
+ UNION ALL SELECT ordinal,phase,retry_token,created_at,2 AS priority FROM dubbing_second_private_retries WHERE job_id=$1
+ ) retries ORDER BY ordinal,phase,priority DESC,created_at DESC`, job)
 	if err != nil {
 		return empty, err
 	}

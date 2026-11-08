@@ -26,6 +26,13 @@ func (s *Store) prepareExit1ReplacementPin(ctx context.Context, client *Isolated
 	})
 }
 
+func (s *Store) prepareSecondReplacementPin(ctx context.Context, client *IsolatedClient, job, token, root, key string) error {
+	return s.preparePrivateReplacementPin(ctx, client, job, token, root, key, true, func() error {
+		_, err := s.prepareSecondPrivateRecoveryMode(ctx, client, job, token, root, true)
+		return err
+	})
+}
+
 func (s *Store) preparePrivateReplacementPin(ctx context.Context, client *IsolatedClient, job, token, root, key string, failedOnly bool, validate func() error) error {
 	if !pinIDPattern.MatchString(key) {
 		return ErrConflict

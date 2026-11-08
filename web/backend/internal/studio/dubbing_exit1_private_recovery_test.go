@@ -36,6 +36,23 @@ func TestExit1PrivateRecoveryCrashHelper(t *testing.T) {
 	t.Fatal("SIGKILL failed")
 }
 
+func TestSecondPrivateRecoveryCrashHelper(t *testing.T) {
+	dsn := os.Getenv("TARJAMA_SECOND_CRASH_DSN")
+	if dsn == "" {
+		t.Skip("private crash helper")
+	}
+	s, err := Open(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &IsolatedClient{URL: os.Getenv("TARJAMA_SECOND_CRASH_BROKER"), Token: "synthetic", HTTP: http.DefaultClient}
+	if _, err = s.prepareSecondPrivateRecovery(context.Background(), client, os.Getenv("TARJAMA_SECOND_CRASH_JOB"), os.Getenv("TARJAMA_SECOND_CRASH_TOKEN"), os.Getenv("TARJAMA_SECOND_CRASH_ROOT")); err != nil {
+		t.Fatal(err)
+	}
+	_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+	t.Fatal("SIGKILL failed")
+}
+
 func TestExit1PrivateRecovery142(t *testing.T) {
 	for _, repin := range []bool{false, true} {
 		t.Run(fmt.Sprintf("repin_%v", repin), func(t *testing.T) { testExit1PrivateRecovery142(t, repin) })
@@ -133,6 +150,8 @@ func testExit1PrivateRecovery142(t *testing.T, repin bool) {
 		t.Fatal(err)
 	}
 	remote := id()
+	secondRemote := id()
+	secondState, secondCause, secondACKs := "failed", "operation failed", 0
 	_, err = s.DB.Exec(ctx, `INSERT INTO dubbing_operations(key,job_id,owner_id,project_id,ordinal,phase,profile,voice_id,remote_id,retired) VALUES($1,$2,$3,$4,71,'synthesize','tarjama-tts-qwen-4cpu-v1','4482',$5,false)`, oldKey, job, owner, p.ID, remote)
 	if err != nil {
 		t.Fatal(err)
@@ -175,6 +194,11 @@ func testExit1PrivateRecovery142(t *testing.T, repin bool) {
 			json.NewEncoder(out).Encode(map[string]any{"id": remotePin, "owner": owner, "project": p.ID, "media": media, "generation": p.Generation, "size": 100, "sha256": sha, "stage": pinStage})
 		case r.Method == "GET" && r.URL.Path == "/v1/jobs/"+remote:
 			json.NewEncoder(out).Encode(map[string]any{"id": remote, "state": state, "final_state": final, "error": cause, "outputs": map[string]any{}})
+		case r.Method == "GET" && r.URL.Path == "/v1/jobs/"+secondRemote:
+			json.NewEncoder(out).Encode(map[string]any{"id": secondRemote, "state": secondState, "final_state": "failed", "error": secondCause, "outputs": map[string]any{}})
+		case r.Method == "POST" && r.URL.Path == "/v1/jobs/"+secondRemote+"/ack":
+			secondACKs++
+			out.WriteHeader(204)
 		default:
 			t.Error("unexpected broker mutation")
 			http.Error(out, "forbidden", 500)
@@ -296,7 +320,6 @@ func testExit1PrivateRecovery142(t *testing.T, repin bool) {
 	if err = s.recordDubbingOperation(ctx, w2, newKey, "tarjama-tts-qwen-4cpu-v1"); err != nil {
 		t.Fatal(err)
 	}
-	secondRemote := id()
 	if err = s.recordDubbingRemote(ctx, w2, newKey, secondRemote); err != nil {
 		t.Fatal(err)
 	}
@@ -307,6 +330,114 @@ func testExit1PrivateRecovery142(t *testing.T, repin bool) {
 	var waits int
 	if err = s.DB.QueryRow(ctx, `SELECT state,(SELECT count(*) FROM dubbing_memory_waits WHERE job_id=$1) FROM dubbing_jobs WHERE id=$1`, job).Scan(&finalState, &waits); err != nil || finalState != "failed" || waits != 0 {
 		t.Fatal("single retry incorrectly requeued", err)
+	}
+	// The second remote failure remains unacknowledged, with its unknown
+	// structured diagnostic quarantined. A separate explicit retry must not
+	// change either the old operation or the 142 committed takes.
+	if !repin {
+		if _, err = s.DB.Exec(ctx, `INSERT INTO dubbing_qwen_failure_diagnostics(operation_key,remote_id,category) VALUES($1,$2,'unknown')`, newKey, secondRemote); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secondToken := id()
+	if err = os.WriteFile(firstPath, []byte("tampered"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.prepareSecondPrivateRecovery(ctx, client, job, secondToken, root); err == nil {
+		t.Fatal("changed checkpoint accepted")
+	}
+	if err = os.WriteFile(firstPath, []byte("synthetic-audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET lease='busy',lease_until=now()+interval '1 minute' WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.prepareSecondPrivateRecovery(ctx, client, job, secondToken, root); err == nil {
+		t.Fatal("active lease accepted")
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET lease='',lease_until=NULL WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.prepareSecondPrivateRecovery(ctx, client, job, retryToken, root); err == nil {
+		t.Fatal("first retry token reused")
+	}
+	secondState = "acknowledged"
+	if _, err = s.prepareSecondPrivateRecovery(ctx, client, job, secondToken, root); err == nil {
+		t.Fatal("already ACKed failure accepted")
+	}
+	secondState = "failed"
+	secondCause = "memory_below_threshold"
+	if _, err = s.prepareSecondPrivateRecovery(ctx, client, job, secondToken, root); err == nil {
+		t.Fatal("other failure accepted")
+	}
+	secondCause = "operation failed"
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='cancelled' WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.prepareSecondPrivateRecovery(ctx, client, job, secondToken, root); err == nil {
+		t.Fatal("cancelled job accepted")
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='failed' WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+	if repin {
+		if _, err = s.DB.Exec(ctx, `UPDATE source_pin_operations SET state='retired' WHERE key=$1`, remotePin); err != nil {
+			t.Fatal(err)
+		}
+		remotePin, pinStage, creates, commits = id(), "absent", 0, 0
+		if err = s.prepareSecondReplacementPin(ctx, client, job, secondToken, root, remotePin); err == nil {
+			t.Fatal("lost second pin create accepted")
+		}
+		if err = s.prepareSecondReplacementPin(ctx, client, job, secondToken, root, remotePin); err == nil {
+			t.Fatal("lost second pin commit accepted")
+		}
+		if err = s.prepareSecondReplacementPin(ctx, client, job, secondToken, root, remotePin); err != nil {
+			t.Fatal("second repin", err)
+		}
+		if creates != 2 || commits != 2 || secondACKs != 0 {
+			t.Fatal("second repin replay changed failure")
+		}
+	}
+	secondChild := exec.Command(binary, "-test.run=^TestSecondPrivateRecoveryCrashHelper$")
+	secondChild.Env = append(os.Environ(), "TARJAMA_SECOND_CRASH_DSN="+dsn.String(), "TARJAMA_SECOND_CRASH_BROKER="+server.URL, "TARJAMA_SECOND_CRASH_JOB="+job, "TARJAMA_SECOND_CRASH_TOKEN="+secondToken, "TARJAMA_SECOND_CRASH_ROOT="+root)
+	if e = secondChild.Run(); e == nil {
+		t.Fatal("second child survived")
+	} else if ex, ok := e.(*exec.ExitError); !ok || !ex.Sys().(syscall.WaitStatus).Signaled() || ex.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+		t.Fatal("second child failed before commit", e)
+	}
+	secondAudit, err := s.prepareSecondPrivateRecovery(ctx, client, job, secondToken, root)
+	if err != nil || secondAudit.Synthesized != 71 || secondAudit.Aligned != 71 {
+		t.Fatal("second private retry", err)
+	}
+	if _, err = s.prepareSecondPrivateRecovery(ctx, client, job, secondToken, root); err != nil {
+		t.Fatal("lost response replay", err)
+	}
+	if _, err = s.prepareSecondPrivateRecovery(ctx, client, job, id(), root); err == nil {
+		t.Fatal("third retry permitted")
+	}
+	// Make the quarantined failure obsolete. The reconciler must still never
+	// inspect, ACK or retire it, even after a successful new preparation.
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='failed' WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ReconcileDubbingOperations(ctx, client); err != nil {
+		t.Fatal(err)
+	}
+	var acked, retired bool
+	var diagnosticCount int
+	if err = s.DB.QueryRow(ctx, `SELECT COALESCE(d.ack_confirmed,false),o.retired,(SELECT count(*) FROM dubbing_qwen_failure_diagnostics WHERE operation_key=$1) FROM dubbing_operations o LEFT JOIN dubbing_qwen_failure_diagnostics d ON d.operation_key=o.key WHERE o.key=$1`, newKey).Scan(&acked, &retired, &diagnosticCount); err != nil || acked || retired || secondACKs != 0 || (repin && diagnosticCount != 0) || (!repin && diagnosticCount != 1) {
+		t.Fatal("quarantine not preserved", err)
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='queued' WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+	secondWork, err := s.ClaimDubbing(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondKey, err := dubbingOperationKey(secondWork)
+	if err != nil || secondWork.Ordinal != 71 || secondKey == newKey || secondKey == oldKey {
+		t.Fatal("second key differs incorrectly", err)
 	}
 	var count int
 	var after, reason string
@@ -326,5 +457,23 @@ func TestExit1PrivateCommandsRejectProduction(t *testing.T) {
 	}
 	if DubbingExit1PrivateRepinQualificationCommand(context.Background(), nil, []string{"--confirmed-private-copy", "--attest-exit-code-1", id(), id(), "/tmp/private", id()}) == nil {
 		t.Fatal("production repin accepted")
+	}
+}
+
+func TestSecondPrivateCommandsRejectOutsideQualification(t *testing.T) {
+	args := []string{"--confirmed-private-copy", "--reviewed-diagnostic-preserved", id(), id(), "/tmp/private"}
+	t.Setenv("APP_MODE", "production")
+	if DubbingSecondPrivateRecoveryQualificationCommand(context.Background(), nil, args) == nil {
+		t.Fatal("production accepted")
+	}
+	if DubbingSecondPrivateRepinQualificationCommand(context.Background(), nil, append(args, id())) == nil {
+		t.Fatal("production repin accepted")
+	}
+	t.Setenv("APP_MODE", "test")
+	if DubbingSecondPrivateRecoveryQualificationCommand(context.Background(), nil, args) == nil {
+		t.Fatal("unrecognized copy accepted")
+	}
+	if DubbingSecondPrivateRepinQualificationCommand(context.Background(), nil, append(args, id())) == nil {
+		t.Fatal("unrecognized copy repin accepted")
 	}
 }

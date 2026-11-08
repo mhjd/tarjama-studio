@@ -94,6 +94,10 @@ func run() error {
 		return studio.DubbingExit1PrivateRecoveryQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-exit1-repin-qualification":
 		return studio.DubbingExit1PrivateRepinQualificationCommand(ctx, s, os.Args[2:])
+	case "dubbing-second-recovery-qualification":
+		return studio.DubbingSecondPrivateRecoveryQualificationCommand(ctx, s, os.Args[2:])
+	case "dubbing-second-repin-qualification":
+		return studio.DubbingSecondPrivateRepinQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-worker":
 		dubbing, err := studio.LoadDubbingRuntimeCandidate()
 		if err != nil {

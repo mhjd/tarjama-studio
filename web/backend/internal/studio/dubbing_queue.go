@@ -100,7 +100,8 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 	rows, err := tx.Query(ctx, `SELECT DISTINCT ON (ordinal,phase) ordinal,phase,retry_token FROM (
  SELECT ordinal,phase,retry_token,created_at,1 AS priority FROM dubbing_memory_retries WHERE job_id=$1
  UNION ALL SELECT ordinal,phase,retry_token,created_at,0 AS priority FROM dubbing_exit1_private_retries WHERE job_id=$1
- ) retries ORDER BY ordinal,phase,created_at DESC,priority DESC`, work.ID)
+ UNION ALL SELECT ordinal,phase,retry_token,created_at,2 AS priority FROM dubbing_second_private_retries WHERE job_id=$1
+ ) retries ORDER BY ordinal,phase,priority DESC,created_at DESC`, work.ID)
 	if err != nil {
 		return work, err
 	}

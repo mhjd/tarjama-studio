@@ -69,7 +69,7 @@ func (s *Store) reconcileDubbingOperations(ctx context.Context, client *Isolated
 	if client == nil {
 		return errors.New("Courtier de doublage indisponible")
 	}
-	rows, err := s.DB.Query(ctx, `SELECT o.key,o.remote_id,o.profile,o.voice_id,(d.id IS NULL OR d.state IN ('cancelled','failed','expired') OR p.id IS NULL OR d.source_version<>(p.document->>'version')::bigint OR d.generation<>(p.document->>'generation')::bigint),EXISTS(SELECT 1 FROM dubbing_units u WHERE u.job_id=o.job_id AND u.ordinal=o.ordinal AND u.phase=o.phase) FROM dubbing_operations o LEFT JOIN dubbing_jobs d ON d.id=o.job_id LEFT JOIN projects p ON p.id=o.project_id AND p.owner_id=o.owner_id WHERE NOT o.retired AND o.next_reconcile_at<=now() ORDER BY o.updated_at LIMIT 32`)
+	rows, err := s.DB.Query(ctx, `SELECT o.key,o.remote_id,o.profile,o.voice_id,(d.id IS NULL OR d.state IN ('cancelled','failed','expired') OR p.id IS NULL OR d.source_version<>(p.document->>'version')::bigint OR d.generation<>(p.document->>'generation')::bigint),EXISTS(SELECT 1 FROM dubbing_units u WHERE u.job_id=o.job_id AND u.ordinal=o.ordinal AND u.phase=o.phase) FROM dubbing_operations o LEFT JOIN dubbing_jobs d ON d.id=o.job_id LEFT JOIN projects p ON p.id=o.project_id AND p.owner_id=o.owner_id WHERE NOT o.retired AND o.next_reconcile_at<=now() AND NOT EXISTS(SELECT 1 FROM dubbing_second_private_retries protected WHERE protected.old_key=o.key) ORDER BY o.updated_at LIMIT 32`)
 	if err != nil {
 		return err
 	}

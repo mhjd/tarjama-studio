@@ -31,8 +31,9 @@ Ces résultats sont rapportés par l'administrateur; cet agent n'a ni relancé l
 | `ordinal71-parts-20261111-0` | Première sous-partie réelle : succès, 22,08 s d'audio en 84,162 s; sortie sauvegardée avant ACK. |
 | `ordinal71-parts-20261111-1` | Seconde sous-partie réelle : succès, 18,96 s d'audio en 78,143 s; sortie sauvegardée avant ACK. |
 | `app-context-counter-live-20261111-v2.log` | Binaire applicatif SHA `bfd2cf1d36c73f2f80061640bda1ce01467cdcce841bb005e6789879d707dbd4`, exécuté sous UID10002 contre le vrai courtier mTLS : `TestContextCounterLiveOnly` PASS, `wrapped_tokens=26`, `prompt_positions_with_voice=29`, replay cache/ACK PASS. Identité éphémère supprimée. |
+| `ordinal71-assembled-alignment-20261111/status.json` | Assemblage réel administrateur PASS : WAV parent 41,04 s, PCM conservé exactement sans réencodage. Alignement Whisper Base sur texte connu : 120 mots alignés en 23,179 s. |
 
-Les deux prises correspondent à la même source SHA256 `ca2001212645d86b97bf7ca36f65a0ca0e90a1a5d592080006a02850e0480bd5`, avec découpage textuel sans perte à une frontière proche du milieu, selon le reçu administrateur. Leur durée cumulée est 41,04 s; cela ne constitue pas encore une validation de l'assemblage, de l'alignement, des raccords audibles ni de l'intégralité des mots prononcés. L'administrateur vérifie actuellement alignement et assemblage, sans nouvelle synthèse.
+Les deux prises correspondent à la même source SHA256 `ca2001212645d86b97bf7ca36f65a0ca0e90a1a5d592080006a02850e0480bd5`, avec découpage textuel sans perte à une frontière proche du milieu, selon le reçu administrateur. Leur durée cumulée est 41,04 s. L'assemblage et l'alignement réels ont maintenant passé les contrôles ci-dessus, sans nouvelle synthèse. Ce n'est ni une écoute, ni une transcription ASR indépendante : les raccords audibles et l'intégralité des mots prononcés restent à vérifier.
 
 Ces preuves qualifient séparément le **client compteur réel** et les **deux synthèses réelles administrateur**. Elles ne transforment pas `TestContextBrokerWorkerPipeline142` en essai de modèles réels : ce pipeline applicatif utilise toujours un courtier et des modèles simulés.
 
@@ -41,6 +42,29 @@ Ces preuves qualifient séparément le **client compteur réel** et les **deux s
 Le raccordement applicatif existe dans `806e73d` : la commande `dubbing-worker` charge `LoadDubbingRuntimeCandidate`, construit `NewDubbingWorkerCandidate`, puis `newDubbingWorkerCandidateWithClient` sélectionne `adaptiveDubbingModels` lorsque `AdaptiveContext` est activé. Seule la phase synthèse utilise l'exécuteur adaptatif; l'alignement conserve l'exécuteur existant. Le coordinateur de pin enveloppe toujours l'ensemble.
 
 Il ne reste donc pas un appel d'adaptateur à ajouter au code runtime. Restent à préparer et qualifier sur une nouvelle copie privée : image worker contenant ce commit, migrations 025/026, variables et répertoires durables indiqués plus bas, puis essai du véritable worker utilisant les sous-parties, l'assemblage et l'alignement. Les anciennes images privées ne contiennent pas automatiquement ces changements. Aucun worker réel n'a été activé avec cette option et aucun raccord public n'est autorisé par cette candidate (`APP_MODE=test` requis).
+
+## Binaire applicatif pour image dérivée privée
+
+Compilation terminée à 09:51 UTC, sans réseau, sur le banc exécutable réservé :
+
+- Fichier `/mnt/tarjama-context-tests/codex/tarjama-context-worker`, mode 0755, 19 880 577 octets.
+- SHA256 `77df31659d37834740824f2520adec3855e68b254ea63e7885007ca803fa0cc8`.
+- Go 1.27.3, Linux amd64, `CGO_ENABLED=0`, `-trimpath`, ELF statiquement lié.
+- Code backend exactement identique à `806e73d` : `git diff 806e73d --exit-code -- web/backend` PASS. Aucun code Go modifié après compilation.
+- Métadonnées embarquées : `vcs.revision=3bcc398168a93a2cd6d84c3c420710e198aa7691`, `vcs.modified=true`. Cette révision ajoute seulement le rapport au commit applicatif; l'arbre comportait le complément documentaire et le script `prepare_exit1_admin.py` modifié, exclu de ce travail. Cela ne signifie pas que le backend diffère de `806e73d`.
+
+Commande depuis `web/backend`, avec caches et temporaires sur le banc :
+
+```sh
+env CGO_ENABLED=0 TMPDIR=/mnt/tarjama-context-tests/codex/tmp \
+  GOTMPDIR=/mnt/tarjama-context-tests/codex/tmp \
+  GOCACHE=/mnt/tarjama-context-tests/codex/go-cache \
+  GOPROXY=off GOSUMDB=off GOMAXPROCS=2 \
+  /opt/vps-go/1.27.3/go/bin/go build -p 1 -trimpath \
+  -o /mnt/tarjama-context-tests/codex/tarjama-context-worker ./cmd/tarjama
+```
+
+Reçu de surveillance `compile-context-worker.json` : sortie 0, aucun arrêt de garde, minimum libre racine 11 231 117 312 octets et annexe 17 042 276 352 octets; maximum de nouvelles données comptabilisées 1 012 876 815 octets, sous les 2 Gio autorisés. Aucune image construite/importée et aucun processus worker/Qwen lancé. L'administrateur prépare séparément l'image dérivée privée; cela ne constitue pas une activation.
 
 ## Qualification effectuée ici
 
@@ -86,4 +110,4 @@ Sur une nouvelle copie seulement : appliquer les migrations existantes jusqu'à 
 
 Variables additionnelles de qualification : `APP_MODE=test`, `TARJAMA_DUBBING_CONTEXT_SPLIT=1`, `TARJAMA_DUBBING_CONTEXT_ROOT` vers le répertoire privé existant, `TARJAMA_DUBBING_CONTEXT_RUNNER_SHA256` égal au SHA qualifié ci-dessus, `TARJAMA_DUBBING_QWEN_PROFILE=tarjama-tts-qwen-4cpu-v1`. Les protections et variables de pin/retrait sûr/cancel-by-key déjà requises restent nécessaires. Aucune de ces variables n'a été activée sur un worker réel ici.
 
-Le reçu administrateur du test compteur client est maintenant PASS (ci-dessus). Avant une reprise réelle du worker restent nécessaires : revue du runner/profil toujours épinglé, marge RAM/disque et feu vert séparé. Restent non qualifiés par cette itération : reprise réelle des 142 unités avec le nouvel adaptateur, assemblage/écoute et alignement des sous-parties réelles du passage 71, pipeline de conférence long avec ce découpage et qualité linguistique. Le défaut de 1536 positions n'est pas annoncé comme résolu par le seul prévol : le repli sur `generation_limit` est indispensable.
+Les reçus administrateur du compteur client, de l'assemblage et de l'alignement sont maintenant PASS (ci-dessus). Avant une reprise réelle du worker restent nécessaires : revue du runner/profil toujours épinglé, marge RAM/disque et feu vert séparé. Restent non qualifiés par cette itération : reprise réelle des 142 unités avec le nouvel adaptateur, écoute des sous-parties réelles du passage 71 et de leur raccord, pipeline de conférence long avec ce découpage et qualité linguistique. Le défaut de 1536 positions n'est pas annoncé comme résolu par le seul prévol : le repli sur `generation_limit` est indispensable.

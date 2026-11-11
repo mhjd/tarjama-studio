@@ -22,18 +22,21 @@ type dubbingContextTree struct {
 	Nodes         []dubbingContextNode `json:"nodes"`
 }
 type dubbingContextNode struct {
-	Path            string `json:"path"`
-	Start           int    `json:"start_byte"`
-	End             int    `json:"end_byte"`
-	State           string `json:"state"`
-	FailureCategory string `json:"failure_category,omitempty"`
-	FailureRemoteID string `json:"failure_remote_id,omitempty"`
-	ArtifactSHA256  string `json:"artifact_sha256,omitempty"`
-	RemoteID        string `json:"remote_id,omitempty"`
-	AudioMS         int64  `json:"audio_ms,omitempty"`
-	Frames          int    `json:"frames,omitempty"`
-	FinishReason    string `json:"finish_reason,omitempty"`
-	Acknowledged    bool   `json:"acknowledged,omitempty"`
+	Path                  string `json:"path"`
+	Start                 int    `json:"start_byte"`
+	End                   int    `json:"end_byte"`
+	State                 string `json:"state"`
+	FailureCategory       string `json:"failure_category,omitempty"`
+	FailureRemoteID       string `json:"failure_remote_id,omitempty"`
+	BudgetPromptPositions int    `json:"budget_prompt_positions,omitempty"`
+	BudgetSafetyPositions int    `json:"budget_safety_positions,omitempty"`
+	ArtifactSHA256        string `json:"artifact_sha256,omitempty"`
+	RemoteID              string `json:"remote_id,omitempty"`
+	AudioMS               int64  `json:"audio_ms,omitempty"`
+	Frames                int    `json:"frames,omitempty"`
+	FinishReason          string `json:"finish_reason,omitempty"`
+	RunnerSHA256          string `json:"runner_sha256,omitempty"`
+	Acknowledged          bool   `json:"acknowledged,omitempty"`
 }
 
 func contextHash(text string) string {
@@ -62,26 +65,26 @@ func (t dubbingContextTree) validate(text string) error {
 		nodes[n.Path] = n
 		switch n.State {
 		case "pending", "split":
-			if n.ArtifactSHA256 != "" || n.RemoteID != "" || n.AudioMS != 0 || n.Frames != 0 || n.FinishReason != "" || n.Acknowledged {
+			if n.ArtifactSHA256 != "" || n.RemoteID != "" || n.AudioMS != 0 || n.Frames != 0 || n.FinishReason != "" || n.RunnerSHA256 != "" || n.Acknowledged {
 				return errors.New("uncommitted context artifact")
 			}
-			if n.State == "pending" && (n.FailureCategory != "" || n.FailureRemoteID != "") {
+			if n.State == "pending" && (n.FailureCategory != "" || n.FailureRemoteID != "" || n.BudgetPromptPositions != 0 || n.BudgetSafetyPositions != 0) {
 				return errors.New("unconfirmed context failure")
 			}
-			if n.State == "split" && ((n.FailureCategory != "context_exhausted" && n.FailureCategory != "generation_limit") || !safeID.MatchString(n.FailureRemoteID)) {
+			if n.State == "split" && (!validContextSplitReason(n.FailureCategory, n.BudgetPromptPositions, n.BudgetSafetyPositions) || !safeID.MatchString(n.FailureRemoteID)) {
 				return errors.New("invalid context failure")
 			}
-			if n.State == "split" {
+			if n.State == "split" && n.FailureCategory != "counted_prompt_budget" {
 				if remotes[n.FailureRemoteID] {
 					return errors.New("duplicate context remote")
 				}
 				remotes[n.FailureRemoteID] = true
 			}
 		case "complete":
-			if n.FailureCategory != "" || n.FailureRemoteID != "" {
+			if n.FailureCategory != "" || n.FailureRemoteID != "" || n.BudgetPromptPositions != 0 || n.BudgetSafetyPositions != 0 {
 				return errors.New("unexpected context failure")
 			}
-			if !validSHA(n.ArtifactSHA256) || !safeID.MatchString(n.RemoteID) || n.AudioMS <= 0 || n.Frames <= 0 || n.Frames >= 768 || n.FinishReason != "eos" {
+			if !validSHA(n.ArtifactSHA256) || !safeID.MatchString(n.RemoteID) || n.AudioMS <= 0 || !validContextCompletion(n.Frames, n.FinishReason, n.RunnerSHA256) {
 				return errors.New("invalid context artifact")
 			}
 			if remotes[n.RemoteID] {
@@ -123,8 +126,17 @@ func (t dubbingContextTree) validate(text string) error {
 	}
 	return nil
 }
+func validContextSplitReason(category string, prompt, safety int) bool {
+	if category == "counted_prompt_budget" {
+		return prompt > 0 && prompt <= 1<<20 && safety > 0 && safety < 768 && prompt > 1536-768-safety
+	}
+	return (category == "context_exhausted" || category == "generation_limit") && prompt == 0 && safety == 0
+}
 func (t *dubbingContextTree) split(text, path, category, failureRemote string) error {
-	if (category != "context_exhausted" && category != "generation_limit") || !safeID.MatchString(failureRemote) {
+	return t.splitRecorded(text, path, category, failureRemote, 0, 0)
+}
+func (t *dubbingContextTree) splitRecorded(text, path, category, failureRemote string, prompt, safety int) error {
+	if !validContextSplitReason(category, prompt, safety) || !safeID.MatchString(failureRemote) {
 		return errors.New("unconfirmed context failure")
 	}
 	if err := t.validate(text); err != nil {
@@ -142,7 +154,7 @@ func (t *dubbingContextTree) split(text, path, category, failureRemote string) e
 			return err
 		}
 		if n.State == "split" {
-			if n.FailureCategory != category || n.FailureRemoteID != failureRemote {
+			if n.FailureCategory != category || n.FailureRemoteID != failureRemote || n.BudgetPromptPositions != prompt || n.BudgetSafetyPositions != safety {
 				return errors.New("context failure conflict")
 			}
 			for _, child := range t.Nodes {
@@ -156,6 +168,8 @@ func (t *dubbingContextTree) split(text, path, category, failureRemote string) e
 		next[i].State = "split"
 		next[i].FailureCategory = category
 		next[i].FailureRemoteID = failureRemote
+		next[i].BudgetPromptPositions = prompt
+		next[i].BudgetSafetyPositions = safety
 		next = append(next, dubbingContextNode{Path: path + "0", Start: n.Start + pieces[0].StartByte, End: n.Start + pieces[0].EndByte, State: "pending"}, dubbingContextNode{Path: path + "1", Start: n.Start + pieces[1].StartByte, End: n.Start + pieces[1].EndByte, State: "pending"})
 		candidate := *t
 		candidate.Nodes = next
@@ -189,7 +203,7 @@ func (t *dubbingContextTree) complete(text, path, remote, artifact string, audio
 		return errors.New("incomplete context output")
 	}
 	for _, n := range t.Nodes {
-		if n.Path != path && ((n.State == "complete" && n.RemoteID == remote) || (n.State == "split" && n.FailureRemoteID == remote)) {
+		if n.Path != path && ((n.State == "complete" && n.RemoteID == remote) || (n.State == "split" && n.FailureCategory != "counted_prompt_budget" && n.FailureRemoteID == remote)) {
 			return errors.New("duplicate context remote")
 		}
 	}
@@ -256,4 +270,51 @@ func (t dubbingContextTree) leaves(text string) ([]dubbingContextNode, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
 	return out, nil
+}
+
+const qualifiedContextRunnerSHA = "5cb8ecab6cea1e3c849868de4108629739da81693721a0d4d322d8f93c3ffea5"
+
+func validContextCompletion(frames int, reason, runner string) bool {
+	if reason == "runner_guard_passed" {
+		return frames == 0 && runner == qualifiedContextRunnerSHA
+	}
+	return reason == "eos" && frames > 0 && frames < 768 && runner == ""
+}
+
+// This records the configured qualified profile guarantee, not an EOS or a
+// frame counter observed in manifest.json. The broker/profile binding is
+// provisioned and reviewed separately by the administrator.
+func (t *dubbingContextTree) completeGuarded(text, path, remote, artifact string, audioMS int64, runnerSHA string) error {
+	if err := t.validate(text); err != nil {
+		return err
+	}
+	if runnerSHA != qualifiedContextRunnerSHA || !safeID.MatchString(remote) || !validSHA(artifact) || audioMS <= 0 {
+		return errors.New("unqualified runner completion")
+	}
+	for _, n := range t.Nodes {
+		if n.Path != path && ((n.State == "complete" && n.RemoteID == remote) || (n.State == "split" && n.FailureCategory != "counted_prompt_budget" && n.FailureRemoteID == remote)) {
+			return errors.New("duplicate context remote")
+		}
+	}
+	for i, n := range t.Nodes {
+		if n.Path == path {
+			if n.State == "complete" {
+				if n.RemoteID == remote && n.ArtifactSHA256 == artifact && n.AudioMS == audioMS && n.RunnerSHA256 == runnerSHA && n.FinishReason == "runner_guard_passed" {
+					return nil
+				}
+				return errors.New("context artifact conflict")
+			}
+			if n.State != "pending" {
+				return errors.New("context leaf not pending")
+			}
+			t.Nodes[i].State = "complete"
+			t.Nodes[i].RemoteID = remote
+			t.Nodes[i].ArtifactSHA256 = artifact
+			t.Nodes[i].AudioMS = audioMS
+			t.Nodes[i].FinishReason = "runner_guard_passed"
+			t.Nodes[i].RunnerSHA256 = runnerSHA
+			return nil
+		}
+	}
+	return errors.New("context leaf missing")
 }

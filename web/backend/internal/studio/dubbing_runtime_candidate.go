@@ -10,6 +10,9 @@ import (
 // switch. Constructing it does not start a worker or enable the public API.
 // Administrators provision independent durable and read-only mounts first.
 type DubbingRuntimeCandidate struct {
+	AdaptiveContext                                       bool
+	ContextRoot                                           string
+	ContextRunnerSHA                                      string
 	Address, Socket, TokenFile, CAFile, CertFile, KeyFile string
 	CheckpointRoot, SourceRoot, ComposeRoot, VADRoot      string
 	RenderInputRoot, QuarantineRoot, AudioDeliveryRoot    string
@@ -29,6 +32,21 @@ func LoadDubbingRuntimeCandidate() (DubbingRuntimeCandidate, error) {
 		Address: os.Getenv("TARJAMA_DUBBING_BROKER_URL"), Socket: os.Getenv("TARJAMA_DUBBING_BROKER_SOCKET"),
 		TokenFile: os.Getenv("TARJAMA_DUBBING_TOKEN_FILE"), CAFile: os.Getenv("TARJAMA_DUBBING_CA_FILE"), CertFile: os.Getenv("TARJAMA_DUBBING_CERT_FILE"), KeyFile: os.Getenv("TARJAMA_DUBBING_KEY_FILE"),
 		CheckpointRoot: os.Getenv("TARJAMA_DUBBING_CHECKPOINT_ROOT"), SourceRoot: os.Getenv("TARJAMA_DUBBING_SOURCE_ROOT"), ComposeRoot: os.Getenv("TARJAMA_DUBBING_COMPOSE_ROOT"), VADRoot: os.Getenv("TARJAMA_DUBBING_VAD_ROOT"), RenderInputRoot: os.Getenv("TARJAMA_DUBBING_RENDER_ROOT"), QuarantineRoot: os.Getenv("TARJAMA_DUBBING_VIDEO_DELIVERY_ROOT"), AudioDeliveryRoot: os.Getenv("TARJAMA_DUBBING_AUDIO_DELIVERY_ROOT"),
+	}
+	switch os.Getenv("TARJAMA_DUBBING_CONTEXT_SPLIT") {
+	case "", "0":
+	case "1":
+		cfg.AdaptiveContext = true
+		cfg.ContextRoot = os.Getenv("TARJAMA_DUBBING_CONTEXT_ROOT")
+		cfg.ContextRunnerSHA = os.Getenv("TARJAMA_DUBBING_CONTEXT_RUNNER_SHA256")
+		if os.Getenv("APP_MODE") != "test" || cfg.ContextRunnerSHA != qualifiedContextRunnerSHA {
+			return DubbingRuntimeCandidate{}, errors.New("Découpage réservé à la qualification privée")
+		}
+		if err := candidateDirectory(cfg.ContextRoot); err != nil {
+			return DubbingRuntimeCandidate{}, err
+		}
+	default:
+		return DubbingRuntimeCandidate{}, errors.New("Configuration de découpage invalide")
 	}
 	cfg.QwenProfile = os.Getenv("TARJAMA_DUBBING_QWEN_PROFILE")
 	if cfg.QwenProfile != "" && !validDubbingQwenProfile(cfg.QwenProfile) {
@@ -93,6 +111,14 @@ func NewDubbingWorkerCandidate(s *Store, cfg DubbingRuntimeCandidate) (*DubbingW
 	if !dubbingReadOnlyMount(cfg.QuarantineRoot) || !dubbingReadOnlyMount(cfg.AudioDeliveryRoot) {
 		return nil, errors.New("Les remises de doublage doivent être montées en lecture seule")
 	}
+	if cfg.AdaptiveContext {
+		if os.Getenv("APP_MODE") != "test" || cfg.ContextRunnerSHA != qualifiedContextRunnerSHA || cfg.QwenProfile != "tarjama-tts-qwen-4cpu-v1" {
+			return nil, errors.New("Profil de découpage non qualifié")
+		}
+		if err := candidateDirectory(cfg.ContextRoot); err != nil {
+			return nil, err
+		}
+	}
 	identity := qualificationMTLSIdentity{Address: cfg.Address, Socket: cfg.Socket, TokenFile: cfg.TokenFile, CAFile: cfg.CAFile, CertFile: cfg.CertFile, KeyFile: cfg.KeyFile}
 	client, err := identity.client()
 	if err != nil {
@@ -107,6 +133,13 @@ func newDubbingWorkerCandidateWithClient(s *Store, cfg DubbingRuntimeCandidate, 
 	vad := &BrokerDubbingVAD{Store: s, Client: client, Root: cfg.VADRoot}
 	compose := &brokerComposeAudio{Store: s, Client: client, Root: cfg.ComposeRoot, AudioDeliveryRoot: cfg.AudioDeliveryRoot}
 	models := &BrokerDubbingExecutor{Operations: s, Client: client, Root: cfg.CheckpointRoot, LoadCheckpoint: s.LoadDubbingCheckpoint, QwenProfile: cfg.QwenProfile}
+	var vocal DubbingUnitExecutor = models
+	if cfg.AdaptiveContext {
+		counter := &brokerContextCounter{Client: client, Root: cfg.ContextRoot}
+		services := &brokerContextServices{Counter: counter, Models: models, RunnerSHA256: cfg.ContextRunnerSHA}
+		vocal = adaptiveDubbingModels{Base: models, Adaptive: &adaptiveDubbingExecutor{Journal: s, Services: services, SafetyPositions: 32}}
+	}
+
 	renderer := &brokerDirectRenderer{Store: s, Client: client, Source: source, VAD: vad, ComposeRoot: cfg.ComposeRoot, CheckpointRoot: cfg.CheckpointRoot, OutputRoot: cfg.RenderInputRoot, Quarantine: cfg.QuarantineRoot, AudioDeliveryRoot: cfg.AudioDeliveryRoot}
-	return &DubbingWorker{Store: s, Broker: client, Pins: pins, CancelByKey: cfg.CancelByKey, SourceAudio: source, ComposeAudio: compose, VADRoot: cfg.VADRoot, DirectQuarantine: cfg.QuarantineRoot, Executor: DubbingExecutorRouter{Models: pinnedDubbingModels{Pins: pins, Models: models}, Media: PinnedDubbingExecutor{Pins: pins, Renderer: renderer}}}
+	return &DubbingWorker{Store: s, Broker: client, Pins: pins, CancelByKey: cfg.CancelByKey, SourceAudio: source, ComposeAudio: compose, VADRoot: cfg.VADRoot, DirectQuarantine: cfg.QuarantineRoot, Executor: DubbingExecutorRouter{Models: pinnedDubbingModels{Pins: pins, Models: vocal}, Media: PinnedDubbingExecutor{Pins: pins, Renderer: renderer}}}
 }

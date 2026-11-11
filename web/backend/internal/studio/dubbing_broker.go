@@ -25,12 +25,13 @@ import (
 // provisioned broker. It is not enabled by the web API or worker configuration.
 // The render and assemble phases need their own administered profiles.
 type BrokerDubbingExecutor struct {
-	Operations     *Store
-	Client         *IsolatedClient
-	Root           string
-	Poll           time.Duration
-	LoadCheckpoint func(context.Context, DubbingWork) (DubbingCheckpoint, error)
-	QwenProfile    string
+	contextKey, contextText, contextRunnerSHA string
+	Operations                                *Store
+	Client                                    *IsolatedClient
+	Root                                      string
+	Poll                                      time.Duration
+	LoadCheckpoint                            func(context.Context, DubbingWork) (DubbingCheckpoint, error)
+	QwenProfile                               string
 }
 
 var dubbingQwenProfilePattern = regexp.MustCompile(`^tarjama-tts-qwen(?:-[a-z0-9]+)*-v[0-9]+$`)
@@ -66,6 +67,17 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 	}
 	p := w.Paragraphs[w.Ordinal]
 	text := []byte(strings.TrimSpace(p.Text) + "\n")
+	if e.contextKey != "" {
+		if w.Phase != "synthesize" || e.QwenProfile != "tarjama-tts-qwen-4cpu-v1" || e.contextRunnerSHA != qualifiedContextRunnerSHA || !strings.HasPrefix(e.contextKey, "dub-") || !validSHA(strings.TrimPrefix(e.contextKey, "dub-")) {
+			return nil, ErrConflict
+		}
+		key = e.contextKey
+		p.Text = e.contextText
+		text, err = contextRunnerPayload(p.Text)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if len(text) <= 1 || len(text) > 16000 || utf8.RuneCount(text) > 4000 {
 		return nil, errors.New("Texte de doublage hors limites")
 	}
@@ -197,6 +209,21 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 		case "succeeded":
 			goto ready
 		case "failed", "cancelled", "expired", "acknowledged":
+			if e.contextKey != "" && current.State == "failed" && len(current.Outputs) == 0 {
+				stop, x := readContextFailure(ctx, e.Client, op.ID)
+				if x != nil {
+					return nil, x
+				}
+				if stop != nil {
+					if e.Operations == nil {
+						return nil, ErrConflict
+					}
+					if x = e.Operations.recordContextFailure(ctx, w, key, op.ID, profile, expectedInputs["text.txt"].SHA256, stop.Category); x != nil {
+						return nil, x
+					}
+					return nil, stop
+				}
+			}
 			if dubbingRetryTerminal(current.Error) != "" && current.State == dubbingRetryTerminal(current.Error) && len(current.Outputs) == 0 {
 				return nil, &dubbingMemoryStop{key: key, remote: op.ID, reason: current.Error}
 			}
@@ -256,6 +283,16 @@ ready:
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
+		}
+		if e.contextKey != "" {
+			tokens := json.NewDecoder(bytes.NewReader(raw))
+			tokens.UseNumber()
+			if uniqueJSON(tokens, 0) != nil {
+				return nil, ErrConflict
+			}
+			if _, x := tokens.Token(); x != io.EOF {
+				return nil, ErrConflict
+			}
 		}
 		var m struct {
 			Voice     string  `json:"voice_id"`

@@ -1,7 +1,7 @@
 package studio
 
-// This candidate store is not yet called by the worker. Its fence and CAS
-// preserve original paragraph/checkpoint identities across split recovery.
+// The private adaptive worker uses this store. Its fence and CAS preserve
+// original paragraph/checkpoint identities across split recovery.
 import (
 	"context"
 	"encoding/json"
@@ -32,13 +32,16 @@ func validateContextAdvance(previous, next dubbingContextTree, text string) erro
 		if n.State == "pending" {
 			for _, wanted := range next.Nodes {
 				if wanted.Path == n.Path && wanted.State == "split" {
-					if candidate.split(text, n.Path, wanted.FailureCategory, wanted.FailureRemoteID) == nil && reflect.DeepEqual(candidate, next) {
+					if candidate.splitRecorded(text, n.Path, wanted.FailureCategory, wanted.FailureRemoteID, wanted.BudgetPromptPositions, wanted.BudgetSafetyPositions) == nil && reflect.DeepEqual(candidate, next) {
 						return nil
 					}
 				}
 			}
 			for _, wanted := range next.Nodes {
 				if wanted.Path == n.Path && wanted.State == "complete" {
+					if wanted.FinishReason == "runner_guard_passed" && candidate.completeGuarded(text, n.Path, wanted.RemoteID, wanted.ArtifactSHA256, wanted.AudioMS, wanted.RunnerSHA256) == nil && reflect.DeepEqual(candidate, next) {
+						return nil
+					}
 					if candidate.complete(text, n.Path, wanted.RemoteID, wanted.ArtifactSHA256, wanted.AudioMS, wanted.Frames, wanted.FinishReason) == nil && reflect.DeepEqual(candidate, next) {
 						return nil
 					}
@@ -62,8 +65,8 @@ func contextParentKey(w DubbingWork) (string, error) {
 }
 
 // saveDubbingContextTree persists one candidate transition under the current
-// job lease and project generation. The caller must authenticate any future
-// broker EOS/context signal before invoking it. No text is stored in the tree.
+// job lease and project generation. The caller authenticates the qualified
+// runner's completion/context signal before invoking it. No text is stored here.
 func (s *Store) saveDubbingContextTree(ctx context.Context, w DubbingWork, expected int64, next dubbingContextTree) (int64, error) {
 	if s == nil || s.DB == nil || w.Phase != "synthesize" || w.Ordinal < 0 || w.Ordinal >= len(w.Paragraphs) || expected < 0 {
 		return 0, ErrConflict

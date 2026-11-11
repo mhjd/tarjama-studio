@@ -1,6 +1,6 @@
 # Découpage Qwen : intégration privée du 11 novembre 2026
 
-Candidate basée sur `5a9d8be`, sans déploiement, sans lancement Qwen ni modification des 142 checkpoints réels. Le changement applicatif est réservé à `APP_MODE=test`. Les fichiers du banc précédent et ses diagnostics restent intacts.
+Candidate applicative `806e73d`, basée sur `5a9d8be`, sans déploiement, sans lancement Qwen par cet agent ni modification des 142 checkpoints réels. Le changement applicatif est réservé à `APP_MODE=test`. Les fichiers du banc précédent et ses diagnostics restent intacts. Les preuves administrateur ajoutées ci-dessous sont distinctes des tests applicatifs à modèles simulés.
 
 ## Ce qui est raccordé
 
@@ -16,11 +16,31 @@ Candidate basée sur `5a9d8be`, sans déploiement, sans lancement Qwen ni modifi
 
 Profil synthèse : `tarjama-tts-qwen-4cpu-v1`. Runner qualifié fourni par l'administrateur : SHA256 `5cb8ecab6cea1e3c849868de4108629739da81693721a0d4d322d8f93c3ffea5`. Compteur qualifié : SHA256 `024f0e1eaeea4d3f3634bb1998d70983aa9407adb80ecce4189da789cde495ca`.
 
-Le manifeste de succès réellement consommé contient `audio_seconds`, `audio_sha256`, `voice_id`, `voice_sha256`, `recipe=qwen-b11669-q4-v1`. Il n'expose ni EOS ni frames. La candidate enregistre donc `runner_guard_passed`, zéro frame inconnue et le SHA configuré du runner; elle n'invente pas une observation EOS. La garantie de succès du runner est technique (sortie moteur 0, compteur présent, frames sous plafond et garde de durée), pas une preuve que tous les mots sont prononcés. L'alignement et l'écoute restent nécessaires.
+Le manifeste de succès réellement consommé contient `audio_seconds`, `audio_sha256`, `voice_id`, `voice_sha256`, `recipe=qwen-b11669-q4-v1`. Il n'expose ni EOS ni frames. La candidate enregistre donc `runner_guard_passed`, `frames=0` comme valeur non renseignée et le SHA configuré du runner; elle n'invente pas une observation EOS. La garantie de succès du runner est technique (sortie moteur 0, compteur présent, frames sous plafond et garde de durée), pas une preuve que tous les mots sont prononcés. L'alignement et l'écoute restent nécessaires.
 
 Le SHA configuré lie administrativement le profil qualifié; le manifeste HTTP ne fournit pas une attestation cryptographique de l'image. Ne pas reconfigurer ce profil silencieusement.
 
 Preuve indépendante fournie par l'administrateur : passage 71, job `9ee55a4654acf67336e6fdfc06cf6450`, échec en 186,435 s, `generation_limit`, 768 frames avec contexte 1536. Le budget initial de 205 positions passe, mais ne suffit donc pas à empêcher une limite de génération. Diagnostic conservé sans ACK. Ce compte rendu ne prétend pas avoir exécuté ou écouté les deux nouvelles sous-parties réelles.
+
+## Preuves réelles administrateur reçues après le commit applicatif
+
+Ces résultats sont rapportés par l'administrateur; cet agent n'a ni relancé les synthèses ni consulté directement leurs fichiers privés.
+
+| Preuve | Résultat attesté |
+| --- | --- |
+| `ordinal71-parts-20261111-0` | Première sous-partie réelle : succès, 22,08 s d'audio en 84,162 s; sortie sauvegardée avant ACK. |
+| `ordinal71-parts-20261111-1` | Seconde sous-partie réelle : succès, 18,96 s d'audio en 78,143 s; sortie sauvegardée avant ACK. |
+| `app-context-counter-live-20261111-v2.log` | Binaire applicatif SHA `bfd2cf1d36c73f2f80061640bda1ce01467cdcce841bb005e6789879d707dbd4`, exécuté sous UID10002 contre le vrai courtier mTLS : `TestContextCounterLiveOnly` PASS, `wrapped_tokens=26`, `prompt_positions_with_voice=29`, replay cache/ACK PASS. Identité éphémère supprimée. |
+
+Les deux prises correspondent à la même source SHA256 `ca2001212645d86b97bf7ca36f65a0ca0e90a1a5d592080006a02850e0480bd5`, avec découpage textuel sans perte à une frontière proche du milieu, selon le reçu administrateur. Leur durée cumulée est 41,04 s; cela ne constitue pas encore une validation de l'assemblage, de l'alignement, des raccords audibles ni de l'intégralité des mots prononcés. L'administrateur vérifie actuellement alignement et assemblage, sans nouvelle synthèse.
+
+Ces preuves qualifient séparément le **client compteur réel** et les **deux synthèses réelles administrateur**. Elles ne transforment pas `TestContextBrokerWorkerPipeline142` en essai de modèles réels : ce pipeline applicatif utilise toujours un courtier et des modèles simulés.
+
+## État exact du raccordement runtime
+
+Le raccordement applicatif existe dans `806e73d` : la commande `dubbing-worker` charge `LoadDubbingRuntimeCandidate`, construit `NewDubbingWorkerCandidate`, puis `newDubbingWorkerCandidateWithClient` sélectionne `adaptiveDubbingModels` lorsque `AdaptiveContext` est activé. Seule la phase synthèse utilise l'exécuteur adaptatif; l'alignement conserve l'exécuteur existant. Le coordinateur de pin enveloppe toujours l'ensemble.
+
+Il ne reste donc pas un appel d'adaptateur à ajouter au code runtime. Restent à préparer et qualifier sur une nouvelle copie privée : image worker contenant ce commit, migrations 025/026, variables et répertoires durables indiqués plus bas, puis essai du véritable worker utilisant les sous-parties, l'assemblage et l'alignement. Les anciennes images privées ne contiennent pas automatiquement ces changements. Aucun worker réel n'a été activé avec cette option et aucun raccord public n'est autorisé par cette candidate (`APP_MODE=test` requis).
 
 ## Qualification effectuée ici
 
@@ -38,7 +58,7 @@ Preuves locales : `/mnt/tarjama-context-tests/codex/test-final-regressions.log`,
 
 Banc neuf/cache/temp : moins de 733 Mo supplémentaires observés, sous le budget de 2 Gio. Minimum observé jusqu'à la dernière compilation : racine 11 232 382 976 octets, annexe 17 191 841 792 octets, au-dessus des seuils imposés. PostgreSQL était temporaire en tmpfs et sans volume utilisateur. Aucune image reconstruite/importée.
 
-## Compteur mTLS seul à lancer par l'administrateur
+## Compteur mTLS seul : procédure exécutée par l'administrateur
 
 Binaire : `/mnt/tarjama-context-tests/codex/studio-context.test`.
 
@@ -66,4 +86,4 @@ Sur une nouvelle copie seulement : appliquer les migrations existantes jusqu'à 
 
 Variables additionnelles de qualification : `APP_MODE=test`, `TARJAMA_DUBBING_CONTEXT_SPLIT=1`, `TARJAMA_DUBBING_CONTEXT_ROOT` vers le répertoire privé existant, `TARJAMA_DUBBING_CONTEXT_RUNNER_SHA256` égal au SHA qualifié ci-dessus, `TARJAMA_DUBBING_QWEN_PROFILE=tarjama-tts-qwen-4cpu-v1`. Les protections et variables de pin/retrait sûr/cancel-by-key déjà requises restent nécessaires. Aucune de ces variables n'a été activée sur un worker réel ici.
 
-Avant une reprise réelle : reçu administrateur du test compteur client, revue du runner/profil toujours épinglé, marge RAM/disque et feu vert séparé. Restent non qualifiés par cette itération : reprise réelle des 142 unités avec le nouvel adaptateur, assemblage/écoute des sous-parties réelles du passage 71, pipeline de conférence long avec ce découpage et qualité linguistique. Le défaut de 1536 positions n'est pas annoncé comme résolu par le seul prévol : le repli sur `generation_limit` est indispensable.
+Le reçu administrateur du test compteur client est maintenant PASS (ci-dessus). Avant une reprise réelle du worker restent nécessaires : revue du runner/profil toujours épinglé, marge RAM/disque et feu vert séparé. Restent non qualifiés par cette itération : reprise réelle des 142 unités avec le nouvel adaptateur, assemblage/écoute et alignement des sous-parties réelles du passage 71, pipeline de conférence long avec ce découpage et qualité linguistique. Le défaut de 1536 positions n'est pas annoncé comme résolu par le seul prévol : le repli sur `generation_limit` est indispensable.

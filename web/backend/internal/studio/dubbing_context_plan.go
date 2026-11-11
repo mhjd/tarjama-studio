@@ -169,3 +169,25 @@ func bisectDubbingContext(text string, startMS, endMS int64, depth int) ([]dubbi
 	}
 	return []dubbingContextPart{{StartByte: 0, EndByte: offset, SourceStartMS: startMS, SourceEndMS: endMS}, {StartByte: offset, EndByte: len(text), SourceStartMS: startMS, SourceEndMS: endMS}}, nil
 }
+
+// contextRunnerPayload preserves the fragment byte-for-byte. The candidate
+// runner's -f processing removes exactly the single LF appended here; it must
+// be paired with the same qualified --no-escape tokenizer and runner version.
+// It is not used by the existing synthesis path.
+func contextRunnerPayload(text string) ([]byte, error) {
+	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || len(text) > 15999 || strings.ContainsRune(text, '\x00') {
+		return nil, errors.New("invalid context runner text")
+	}
+	return append([]byte(text), '\n'), nil
+}
+
+// contextUsageFromCount consumes a future authenticated count from the exact
+// runner/tokenizer pair. Prompt positions already include wrapped text tokens;
+// separate the terms so that text is not counted twice. Audio reservation and
+// EOS safety are supplied by the caller and are not inferred from text length.
+func contextUsageFromCount(wrappedTokens, promptPositions, reservedFrames, safetyPositions int) (dubbingContextUsage, error) {
+	if wrappedTokens <= 0 || promptPositions < wrappedTokens || reservedFrames <= 0 || reservedFrames >= 768 || safetyPositions <= 0 {
+		return dubbingContextUsage{}, errors.New("invalid counted context budget")
+	}
+	return dubbingContextUsage{PromptTokens: promptPositions - wrappedTokens, TextTokens: wrappedTokens, AudioTokens: reservedFrames, SafetyTokens: safetyPositions}, nil
+}

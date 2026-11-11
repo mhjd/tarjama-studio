@@ -139,3 +139,42 @@ func TestDubbingContextBisectDepthLimit(t *testing.T) {
 		t.Fatal("unbounded splitting")
 	}
 }
+
+func TestContextRunnerPayloadKeepsExactBytes(t *testing.T) {
+	for _, text := range []string{"a\\nb", "a\nb\n", "  Une phrase.  ", "العربية\u00a0français"} {
+		payload, err := contextRunnerPayload(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(payload[:len(payload)-1]) != text || payload[len(payload)-1] != '\n' {
+			t.Fatal("runner payload changed")
+		}
+	}
+	for _, text := range []string{"", " \n", "a\x00b", string([]byte{0xff})} {
+		if _, err := contextRunnerPayload(text); err == nil {
+			t.Fatal("invalid payload accepted")
+		}
+	}
+}
+
+func TestContextUsageCountDoesNotCountTextTwice(t *testing.T) {
+	usage, err := contextUsageFromCount(202, 205, 562, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !contextFits(usage, 768) {
+		t.Fatal("valid bounded arithmetic refused")
+	}
+	usage, err = contextUsageFromCount(202, 205, 563, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contextFits(usage, 768) {
+		t.Fatal("no room for safety margin")
+	}
+	for _, x := range [][4]int{{0, 205, 1, 1}, {202, 201, 1, 1}, {202, 205, 768, 1}, {202, 205, 1, 0}} {
+		if _, err = contextUsageFromCount(x[0], x[1], x[2], x[3]); err == nil {
+			t.Fatal("invalid count accepted", x)
+		}
+	}
+}

@@ -66,6 +66,20 @@ env CGO_ENABLED=0 TMPDIR=/mnt/tarjama-context-tests/codex/tmp \
 
 Reçu de surveillance `compile-context-worker.json` : sortie 0, aucun arrêt de garde, minimum libre racine 11 231 117 312 octets et annexe 17 042 276 352 octets; maximum de nouvelles données comptabilisées 1 012 876 815 octets, sous les 2 Gio autorisés. Aucune image construite/importée et aucun processus worker/Qwen lancé. L'administrateur prépare séparément l'image dérivée privée; cela ne constitue pas une activation.
 
+### Reçu administrateur de l'image dérivée
+
+Image construite et binaire vérifié dans son rootfs par l'administrateur, sans démarrage, import CRI ni déploiement :
+
+- Référence Docker `tarjama-private-context-worker:806e73d`.
+- Docker image ID `sha256:8253f663b6805947320042df60017c880f63708d0210309649891b13b25f244c` (ne pas confondre avec un digest OCI non fourni).
+- Source applicative `806e73d3c53599f5bf6c175a112b501b8843aade`; binaire SHA256 `77df31659d37834740824f2520adec3855e68b254ea63e7885007ca803fa0cc8`.
+- Base active conservée, préfixe communiqué `760402f...`; le reçu administrateur conserve l'identité complète.
+- Reçu privé : `/srv/vps-storage/tts-release-build-20261105/worker-context-806e73d-20261111/receipt.json`.
+
+État rapporté : production 6/6, HTTPS 200, courtier sans job actif. Ce reçu valide la construction et le contenu du binaire, pas l'exécution de cette image.
+
+Arrêt à la fin du budget de 30 minutes : preuves et banc conservés; PostgreSQL jetable de cette session déjà supprimé après les tests. Aucune migration, reprise ou activation effectuée. La prochaine qualification est déjà autorisée dans son périmètre privé : préparer une nouvelle copie, appliquer 025/026 sur cette copie, valider le véritable worker adaptatif avec réemploi des 142 étapes, puis la conférence complète. Il reste à préparer concrètement et valider ce parcours, sans demander ni présumer une autorisation de publication publique.
+
 ## Qualification effectuée ici
 
 Binaire Go Linux compilé hors réseau sur le banc exécutable administrateur. Tests ciblés exécutés avec PostgreSQL jetable, schémas synthétiques et courtier HTTP simulé :

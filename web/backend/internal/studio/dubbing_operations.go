@@ -98,7 +98,7 @@ func (s *Store) reconcileDubbingOperations(ctx context.Context, client *Isolated
 		}
 		// Direct renders have a separate durable handoff, tombstone and ACK
 		// protocol. The generic short-unit reconciler must never delete one.
-		if item.profile == directDubbingProfile || item.profile == legacyDirectDubbingProfile || item.profile == "tarjama-direct-stream-v1" || item.profile == sourceFlacProfile || item.profile == sourceWindowProfile || isComposeProfile(item.profile) || item.profile == joinAudioProfile || item.profile == onepassTwoAudioProfile || item.profile == onepassFIFOTwoAudioProfile || item.profile == tarAudioProfile {
+		if item.profile == directDubbingProfile || item.profile == legacyDirectDubbingProfile || item.profile == "tarjama-direct-stream-v1" || item.profile == sourceFlacProfile || item.profile == sourceWindowProfile || item.profile == sourceInfoProfile || isComposeProfile(item.profile) || item.profile == joinAudioProfile || item.profile == onepassTwoAudioProfile || item.profile == onepassFIFOTwoAudioProfile || item.profile == tarAudioProfile {
 			continue
 		}
 		_, _ = s.DB.Exec(ctx, "UPDATE dubbing_operations SET updated_at=now() WHERE key=$1", item.key)

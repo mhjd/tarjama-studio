@@ -98,6 +98,8 @@ func run() error {
 		return studio.DubbingSecondPrivateRecoveryQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-second-repin-qualification":
 		return studio.DubbingSecondPrivateRepinQualificationCommand(ctx, s, os.Args[2:])
+	case "dubbing-private-assembly-recovery-qualification":
+		return studio.DubbingPrivateAssemblyRecoveryQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-assembly-window-recovery-qualification":
 		return studio.DubbingAssemblyWindowRecoveryQualificationCommand(ctx, s, os.Args[2:])
 	case "dubbing-worker":

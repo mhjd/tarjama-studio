@@ -69,6 +69,11 @@ func (r *brokerDirectRenderer) PreparePinned(ctx context.Context, w DubbingWork,
 	if r == nil || r.Store == nil || r.Client == nil || r.Source == nil || r.VAD == nil || r.ComposeRoot == "" || r.CheckpointRoot == "" || r.OutputRoot == "" || r.Quarantine == "" || w.Phase != "assemble" {
 		return nil, ErrConflict
 	}
+	project, err := r.projectWithSourceGeometry(ctx, w, pinID)
+	if err != nil {
+		return nil, err
+	}
+	w.Project = project
 	takes, err := r.Store.loadDirectTakeCheckpoints(ctx, w, pinID, r.CheckpointRoot)
 	if err != nil {
 		return nil, err
@@ -144,7 +149,11 @@ func (r *brokerDirectRenderer) PreparePinned(ctx context.Context, w DubbingWork,
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(r.OutputRoot, key)
+	artifactDir, err := r.Store.privateAssemblyArtifactDirectory(ctx, w, key)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(r.OutputRoot, artifactDir)
 	assPath, assFP, err := writeDirectInput(dir, "subtitles.ass", []byte(built.ASS))
 	if err != nil {
 		return nil, err

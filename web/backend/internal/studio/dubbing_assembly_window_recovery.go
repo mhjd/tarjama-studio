@@ -294,7 +294,7 @@ func (s *Store) prepareAssemblyWindowRecovery(ctx context.Context, client *Isola
 func shaHex(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 
 func readAssemblyCacheFile(root, key, name string, limit int64) ([]byte, error) {
-	if !safeID.MatchString(key) || (name != "source.flac" && name != "source-info.json" && name != "regions.json") {
+	if !safeID.MatchString(key) || (name != "source.flac" && name != "source-info.json" && name != "regions.json" && name != "voice.flac") {
 		return nil, ErrConflict
 	}
 	dir := filepath.Join(root, key)

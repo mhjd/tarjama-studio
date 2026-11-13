@@ -132,7 +132,11 @@ func (s *Store) prepareDirectPublication(ctx context.Context, w DubbingWork, in 
 		if e != nil || !renderOK {
 			return ErrConflict
 		}
-		manifest, e := validateDirectManifest(in.Manifest, *p, in.Voice, in.Subtitles)
+		effective, e := effectiveDirectProject(ctx, tx, w, *p, in.PinID)
+		if e != nil {
+			return e
+		}
+		manifest, e := validateDirectManifest(in.Manifest, effective, in.Voice, in.Subtitles)
 		if e != nil {
 			return e
 		}

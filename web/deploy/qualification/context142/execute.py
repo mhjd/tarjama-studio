@@ -131,15 +131,21 @@ def resources(action):
         raise ValueError('resource window lacks reserved disk margin')
 
 
+def read_snapshot(k):
+    inventory = json.loads(k.pg(c.inventory_sql()))
+    has_second = c.validate_inventory(inventory)
+    return json.loads(k.pg(c.snapshot_sql(has_second)))
+
+
 def run(k, action, image, confirmed=False):
     verify_cluster(k, image)
-    snapshot = json.loads(k.pg(c.snapshot_sql()))
+    snapshot = read_snapshot(k)
     c.validate(snapshot, require_context=action not in ('preflight', 'migrate'))
     k.inside('verify-before-migrate' if action in ('preflight', 'migrate') else 'verify', snapshot)
     if action in ('verify', 'preflight'):
         return 'PASS_PRIVATE_CONTEXT142_PREFLIGHT_NO_WORKER'
     if action == 'migrate':
-        # Validated 001..024, optionally already 025/026. The exact binary
+        # Validated 001..023 or 024, optionally already 025/026. The exact binary
         # contains only 001..026; this starts no worker and creates no job.
         if len(snapshot['migrations']) != 26:
             k.inside('migrate', snapshot)
@@ -148,7 +154,7 @@ def run(k, action, image, confirmed=False):
             raise ValueError('explicit administrator resource window required')
         resources(action)
         k.inside(action, snapshot)
-    after = json.loads(k.pg(c.snapshot_sql()))
+    after = read_snapshot(k)
     c.validate(after)
     if action == 'synth' and len(after['checkpoints']['units']) != 143 or action == 'align' and len(after['checkpoints']['units']) != 144:
         raise ValueError('expected one unit not committed; preserve evidence')

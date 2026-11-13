@@ -11,7 +11,7 @@ import execute
 import manifest
 import unit_guard as guard
 
-IMAGE = 'preview.local/atelier/private-context-worker@sha256:' + 'a' * 64
+IMAGE = c.WORKER_REF
 
 
 def snapshot(count=142, state='queued'):
@@ -19,7 +19,7 @@ def snapshot(count=142, state='queued'):
     units = [{'ordinal': i // 2, 'phase': ('synthesize', 'align')[i % 2], 'checkpoint': {
         'acknowledged': True, 'source_pin_id': pin, 'artifact_sha256': hashlib.sha256(b'synthetic').hexdigest()}} for i in range(count)]
     return {'database': 'qualification', 'schema': c.SCHEMA, 'counts': [1, 1, 1, 1], 'only_schema': True,
-            'migrations': c.MIGRATIONS.copy(), 'context_tables': [True, True], 'state': state, 'idle': True, 'due': True, 'pending_media': False, 'memory_wait': False,
+            'migrations': c.MIGRATIONS.copy(), 'second_table': True, 'context_tables': [True, True], 'state': state, 'idle': True, 'due': True, 'pending_media': False, 'memory_wait': False,
             'media': {'name': c.MEDIA, 'generation': 1, 'size': c.SOURCE_SIZE, 'sha256': c.SOURCE_SHA},
             'identity_matches': True, 'original_ready': True, 'original_id': 'original', 'input_sha': 'plan-hash', 'second_prepared': state == 'queued',
             'protected': [{'remote_id': 'b' * 32, 'key': 'old-key', 'retired': False, 'category': 'unknown', 'ack': False, 'diagnostic_matches': True}],
@@ -49,6 +49,8 @@ def files(root, data):
 class Context142Tests(unittest.TestCase):
     def test_idle_manifest_and_fixed_environment(self):
         objects = manifest.render(c.NAMESPACE, IMAGE)['items']
+        saved = json.loads(Path(__file__).with_name('context142-13806e73.json').read_text())
+        self.assertEqual(saved['items'], objects)
         self.assertEqual([o['kind'] for o in objects], ['ConfigMap', 'NetworkPolicy', 'Pod'])
         pod = objects[2]
         recovery, pg = pod['spec']['containers'][1], pod['spec']['containers'][0]
@@ -177,11 +179,14 @@ class Context142Tests(unittest.TestCase):
             def __init__(self):
                 self.data = snapshot(); self.actions = []
             def pg(self, sql):
+                if sql == c.inventory_sql():
+                    return json.dumps({key: self.data[key] for key in ('database', 'schema', 'migrations', 'second_table', 'context_tables')})
                 return json.dumps(self.data)
             def inside(self, action, data):
                 self.actions.append(action)
                 if action == 'migrate':
                     self.data['migrations'] = c.MIGRATIONS.copy()
+                    self.data['second_table'] = True
                     self.data['context_tables'] = [True, True]
                 if action == 'synth' and len(self.data['checkpoints']['units']) == 142: self.data = snapshot(143)
                 if action == 'align' and len(self.data['checkpoints']['units']) == 143: self.data = snapshot(144)
@@ -203,6 +208,13 @@ class Context142Tests(unittest.TestCase):
             execute.run(k, 'align', IMAGE, True)
             self.assertEqual(len(k.data['checkpoints']['units']), 144)
             resources.assert_called()
+            older = FakeK(); older.data = snapshot(state='failed')
+            older.data.update(migrations=c.MIGRATIONS[:23], second_table=False, context_tables=[False, False])
+            execute.run(older, 'preflight', IMAGE)
+            self.assertEqual(older.actions, ['verify-before-migrate'])
+            execute.run(older, 'migrate', IMAGE)
+            self.assertEqual(older.data['migrations'], c.MIGRATIONS)
+            self.assertNotIn('synth', older.actions)
 
     def test_recovery_uses_existing_bounded_command_not_SQL_state_edit(self):
         def read(path): return ('a' if path.name == 'retry-token' else 'b') * 32
@@ -216,6 +228,29 @@ class Context142Tests(unittest.TestCase):
         self.assertEqual(guard.command('migrate'), ['/usr/local/bin/tarjama', 'migrate'])
         with patch.object(Path, 'read_text', lambda _: 'a' * 32):
             with self.assertRaises(ValueError): guard.command('repin')
+
+    def test_migration_023_preflight_does_not_reference_missing_024(self):
+        data = snapshot(state='failed')
+        data.update(migrations=c.MIGRATIONS[:23], second_table=False, context_tables=[False, False])
+        c.validate(data, require_context=False)
+        self.assertFalse(c.validate_inventory(data))
+        sql = c.snapshot_sql(False)
+        self.assertNotIn('FROM dubbing_second_private_retries', sql)
+        self.assertNotIn('pg_read_file', sql)
+        self.assertIn("'second_prepared',false", sql)
+        self.assertIn('FROM dubbing_exit1_private_retries', sql)
+        with self.assertRaises(ValueError): c.validate(data)
+        data['second_table'] = True
+        with self.assertRaises(ValueError): c.validate_inventory(data)
+
+    def test_imported_oci_index_is_not_cri_config(self):
+        alias = c.WORKER_REF
+        entry = {'imageID': alias, 'containerID': 'containerd://' + 'f' * 64}
+        image = {'id': c.IMAGE_CONFIG, 'repoDigests': [alias]}
+        container = {'status': {'id': 'f' * 64}, 'info': {'config': {'image': {'image': c.IMAGE_CONFIG, 'user_specified_image': alias}}}}
+        execute.verify_image(entry, alias, c.IMAGE_CONFIG, image, container)
+        with self.assertRaises(ValueError): execute.verify_image(entry, alias, c.IMAGE_INDEX, image, container)
+        with self.assertRaises(ValueError): c.worker_ref('preview.local/atelier/dubbing-worker-context@' + c.IMAGE_INDEX)
 
 
 if __name__ == '__main__': unittest.main()

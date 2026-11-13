@@ -71,7 +71,7 @@ Reçu de surveillance `compile-context-worker.json` : sortie 0, aucun arrêt de 
 Image construite et binaire vérifié dans son rootfs par l'administrateur, sans démarrage, import CRI ni déploiement :
 
 - Référence Docker `tarjama-private-context-worker:806e73d`.
-- Docker image ID `sha256:8253f663b6805947320042df60017c880f63708d0210309649891b13b25f244c` (ne pas confondre avec un digest OCI non fourni).
+- Identifiant initialement rapporté Docker `sha256:8253f663b6805947320042df60017c880f63708d0210309649891b13b25f244c`. **Correction administrateur du 13 novembre : il s'agit de l'index OCI, pas du config ID.** Après import : référence `preview.local/atelier/dubbing-worker-context@sha256:961186a7eb01c626f7f130169524204f784f16774b65f43204bb3fe68f845c0d`, config CRI `sha256:a63cf23337a019204c16d718a8753e2988cdabf4aa1df809c462679b848337f4`; couches et config vérifiées. Le nouveau helper utilise ces deux identités séparément.
 - Source applicative `806e73d3c53599f5bf6c175a112b501b8843aade`; binaire SHA256 `77df31659d37834740824f2520adec3855e68b254ea63e7885007ca803fa0cc8`.
 - Base active conservée, préfixe communiqué `760402f...`; le reçu administrateur conserve l'identité complète.
 - Reçu privé : `/srv/vps-storage/tts-release-build-20261105/worker-context-806e73d-20261111/receipt.json`.

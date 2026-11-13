@@ -170,6 +170,14 @@ func (b *brokerSourceAudio) prepare(ctx context.Context, w DubbingWork, pinID st
 	manifestSHA := hex.EncodeToString(mh[:])
 	h := sha256.Sum256([]byte(profile + "/" + base.Key + "/" + pinID + "/" + manifestSHA))
 	key := "source-" + hex.EncodeToString(h[:])
+	// Only the explicitly reviewed FAILED window receives a new request key.
+	// All other keys, the assembly key and the pin stay byte-for-byte stable.
+	if window != nil {
+		key, err = b.Store.assemblyWindowRetryKey(ctx, w, key, pinID, manifestSHA)
+		if err != nil {
+			return nil, err
+		}
+	}
 	req := pinnedDirectRequest{Key: key, Profile: profile, Params: map[string]string{}, PinID: pinID, PinSHA256: base.PinSHA256}
 	definition, err := json.Marshal(struct {
 		Request  pinnedDirectRequest `json:"request"`

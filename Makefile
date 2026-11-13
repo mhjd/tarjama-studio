@@ -1,5 +1,16 @@
 .PHONY: cli tui whisper-benchmark dev-api dev-api-reload dev-ui build-ui electron-build desktop-tools desktop-build desktop-package desktop-dist desktop-win-portable desktop-linux-appimage desktop-security-test desktop-windows-release desktop-linux-release desktop-release-checksums desktop-release desktop-dev npm-audit correction-skill-test
 
+.PHONY: context142-test context142-manifest context142-qualification
+
+context142-test:
+	PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s web/deploy/qualification/context142 -p 'test_context142.py' -v
+
+context142-manifest:
+	python3 -B web/deploy/qualification/context142/manifest.py $(ARGS)
+
+context142-qualification:
+	python3 -B web/deploy/qualification/context142/execute.py $(ARGS)
+
 cli:
 	.venv-asr/bin/python scripts/tarjama_cli.py $(ARGS)
 

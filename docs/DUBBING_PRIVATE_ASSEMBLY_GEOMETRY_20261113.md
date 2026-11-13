@@ -23,11 +23,13 @@ La commande vérifie sous transaction SERIALIZABLE et verrou de claim :
 - singleton synthétique, original succeeded, job failed sans lease/attente mémoire, même source/propriétaire/projet/version/génération/paragraphes;
 - même pin committed en DB et reçu GET mTLS complet, aucun média ordinaire actif;
 -182 prises/alignements ACK et fichiers vérifiés avec leurs clés/pins historiques;
-- tous les fichiers source/info/VAD/compose présents en DB acquittés, taille/SHA et identités; régions VAD validées; lots ordonnés et contigus liés à leur compose; un FLAC scellé committed+ACK, hash lu en flux et reçu GET handoff SHA/taille/manifeste/échantillons conforme;
+- tous les fichiers source/info/VAD/compose présents en DB acquittés, taille/SHA et identités; régions VAD validées; manifeste TAR variable ordonné avec silences explicites, membres liés aux compose acquittés, empreinte du flux vérifiée sans archive temporaire; un FLAC scellé committed+ACK, hash lu en flux et reçu GET handoff SHA/taille/manifeste/échantillons conforme;
 - aucune nouvelle opération assemble irrésolue/annulée : seuls les échecs historiques déjà couverts par027 sont exemptés. Aucun diagnostic inconnu n'est ACK;
 - aucune soumission du rendu parent ni intention de publication déjà créée. Un défaut après soumission nécessite la réconciliation/publication existante, cette commande le refuse.
 
 L'intention enregistre token, raison bornée, SHA256 d'une preuve de revue administrateur, identités et empreintes des prises, des caches, du snapshot et du job original. Seul `failed -> queued` est écrit. Même token et preuves sur queued idle rejouent le commit sans nouvelle tentative; les autres états/identités/fichiers divergents sont refusés. Les trois tentatives sont un budget dur, jamais réinitialisé par un worker.
+
+Le chemin variable utilisé par le renderer ne remplit pas l’ancienne table `dubbing_audio_batch_checkpoints` : son absence est normale. L’audit utilise le manifeste durable du TAR lié au handoff, vérifie chaque membre contre son compose et reconstitue seulement son empreinte vers `io.Discard` (aucun nouveau fichier, upload ou job TAR). Si des lignes de l’ancien chemin existent, elles sont aussi préservées et contrôlées.
 
 Les clés des voix, fenêtres, VAD, compose, TAR, pin et **du parent assemble** restent inchangées. Seul le répertoire des nouvelles entrées ASS/manifeste reçoit un suffixe local `-review-TOKEN`, afin de conserver un éventuel ancien artefact partiel. À182 le claim suivant est seulement `assemble`; les adaptateurs existants relisent leurs caches, sans nouveau Qwen/TAR s'ils sont valides. Les anciens journaux, erreurs inconnues, tables023/024/026/027 et anciens remotes ne sont pas modifiés.
 
@@ -55,7 +57,7 @@ Le client prend les racines checkpoint/source/VAD/compose/audio-delivery depuis 
 
 ## Preuves et limites
 
-Tests ciblés sur PostgreSQL jetable en tmpfs et broker HTTP simulé, sans média utilisateur, sans synthèse et sans migration réelle du banc privé. Ils couvrent validation stricte des six clés/empreinte/durée/FPS/dimensions, ancien schéma fenêtre inchangé, perte ACK après preuve durable et rejeu sans probe, snapshot/document inchangés, validation réelle de l'intention de publication avec géométrie locale, reprise après commit avant claim, conservation182/caches et clé parente, limite3 tentatives et refus unsafe.
+Treize tests ciblés PASS (dont des sous-cas négatifs), migration rejouée deux fois sur la copie synthétique, sur PostgreSQL jetable en tmpfs et broker HTTP simulé, sans média utilisateur, sans synthèse et sans migration réelle du banc privé. Ils couvrent validation stricte des six clés/empreinte/durée/FPS/dimensions, ancien schéma fenêtre inchangé, perte ACK après preuve durable et rejeu sans probe, snapshot/document inchangés, validation réelle de l'intention de publication avec géométrie locale, reprise après commit avant claim, conservation182/caches et clé parente, limite3 tentatives et refus unsafe.
 
 Le dossier de livraison `/mnt/tarjama-context-recovery/codex/bin` contient binaire/test/rapport JSON et logs. Compilation uniquement avec caches/temp dans le banc exécutable réservé2GiB, GOPROXY=off; pas de Docker build, image/importCRI ou déploiement par cet agent. Le fichier préexistant `prepare_exit1_admin.py` demeure inchangé et exclu.
 

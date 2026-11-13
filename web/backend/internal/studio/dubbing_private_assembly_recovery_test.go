@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,11 +48,26 @@ func makePrivateAssemblyFixture(t *testing.T) (*assemblyRecoveryFixture, private
 	}
 	final := []byte("synthetic full FLAC")
 	finalRemote := id()
-	manifest := strings.Repeat("d", 64)
+	plan := variableAudioManifest{Version: 2, SampleRate: 48000, OutputSamples: 48000, Parts: []variableAudioPart{{Kind: "audio", Name: "part-0000.flac", Size: int64(len(audio)), SHA256: shaHex(audio), Samples: 48000}}}
+	manifestRaw, _ := json.Marshal(plan)
+	manifest := shaHex(manifestRaw)
+	tarFP, e := streamDubbingPartsTar(ctx, io.Discard, plan, map[string]string{"part-0000.flac": filepath.Join(r.ComposeRoot, key, "voice.flac")})
+	if e != nil {
+		t.Fatal(e)
+	}
+	tarKey := "onepass-tar-" + shaHex([]byte("onepass-tar-v1/"+f.base+"/"+f.pin+"/"+manifest+"/"+tarFP.SHA256))
+	def, _ := json.Marshal(struct {
+		Request  operationRequest `json:"request"`
+		Manifest []byte           `json:"manifest"`
+		Tar      inputFingerprint `json:"tar"`
+	}{operationRequest{Key: tarKey, Profile: tarAudioProfile, Params: map[string]string{}}, manifestRaw, tarFP})
+	if _, e = f.s.DB.Exec(ctx, `INSERT INTO dubbing_direct_submissions(operation_key,job_id,definition) VALUES($1,$2,$3)`, tarKey, w.ID, def); e != nil {
+		t.Fatal(e)
+	}
 	if err = os.WriteFile(filepath.Join(r.DeliveryRoot, finalRemote+".flac"), final, 0444); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.s.DB.Exec(ctx, `INSERT INTO dubbing_audio_handoffs(operation_key,job_id,owner_id,project_id,source_version,generation,pin_id,remote_id,manifest_sha256,samples,output_size,output_sha256,state,acknowledged) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,48000,$10,$11,'committed',true)`, "tar-"+strings.Repeat("e", 64), w.ID, w.Owner, w.ProjectID, w.Version, w.Generation, f.pin, finalRemote, manifest, len(final), shaHex(final))
+	_, err = f.s.DB.Exec(ctx, `INSERT INTO dubbing_audio_handoffs(operation_key,job_id,owner_id,project_id,source_version,generation,pin_id,remote_id,manifest_sha256,samples,output_size,output_sha256,state,acknowledged) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,48000,$10,$11,'committed',true)`, tarKey, w.ID, w.Owner, w.ProjectID, w.Version, w.Generation, f.pin, finalRemote, manifest, len(final), shaHex(final))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,5 +221,16 @@ func TestPrivateAssemblyCommandIsTestOnly(t *testing.T) {
 				t.Fatal("accepted")
 			}
 		})
+	}
+}
+
+func TestPrivateAssemblyRecoveryUsesVariableTARWithoutLegacyLots(t *testing.T) {
+	f, r := makePrivateAssemblyFixture(t)
+	ctx := context.Background()
+	if _, err := f.s.DB.Exec(ctx, `DELETE FROM dubbing_audio_batch_checkpoints WHERE job_id=$1`, f.w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.preparePrivateAssemblyRecovery(ctx, f.client, r); err != nil {
+		t.Fatal("real variable path has no legacy batch rows", err)
 	}
 }

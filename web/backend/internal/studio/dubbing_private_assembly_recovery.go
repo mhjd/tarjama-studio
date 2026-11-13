@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 
 	"github.com/jackc/pgx/v5"
@@ -250,13 +252,13 @@ func auditPrivateAssemblyCaches(ctx context.Context, tx pgx.Tx, w DubbingWork, p
 	// Preserve batch order and link every batch to the verified compose cache.
 	var batchJSON []byte
 	var batchesOK bool
-	err := tx.QueryRow(ctx, `SELECT count(*)>0 AND bool_and(b.owner_id=$2 AND b.project_id=$3 AND b.source_version=$4 AND b.generation=$5 AND b.pin_id=$6 AND EXISTS(SELECT 1 FROM dubbing_composed_audio_checkpoints c WHERE c.job_id=b.job_id AND c.remote_id=b.remote_id AND c.output_sha256=b.output_sha256 AND c.output_size=b.output_size AND c.pin_id=b.pin_id AND c.acknowledged)),COALESCE(jsonb_agg(to_jsonb(b) ORDER BY ordinal),'[]'::jsonb)::text FROM dubbing_audio_batch_checkpoints b WHERE job_id=$1`, w.ID, w.Owner, w.ProjectID, w.Version, w.Generation, pin).Scan(&batchesOK, &batchJSON)
+	err := tx.QueryRow(ctx, `SELECT (count(*)=0 OR bool_and(b.owner_id=$2 AND b.project_id=$3 AND b.source_version=$4 AND b.generation=$5 AND b.pin_id=$6 AND EXISTS(SELECT 1 FROM dubbing_composed_audio_checkpoints c WHERE c.job_id=b.job_id AND c.remote_id=b.remote_id AND c.output_sha256=b.output_sha256 AND c.output_size=b.output_size AND c.pin_id=b.pin_id AND c.acknowledged))),COALESCE(jsonb_agg(to_jsonb(b) ORDER BY ordinal),'[]'::jsonb)::text FROM dubbing_audio_batch_checkpoints b WHERE job_id=$1`, w.ID, w.Owner, w.ProjectID, w.Version, w.Generation, pin).Scan(&batchesOK, &batchJSON)
 	if err != nil || !batchesOK {
 		return "", ErrConflict
 	}
 	inventory = append(inventory, batchJSON)
 	var contiguous bool
-	err = tx.QueryRow(ctx, `SELECT bool_and(ordinal=rn-1 AND start_ms=previous_end AND end_ms>start_ms AND end_ms-start_ms<=60000) FROM (SELECT ordinal,start_ms,end_ms,row_number() OVER(ORDER BY ordinal) rn,COALESCE(lag(end_ms) OVER(ORDER BY ordinal),0) previous_end FROM dubbing_audio_batch_checkpoints WHERE job_id=$1) b`, w.ID).Scan(&contiguous)
+	err = tx.QueryRow(ctx, `SELECT COALESCE(bool_and(ordinal=rn-1 AND start_ms=previous_end AND end_ms>start_ms AND end_ms-start_ms<=60000),true) FROM (SELECT ordinal,start_ms,end_ms,row_number() OVER(ORDER BY ordinal) rn,COALESCE(lag(end_ms) OVER(ORDER BY ordinal),0) previous_end FROM dubbing_audio_batch_checkpoints WHERE job_id=$1) b`, w.ID).Scan(&contiguous)
 	if err != nil || !contiguous {
 		return "", ErrConflict
 	}
@@ -286,6 +288,45 @@ func auditPrivateAssemblyCaches(ctx context.Context, tx pgx.Tx, w DubbingWork, p
 		return "", ErrConflict
 	}
 	for _, h := range hs {
+		var definition []byte
+		if err = tx.QueryRow(ctx, `SELECT definition FROM dubbing_direct_submissions WHERE operation_key=$1 AND job_id=$2`, h.key, w.ID).Scan(&definition); err != nil {
+			return "", err
+		}
+		var stored struct {
+			Request  operationRequest `json:"request"`
+			Manifest []byte           `json:"manifest"`
+			Tar      inputFingerprint `json:"tar"`
+		}
+		if json.Unmarshal(definition, &stored) != nil || stored.Request.Key != h.key || stored.Request.Profile != tarAudioProfile || len(stored.Request.Params) != 0 || shaHex(stored.Manifest) != h.manifest {
+			return "", ErrConflict
+		}
+		var manifest variableAudioManifest
+		if json.Unmarshal(stored.Manifest, &manifest) != nil || manifest.OutputSamples != h.samples {
+			return "", ErrConflict
+		}
+		files := map[string]string{}
+		for _, part := range manifest.Parts {
+			if part.Kind != "audio" {
+				continue
+			}
+			var composeKey string
+			if err = tx.QueryRow(ctx, `SELECT operation_key FROM dubbing_composed_audio_checkpoints WHERE job_id=$1 AND owner_id=$2 AND project_id=$3 AND source_version=$4 AND generation=$5 AND pin_id=$6 AND output_size=$7 AND output_sha256=$8 AND acknowledged ORDER BY operation_key LIMIT 1`, w.ID, w.Owner, w.ProjectID, w.Version, w.Generation, pin, part.Size, part.SHA256).Scan(&composeKey); err != nil {
+				return "", err
+			}
+			if !safeID.MatchString(composeKey) {
+				return "", ErrConflict
+			}
+			files[part.Name] = filepath.Join(r.ComposeRoot, composeKey, "voice.flac")
+		}
+		tarFP, e := streamDubbingPartsTar(ctx, io.Discard, manifest, files)
+		if e != nil || tarFP != stored.Tar {
+			return "", ErrConflict
+		}
+		base, e := dubbingOperationKey(w)
+		if e != nil || h.key != "onepass-tar-"+shaHex([]byte("onepass-tar-v1/"+base+"/"+pin+"/"+h.manifest+"/"+tarFP.SHA256)) {
+			return "", ErrConflict
+		}
+		inventory = append(inventory, definition)
 		if _, err = verifyAudioHandoff(r.DeliveryRoot, h.remote, h.fp); err != nil {
 			return "", err
 		}

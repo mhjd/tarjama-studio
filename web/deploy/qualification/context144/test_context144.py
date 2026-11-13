@@ -184,5 +184,31 @@ class Context144Tests(unittest.TestCase):
         self.assertEqual(calls, [])
         with self.assertRaises(ValueError): controller.run(object(), 'too-long', 28801, int(time.time()) + 90000)
 
+    def test_confirmed_guard_wait_returns_slot_and_waits30(self):
+        for reason in ('wait_resources', 'wait_render_approval'):
+            with self.subTest(reason=reason):
+                host, current, calls = self.host_case()
+                controller.write_json(host / 'calls.json', 6)
+                def response(k, action, s, e, **kw):
+                    self.assertEqual(action, 'unit')
+                    return {'state': reason}
+                def stop_after_wait(seconds):
+                    self.assertEqual(seconds, 30)
+                    controller.STOP_REQUESTED = True
+                with patch.object(controller, 'inside', response), patch.object(controller.time, 'sleep', stop_after_wait):
+                    self.assertEqual(controller.run(object(), 'wait-test', 18000, int(time.time()) + 21600), 'PAUSED_BOUNDARY')
+                self.assertEqual(json.loads((host / 'calls.json').read_text()), 6)
+                self.assertEqual(len(current[0][0]['checkpoints']['units']), 144)
+                self.assertEqual(calls, [])
+
+    def test_lost_guard_response_keeps_conservative_slot(self):
+        host, current, calls = self.host_case()
+        controller.write_json(host / 'calls.json', 6)
+        with patch.object(controller, 'inside', side_effect=ValueError('response lost')):
+            with self.assertRaises(ValueError): controller.run(object(), 'lost-test', 18000, int(time.time()) + 21600)
+        self.assertEqual(json.loads((host / 'calls.json').read_text()), 7)
+        self.assertEqual(len(current[0][0]['checkpoints']['units']), 144)
+        self.assertEqual(calls, [])
+
 
 if __name__ == '__main__': unittest.main()

@@ -233,6 +233,15 @@ def run(k, window_id, seconds, declared_pod_deadline):
         result = inside(k, 'unit', s, extra, before=count, timeout=timeout, deadline=deadline,
                         required_annex=required_annex, render_approval=approved, phase=phase, watchdog_token='call-' + str(calls))
         event({'state': 'unit_result', 'result': result})
+        if result['state'] in ('wait_resources', 'wait_render_approval'):
+            # The verified guard returned BEFORE Popen(worker). Only this
+            # confirmed no-start response refunds the conservative slot.
+            # Exceptions/lost responses above leave the slot consumed.
+            calls -= 1
+            write_json(calls_path, calls)
+            event({'state': 'confirmed_no_worker_slot_returned', 'calls': calls, 'reason': result['state']})
+            time.sleep(30)
+            continue
         if result['state'] in ('resource_guard', 'unit_timeout', 'watchdog_stale', 'watchdog_anomaly'):
             raise ValueError('emergency stop; inspect preserved remote/DB receipts')
         after, after_extra = snapshot(k)

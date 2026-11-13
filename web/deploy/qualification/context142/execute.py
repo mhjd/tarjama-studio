@@ -96,13 +96,13 @@ def verify_cluster(k, image):
     if policy.get('podSelector') != {} or policy.get('ingress', []) or set(policy.get('policyTypes', [])) != {'Ingress', 'Egress'} or policy.get('egress') != objects[1]['spec']['egress']:
         raise ValueError('network policy differs')
     statuses = verify_pod(k.get('pod', c.POD), objects[2])
-    for name, ref, expected in (('recovery', image, c.IMAGE_CONFIG), ('postgres', c.POSTGRES, None)):
+    for name, ref, expected in (('recovery', image, c.IMAGE_CONFIG), ('postgres', c.POSTGRES, c.POSTGRES_CONFIG)):
         info = json.loads(subprocess.check_output(['k3s', 'crictl', 'inspecti', ref], stderr=subprocess.PIPE, timeout=60))['status']
         cid = statuses[name].get('containerID', '').removeprefix('containerd://')
         if not re.fullmatch('[a-f0-9]{64}', cid):
             raise ValueError('invalid container ID')
         container = json.loads(subprocess.check_output(['k3s', 'crictl', 'inspect', cid], stderr=subprocess.PIPE, timeout=60))
-        verify_image(statuses[name], ref, expected or info['id'], info, container)
+        verify_image(statuses[name], ref, expected, info, container)
     for name in ('db', 'journal', 'delivery'):
         pvc = k.get('pvc', 'context142-' + name)
         pv = k.get('pv', pvc['spec']['volumeName'])

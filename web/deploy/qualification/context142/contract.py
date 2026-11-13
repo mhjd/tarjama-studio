@@ -18,7 +18,8 @@ IMAGE_INDEX = 'sha256:8253f663b6805947320042df60017c880f63708d0210309649891b13b2
 BINARY_SHA = '77df31659d37834740824f2520adec3855e68b254ea63e7885007ca803fa0cc8'
 RUNNER_SHA = '5cb8ecab6cea1e3c849868de4108629739da81693721a0d4d322d8f93c3ffea5'
 COPY_ROOT = '/srv/vps-storage/tts-release-build-20261105/tts-long-13806e73'
-POSTGRES = 'docker.io/library/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73'
+POSTGRES = 'docker.io/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73'
+POSTGRES_CONFIG = 'sha256:1bea307dfb3ee30541a7acf7de14b58bcd6948da98e5d31a04c627c4d35ec64b'
 MIGRATIONS = '''001_initial.sql 002_isolated_media.sql 003_openrouter.sql 004_text_attempts.sql 005_oidc_sessions.sql 006_personalization.sql 007_dubbing.sql 008_dubbing_windows.sql 009_dubbing_operations.sql 010_source_pins.sql 011_dubbing_vad.sql 012_dubbing_publications.sql 013_direct_submissions.sql 014_dubbing_source_audio.sql 015_dubbing_composed_audio.sql 016_dubbing_audio_batches.sql 017_dubbing_audio_handoffs.sql 018_dubbing_recovery.sql 019_dubbing_memory_retries.sql 020_dubbing_memory_wait.sql 021_dubbing_capacity_wait.sql 022_dubbing_qwen_failure_diagnostics.sql 023_dubbing_exit1_private_retry.sql 024_dubbing_second_private_retry.sql 025_dubbing_context_trees.sql 026_dubbing_context_failures.sql'''.split()
 
 

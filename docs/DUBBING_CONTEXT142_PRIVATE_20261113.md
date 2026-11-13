@@ -15,7 +15,7 @@ Ordre prévu : copie froide cohérente à **142 unités**, prévol sans écritur
 - Base `qualification`, schéma `test_0854aafda71fef1cbda41f5ae1221908`, un utilisateur/projet/job ordinaire/job doublage. Le premier export doit rester `succeeded`, lié au même propriétaire/projet/version/génération. Son média de preuve conservé n'est ni monté ni modifié ici; ce pilote vérifie sa ligne DB, **pas son téléchargement HTTP**.
 - Image déjà construite `tarjama-private-context-worker:806e73d`, index OCI rapporté `sha256:8253f663b6805947320042df60017c880f63708d0210309649891b13b25f244c`. Binaire attendu `77df31659d37834740824f2520adec3855e68b254ea63e7885007ca803fa0cc8`.
 - **Référence OCI importée et vérifiée par l'administrateur** : `preview.local/atelier/dubbing-worker-context@sha256:961186a7eb01c626f7f130169524204f784f16774b65f43204bb3fe68f845c0d`, config CRI `sha256:a63cf23337a019204c16d718a8753e2988cdabf4aa1df809c462679b848337f4`. Le helper refuse un tag et ne traite pas le config CRI comme un digest OCI. Il exige ensuite config CRI, repoDigests et identité du conteneur réellement démarré concordants, y compris en présence d'un alias K3s.
-- PostgreSQL épinglé : `docker.io/library/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73`.
+- PostgreSQL épinglé sur la référence canonique CRI : `docker.io/library/postgres@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73`, config CRI attendu `sha256:1bea307dfb3ee30541a7acf7de14b58bcd6948da98e5d31a04c627c4d35ec64b`. Ce config ID est contrôlé indépendamment, sans accepter automatiquement celui renvoyé par inspecti.
 
 ## Préparation administrateur en un lot
 
@@ -36,7 +36,7 @@ Reçu administrateur DB désormais READY : job `955d0ec1fa2ba59703cd6d166046e6af
 
 Manifeste complet livré, déjà rendu avec le vrai OCI961 : `web/deploy/qualification/context142/context142-13806e73.json`. Il attend les PVC `context142-db` → `COPY_ROOT/db`, `context142-journal` → `COPY_ROOT/journal`, `context142-delivery` → seul répertoire delivery candidat RO; et les trois Secrets décrits plus haut. Si le prévol administrateur utilise un autre nom de PVC, préparer le raccord contrôlé avant application; ne pas remplacer un nom ou chemin silencieusement dans le JSON figé. La copie `storage/` reste préservée et n'est pas montée pour ces deux unités : ni API, ni export original n'est réécrit.
 
-SHA256 du JSON rendu : `60a8a66d18d6dff4e89efd02cc33de2fd45d7b86b0e446ae11f34f74d079db67`. Le test compare ce fichier au rendu des sources et refusera un ConfigMap obsolète.
+SHA256 du JSON rendu : `ff9f01f241edb82311a2b06ffd0036841b111e4c6bb7df57b596c46b6b535848`. Le test compare ce fichier au rendu des sources et refusera un ConfigMap obsolète.
 
 Valeur non secrète exacte :
 
@@ -102,7 +102,7 @@ Un pin engagé unique est contrôlé par GET mTLS, avec owner/projet/média/gén
 
 ## Tests réellement effectués le 13 novembre
 
-`PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s web/deploy/qualification/context142 -p 'test_context142.py' -v` : **13 tests PASS** hors réseau, sans PostgreSQL, Kubernetes ni courtier réel. Fixtures de 142 fichiers minuscules, contrôles hash/altération et replay de baseline; namespace/tag refusés, config CRI et alias prouvés, mauvais flags/montages/processus refusés, migrations exactes/manquantes, chemin 023 sans référence à la relation 024 absente, refus de comparer l'index8253 au config ID a63, chemin delivery exact et refus de ses voisins/ancien préfixe, queued/cancelled/lease/source refusés, pin et ancien échec non ACK simulés, ordre 142→143→144 et orchestration simulée. `make` n'étant pas installé dans ce shell, les mêmes tests ont été exécutés directement par Python; aucune installation faite.
+`PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s web/deploy/qualification/context142 -p 'test_context142.py' -v` : **14 tests PASS** hors réseau, sans PostgreSQL, Kubernetes ni courtier réel. Fixtures de 142 fichiers minuscules, contrôles hash/altération et replay de baseline; namespace/tag refusés, config CRI et alias prouvés, mauvais flags/montages/processus refusés, migrations exactes/manquantes, chemin 023 sans référence à la relation 024 absente, refus de comparer l'index8253 au config ID a63, chemin delivery exact et refus de ses voisins/ancien préfixe, queued/cancelled/lease/source refusés, pin et ancien échec non ACK simulés, ordre 142→143→144 et orchestration simulée. `make` n'étant pas installé dans ce shell, les mêmes tests ont été exécutés directement par Python; aucune installation faite.
 
 Non exécutés : import CRI, création de la nouvelle copie, restauration/migration PostgreSQL, prévol mTLS réel, repin/recovery réels, synthèse et alignement par ce nouveau helper, benchmark mémoire et conférence complète. Le helper est **testable**, pas encore qualifié sur le banc réel. Le précédent PASS administrateur des deux synthèses/assemblage/alignement et du client compteur reste distinct de cette qualification du vrai worker adaptatif.
 

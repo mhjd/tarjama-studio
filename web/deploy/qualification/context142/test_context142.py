@@ -262,5 +262,16 @@ class Context142Tests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError): execute.verify_volume_path('delivery', path)
         with self.assertRaises(ValueError): execute.verify_volume_path('db', c.COPY_ROOT + '-other/db')
 
+    def test_postgres_uses_proven_canonical_reference_and_config(self):
+        self.assertNotIn(':17-alpine', c.POSTGRES)
+        pg = manifest.render(c.NAMESPACE, IMAGE)['items'][2]['spec']['containers'][0]
+        self.assertEqual(pg['image'], c.POSTGRES)
+        entry = {'imageID': c.POSTGRES, 'containerID': 'containerd://' + 'e' * 64}
+        image = {'id': c.POSTGRES_CONFIG, 'repoDigests': [c.POSTGRES]}
+        container = {'status': {'id': 'e' * 64}, 'info': {'config': {'image': {'image': c.POSTGRES_CONFIG, 'user_specified_image': c.POSTGRES}}}}
+        execute.verify_image(entry, c.POSTGRES, c.POSTGRES_CONFIG, image, container)
+        bad = copy.deepcopy(image); bad['id'] = 'sha256:' + '0' * 64
+        with self.assertRaises(ValueError): execute.verify_image(entry, c.POSTGRES, c.POSTGRES_CONFIG, bad, container)
+
 
 if __name__ == '__main__': unittest.main()

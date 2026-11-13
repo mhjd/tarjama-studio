@@ -252,5 +252,15 @@ class Context142Tests(unittest.TestCase):
         with self.assertRaises(ValueError): execute.verify_image(entry, alias, c.IMAGE_INDEX, image, container)
         with self.assertRaises(ValueError): c.worker_ref('preview.local/atelier/dubbing-worker-context@' + c.IMAGE_INDEX)
 
+    def test_delivery_accepts_only_exact_administrator_qualified_path(self):
+        execute.verify_volume_path('delivery', '/srv/vps-storage/tts-dubbing/delivery')
+        execute.verify_volume_path('db', c.COPY_ROOT + '/db')
+        execute.verify_volume_path('journal', c.COPY_ROOT + '/journal')
+        for path in ('/var/lib/vps-tts/test-qualification/delivery', '/srv/vps-storage/tts-dubbing',
+                     '/srv/vps-storage/tts-dubbing/state', '/srv/vps-storage/tts-dubbing/delivery/child',
+                     '/srv/vps-storage/tts-dubbing-other/delivery', '/srv/vps-storage/applications/atelier/library'):
+            with self.subTest(path=path), self.assertRaises(ValueError): execute.verify_volume_path('delivery', path)
+        with self.assertRaises(ValueError): execute.verify_volume_path('db', c.COPY_ROOT + '-other/db')
+
 
 if __name__ == '__main__': unittest.main()

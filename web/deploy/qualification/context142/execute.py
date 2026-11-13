@@ -21,6 +21,12 @@ def contains(actual, expected):
     return actual == expected
 
 
+def verify_volume_path(name, path):
+    expected = '/srv/vps-storage/tts-dubbing/delivery' if name == 'delivery' else c.COPY_ROOT + '/' + name
+    if name not in ('db', 'journal', 'delivery') or path != expected:
+        raise ValueError('volume is not the exact qualified private path')
+
+
 def verify_pod(pod, expected):
     spec, want = pod['spec'], expected['spec']
     if pod['metadata']['namespace'] != c.NAMESPACE or pod['metadata']['name'] != c.POD:
@@ -104,11 +110,7 @@ def verify_cluster(k, image):
         if pvc.get('status', {}).get('phase') != 'Bound' or (claim.get('namespace'), claim.get('name'), claim.get('uid')) != (c.NAMESPACE, pvc['metadata']['name'], pvc['metadata']['uid']):
             raise ValueError('private PVC binding differs')
         path = os.path.realpath(pv['spec'].get('local', {}).get('path', ''))
-        if name == 'delivery':
-            if not path.startswith('/var/lib/vps-tts/') or not path.endswith('/delivery'):
-                raise ValueError('broker-only delivery volume required')
-        elif path != c.COPY_ROOT + '/' + name:
-            raise ValueError('volume is not the NEW private copy')
+        verify_volume_path(name, path)
     secrets = {}
     for name, keys in (('app', {'database-url', 'postgres-password', 'encryption-key'}), ('mtls', {'token', 'server.crt', 'client.crt', 'client.key'}), ('intent', {'retry-token', 'pin-id'})):
         obj = k.get('secret', 'context142-' + name)

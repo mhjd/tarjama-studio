@@ -146,3 +146,21 @@ Image locale privée construite hors réseau : `tarjama-media:youtube-observe-20
 Contrôle dans la candidate UID10002/networknone : Node **v22.23.4**, BgUtils **2.0.2**, yt-dlp **2026.10.23.233055**. Les SHA runner/adapter/download_diagnostics sont exactement ceux de l'image effective; seul le point d'entrée du wrapper est enveloppé. USER/ENTRYPOINT de la base conservés. Les8testsPython sont rejoués en chargeant le module réellement embarqué; les6testsGo passent aussi dans cette image UID10002,1CPU/256MiB, sans réseau et sans secrets. Aucun téléchargement ni token n'a été généré.
 
 Reçu build borné : root minimum **11179544576octets** (>10GiB), annexe minimum **24628805632octets** (>12GiB), arrêt garde=false, sortie0. Pas de pull, prune, remplacement d'image/profil actif, importCRI, activation ou déploiement. Logs et inventaires sous `/srv/vps-storage/tts-release-build-20261105/youtube-repair-20261114/`; reçu administrateur final `/mnt/tarjama-context-recovery/codex/YOUTUBE_REPAIR_DELIVERY_20261114.json`. Les incidents de permissions sur les **montages de tests neufs** ont été corrigés sur leurs copies et le binaire test propre; pas sur les médias, services ou worktrees d'autrui.
+
+## Reçu du complément solveur/protocole
+
+Code candidat **e73c67fcfb222de5e8b2ab16aa811db3e336e740**. Image privée construite offline : `tarjama-media:youtube-protocol-20261114`, **Docker image ID `sha256:f64f297ebaaccfe77809b42fbaca943eaf36cb618ff6d8e11f4709b47cc5c997`**. Cet ID local n'est pas une référence OCI de registre ni une activation. Base25bd vérifiée avant build. USER10002:10002 et ENTRYPOINTcollecteur inchangés.
+
+Binaire `/mnt/tarjama-context-recovery/codex/bin/tarjama-youtube-protocol`, SHA256 `088d7f5038ddd1cad65055573482ea9f8812f2d967ca93376ad60a45c0294c2f`. Il inclut seulement l'ajout de filtrage fermé à la candidate précédente. SHA des deux nouveaux modules : network_trace `0d506c9983909c886dbbd79620374106916b11bcc0654da8500dd6c360f349bf`, protocol_trace `28eea493a6f5191bc5e07a489b6cd0e47400ae4d4a7802e8175f450e9ca1684e`.
+
+Tests **dans l'image finale**, sans remplacer ses modules :14testsPython PASS en0,169s, dont vrai Node/EJS,8testsHTTP et6tests du protocole. Six testsGo ciblés PASS sur le source candidat,0,055s; aucun testDB/IA revendiqué. Les six actifs sensibles (main enveloppé, runner, adaptateur, session_manager.js, generate_once.js et Node) et les six versions Python contrôlées sont inchangés entre25bd etf64f; le binaire embarqué correspond au SHA livré. Inventaire `/srv/vps-storage/tts-release-build-20261105/youtube-repair-20261114/solver-review/image-inventory.json`.
+
+Build Go sur le banc exécutable réservé, caches/temp sur ce banc et GOPROXYoff. Build image classique `--pull=false --network=none`, sous garde. Minimum root **11097960448octets** (>10GiB), annexe **24317415424octets** (>12GiB), arrêt garde=false, deux sorties0. Ni importCRI, changement de profil/service, téléchargement, génération de jeton, IA, activation publique, cleanup global ou modification de preuves antérieures.
+
+Le probe administrateur existant doit utiliser cette image immuable, avec l'argv inchangé :
+
+```text
+/usr/local/bin/tarjama isolated-tool download https://www.youtube.com/watch?v=YuV8IY-Bgoc video
+```
+
+Il s'agit d'un **essai diagnostique complémentaire**, autorisé par le mandat de suivi, et non d'une réparation déjà validée. Résultat attendu en cas de refus : diagnostic contient `http.protocol` avant ACK, avec inconnu laissé absent. Si tout reste absent, arrêter et signaler un raccord d'observation manquant; ne pas conclure que le token était valide. Après vidéo réussie et vérifiée seulement, même protocole pour `audio` dans le dernier essai disponible. Les profils WARP/proxy/TLS/SSRF et quotas restent ceux du probe privé existant; ne pas exécuter cet argv librement hors de son confinement. Arrêt de l'agent après livraison, sans surveillance.

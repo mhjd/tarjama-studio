@@ -151,6 +151,7 @@ class AudioFallback:
         candidates = [f for f in formats if isinstance(f, dict)
                       and f.get('format_id') != info.get('format_id')
                       and f.get('url') != info.get('url')
+                      and f.get('language') == info.get('language')
                       and f.get('protocol') == 'https' and is_media_url(f.get('url'))
                       and not f.get('has_drm') and not f.get('__needs_testing')]
         selected = ydl._select_formats(candidates, ydl.build_format_selector(AUDIO_SELECTOR))

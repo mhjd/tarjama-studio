@@ -23,7 +23,7 @@ Un module `web/backend/internal/bgutilcandidate/audio_fallback.py`, raccordé au
 
 1. Laisser yt-dlp choisir et télécharger normalement son premier format.
 2. Seulement si l'échec est un objet HTTPError403 de la voie média HTTPS googlevideo, éventuellement enveloppé dans un DownloadError typé, choisir une alternative dans les **formats déjà extraits pour cette même vidéo**. Ne jamais déclencher sur le mot403/forbidden d'un message, un refus proxy/TLS ou un autre hôte.
-3. Exclure le format et l'URL déjà tentés, puis réutiliser **le même sélecteur et le même ordre de qualité yt-dlp** sur les formats restants : deuxième audio, ou combiné≤1080p si plus aucun audio admissible. Pas d'itag ou codec imposé. Le repli peut donc changer codec/débit, mais ne l'abaisse pas arbitrairement selon une table maison.
+3. Exclure le format et l'URL déjà tentés, puis réutiliser **le même sélecteur et le même ordre de qualité yt-dlp** sur les formats restants : deuxième audio, ou combiné≤1080p si plus aucun audio admissible. Même langue déclarée; une langue inconnue n'est rapprochée que d'une autre inconnue, jamais d'un doublage d'une autre langue. Pas d'itag ou codec imposé. Le repli peut donc changer codec/débit, mais ne l'abaisse pas arbitrairement selon une table maison.
 4. Exiger HTTPS, domaine média, port443, absence d'identifiantsURL, même proxyfixe/TLS/source_address. Exclure DRM et formats nécessitant une sonde. Refuser les sondes automatiques audio pour éviter des requêtes supplémentaires cachées. Aucun autre client, jeton, identité ou destination directe.
 5. Retirer les partiels fixes du premier format, puis appeler le downloader natif pour cette seule alternative. Aucun troisième format, même si les deux échouent. Les retries natifs déjà configurés pour un même format restent inchangés, sous le même budget global.
 
@@ -52,7 +52,7 @@ Cas couverts :
 - deuxième format ne récupère pas un budget neuf; taille inconnue bornée et taille connue exactement au plafond;
 - deadline non réinitialisée, y compris dépassement pendant la dernière lecture; pas de succès publié après échéance;
 - combiné seulement en absence d'autre audio admissible, hauteur/protocole inchangés;
-- exclusion de formats qui déclencheraient des sondes cachées;
+- exclusion de formats qui déclencheraient des sondes cachées et des doublages YouTube d’une autre langue;
 - hooks réellement raccordés au contexte d'observation et trace fermée après téléchargement natif;
 - nettoyage refusant les liens et préservant un fichier témoin;
 - testsGo du filtrage des tentatives/octets, catégorie de succès après premier403 et plafonds de la commande existante.

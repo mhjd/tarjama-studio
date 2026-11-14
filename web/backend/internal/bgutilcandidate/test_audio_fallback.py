@@ -211,6 +211,18 @@ class AudioFallbackTest(unittest.TestCase):
         self.assertEqual([a['format_id'] for a in budget.attempts], ['251', '18'])
         self.assertEqual(len(calls), 2)
 
+    def test_alternative_cannot_switch_to_another_youtube_dub_language(self):
+        data = fixture()
+        data['formats'][2].update(language='ar', language_preference=10)
+        data['formats'][1].update(language='fr', language_preference=0)
+        data['formats'][0].update(language='ar', language_preference=10)
+        def handler(url, root):
+            if '251' in url: raise self.refusal(url)
+            return self.response(url)
+        run, budget, calls, root = self.pipeline(handler, data=data)
+        run()
+        self.assertEqual([a['format_id'] for a in budget.attempts], ['251', '18'])
+
     def test_http_403_on_other_host_does_not_trigger_format_retry(self):
         error = self.refusal('https://www.youtube.com/watch?v=SECRET')
         run, budget, calls, root = self.pipeline(lambda url, root: (_ for _ in ()).throw(error))

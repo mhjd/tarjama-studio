@@ -88,5 +88,21 @@
       "change": "Vulnerable lockfile dependencies updated, already installed"
     }
   ],
-  "tests_do_not_prove": "Resolution of the current YouTube player challenges or acceptance of tokens/signatures by the real CDN."
+  "tests_do_not_prove": "Resolution of the current YouTube player challenges or acceptance of tokens/signatures by the real CDN.",
+  "unreleased_ejs_review": {
+    "url": "https://github.com/yt-dlp/ejs/compare/0.8.0...d48c6303a5a6455a42ef9e0b445149cadea51279",
+    "head": "d48c6303a5a6455a42ef9e0b445149cadea51279",
+    "commits": 11,
+    "changes": "Build migrated Rollup to esbuild, lib export packaging adjusted, import ordering/formatting, tooling/CI. nsig.ts and solvers.ts algorithm bodies unchanged in the diff.",
+    "bundled_runtime_dependencies_unchanged": {
+      "astring": "1.9.0",
+      "meriyah": "6.1.4"
+    },
+    "targeted_algorithm_fix_found": false
+  },
+  "bgutil_unreleased_review": {
+    "url": "https://github.com/Brainicism/bgutil-ytdlp-pot-provider/compare/2.0.2...master",
+    "status": "identical",
+    "commits": 0
+  }
 }

@@ -2,6 +2,8 @@
 
 ## Complément — solveur JS, dépendances et prochaine candidate privée
 
+**Candidate courante : v2, DockerID `sha256:01f4dbf070c236718ae43abe448303417d31c87779642f4c284200c2410fc0bb`. Code runtimePython f998ff4, binaireGo e73c67f. Aucun refus de téléchargement corrigé en réel à ce stade; image prête pour l’essai diagnostique privé administrateur autorisé.**
+
 Le complément administrateur précise que stderrPython brut, jeton, URL et booléens du précédent appel **n'ont pas été conservés**. La demande de les retrouver dans la section historique de phase2 est donc close. Aucun secret n'est redemandé. Le403CDN reste établi, sa cause précise reste inconnue.
 
 La revue a été étendue aux quatre diffs signalés, et pas seulement aux cinq fichiers précédents. Les empreintes des diffs examinés, changements de versions, inventaire installé et sources officielles sont dans `web/deploy/qualification/youtube-repair/solver-dependency-review-20261114.json` :
@@ -147,7 +149,7 @@ Contrôle dans la candidate UID10002/networknone : Node **v22.23.4**, BgUtils **
 
 Reçu build borné : root minimum **11179544576octets** (>10GiB), annexe minimum **24628805632octets** (>12GiB), arrêt garde=false, sortie0. Pas de pull, prune, remplacement d'image/profil actif, importCRI, activation ou déploiement. Logs et inventaires sous `/srv/vps-storage/tts-release-build-20261105/youtube-repair-20261114/`; reçu administrateur final `/mnt/tarjama-context-recovery/codex/YOUTUBE_REPAIR_DELIVERY_20261114.json`. Les incidents de permissions sur les **montages de tests neufs** ont été corrigés sur leurs copies et le binaire test propre; pas sur les médias, services ou worktrees d'autrui.
 
-## Reçu du complément solveur/protocole
+## Reçu initial du complément — remplacé par v2 ci-dessous
 
 Code candidat **e73c67fcfb222de5e8b2ab16aa811db3e336e740**. Image privée construite offline : `tarjama-media:youtube-protocol-20261114`, **Docker image ID `sha256:f64f297ebaaccfe77809b42fbaca943eaf36cb618ff6d8e11f4709b47cc5c997`**. Cet ID local n'est pas une référence OCI de registre ni une activation. Base25bd vérifiée avant build. USER10002:10002 et ENTRYPOINTcollecteur inchangés.
 
@@ -166,3 +168,14 @@ Le probe administrateur existant doit utiliser cette image immuable, avec l'argv
 Il s'agit d'un **essai diagnostique complémentaire**, autorisé par le mandat de suivi, et non d'une réparation déjà validée. Résultat attendu en cas de refus : diagnostic contient `http.protocol` avant ACK, avec inconnu laissé absent. Si tout reste absent, arrêter et signaler un raccord d'observation manquant; ne pas conclure que le token était valide. Après vidéo réussie et vérifiée seulement, même protocole pour `audio` dans le dernier essai disponible. Les profils WARP/proxy/TLS/SSRF et quotas restent ceux du probe privé existant; ne pas exécuter cet argv librement hors de son confinement. Arrêt de l'agent après livraison, sans surveillance.
 
 Revue finale : le directeur yt-dlp normalise le jeton avant de le transmettre. Le diagnostic doit comparer cette valeur normalisée, sans changer le retour du fournisseur. Un test de non-régression avec échappement/padding couvre cette différence; l’image f64f et son reçu ci-dessus sont remplacés par le reçu final ci-dessous après cette correction ciblée de mesure.
+
+
+## Reçu final v2 — seule candidate à essayer
+
+Image locale `tarjama-media:youtube-protocol-v2-20261114`, **Docker image ID `sha256:01f4dbf070c236718ae43abe448303417d31c87779642f4c284200c2410fc0bb`**, dérivée directement de25bd. Code Python du commit **f998ff4**; code du binaire Go inchangé depuis **e73c67f**. Même binaire SHA256 `088d7f5038ddd1cad65055573482ea9f8812f2d967ca93376ad60a45c0294c2f`. Module protocol_trace final SHA256 `be9899813a0d6f722b66c0cd7ec56ec5bb96267a77aea629c526f78410a7bf99`. L'imagef64f initiale est conservée comme preuve de construction, mais n'est pas la candidate à lancer.
+
+**15testsPython PASS dans l'image finale,0,155s**, modules réellement embarqués, réseau interdit, UID10002,1CPU/256MiB;6testsGo ciblés PASS. Ce total inclut la normalisation réelle du jeton avant comparaison. Le dernier build a gardé root≥11086372864octets et annexe≥24283480064octets, sans arrêt de garde. Pas de nouvelle compilation Go pour la correction Python.
+
+La revue couvre aussi les changements **non publiés** d'EJS0.8.0 au commit `d48c6303a5a6455a42ef9e0b445149cadea51279` :11commits, migration de build Rollup→esbuild, ajustement de l'export de lib, imports/formatage et CI/outillage. Les corps des algorithmes nsig/solvers ne changent pas dans ce diff; les dépendances embarquées astring1.9.0 et meriyah6.1.4 restent identiques. Aucun correctif ciblé du lecteur/signature n'y est établi. BgUtils2.0.2→master est identique,0commit. Il n'est pas proposé de compiler/charger ces scripts non publiés ni d'assouplir les hashes autorisés. [Comparaison officielle EJS](https://github.com/yt-dlp/ejs/compare/0.8.0...d48c6303a5a6455a42ef9e0b445149cadea51279).
+
+L'administrateur réutilise le probe existant avec ce DockerID, l'argv vidéo ci-dessus et le même confinement. Les booléens/types de `http.protocol` seront conservés dans le diagnostic Go, sans dépendre du stderrPython brut non conservé. Conserver avant ACK. Aucun besoin de retrouver les secrets précédents. Audio seulement après succès vidéo; deux essais restent avant lancement. Reçu final machine : `/mnt/tarjama-context-recovery/codex/YOUTUBE_CORRECTION_DELIVERY_20261114.json`. Aucun service/profil changé et aucune surveillance par agent.

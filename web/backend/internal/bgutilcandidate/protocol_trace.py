@@ -55,7 +55,10 @@ class ProtocolTrace:
             obtained = isinstance(token, str) and 0 < len(token) <= 32768
             self.facts['token_obtained'] = obtained
             if obtained and len(self._tokens) < 8:
-                self._tokens.append(token)
+                # The actual director applies this same normalization before
+                # adding pot to a format URL; compare its transmitted value.
+                from yt_dlp.extractor.youtube.pot._director import clean_pot
+                self._tokens.append(clean_pot(token))
             expiry = data.get('expiresAt')
             if isinstance(expiry, str) and len(expiry) <= 40:
                 expires = datetime.datetime.fromisoformat(expiry.replace('Z', '+00:00'))

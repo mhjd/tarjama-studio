@@ -23,7 +23,7 @@ Vérification supplémentaire réellement exécutée sans réseau : le vrai Node
 `protocol_trace.py` complète le contexte HTTP existant, sans nouveau harness/serveur. Le main et le probe restent ceux déjà qualifiés; le téléchargement, tv_simply/GVS, versions, arguments, binding choisi, proxy/WARP/TLS et filtres ne changent pas. Le runner et le directeurJS sont observés sans changer leurs retours ni leurs exceptions. Le Go revalide les champs et conserve ce petit objet `http.protocol` dans diagnostic.txt :
 
 - binding_expected/binding_used : seulement video_id, visitor_data, visitor_id, datasync_id ou unknown. binding_matches compare la liaison attendue par le helper, l'argument fourni et contentBinding retourné par Node; aucune valeur n'est écrite.
-- token_obtained : booléen après le fournisseur; token_applied compare temporairement le jeton reçu au paramètre de la **requête média réellement envoyée**. Les valeurs ne sont ni sérialisées ni hachées dans le diagnostic et leurs références sont retirées à la sortie.
+- token_obtained : booléen après le fournisseur; token_applied compare temporairement le jeton reçu, normalisé par le même clean_pot que le directeur yt-dlp, au paramètre de la **requête média réellement envoyée**. Les valeurs ne sont ni sérialisées ni hachées dans le diagnostic et leurs références sont retirées à la sortie.
 - token_expiry_future : échéance déclarée par BgUtils future, lorsqu'elle est disponible; ne prouve pas l'acceptation du jeton par YouTube. url_expiry_future : booléen sur expire de la requête réellement envoyée. Une date inconnue reste absente.
 - js_n_solved/js_sig_solved : booléens sur la présence de solutions validées pour toutes les demandes de chaque type traitées par le directeurJS. Un type non demandé reste absent. Une solution retournée ne prouve pas que le CDN l'accepte. Plusieurs lots sont agrégés avec ET : un lot non résolu ne devient pas un succès par oubli.
 
@@ -31,7 +31,7 @@ Aucune nouvelle URL, query, signature, header, cookie, visitorData, erreur libre
 
 ### Tests, construction et essai administrateur
 
-Six tests d'intégration ciblés passent dans25bd avec les nouveaux modules montésRO : fournisseur→requêteCDN403, retours/corps/exception inchangés, absence de fuite, liaison incompatible et expirations passées, faits inconnus, retourJS partiel, restauration des hooks, plus le vrai chargement/exécution Node/EJS décrit ci-dessus. Les huit tests HTTP précédents passent aussi avec ce code. Les testsGo ciblés passent, dont booléens faux/inconnus, rejet des types invalides et des chaînes secrètes. Aucun jeton généré, aucune requêteYouTube, IA ou modèle.
+Sept tests d'intégration ciblés passent dans25bd avec les nouveaux modules montésRO : fournisseur→requêteCDN403, retours/corps/exception inchangés, absence de fuite, liaison incompatible et expirations passées, faits inconnus, retourJS partiel, restauration des hooks, plus le vrai chargement/exécution Node/EJS décrit ci-dessus. Les huit tests HTTP précédents passent aussi avec ce code. Les testsGo ciblés passent, dont booléens faux/inconnus, rejet des types invalides et des chaînes secrètes. Aucun jeton généré, aucune requêteYouTube, IA ou modèle.
 
 Dockerfile privé `web/deploy/qualification/youtube-repair/Dockerfile.protocol`, **dérivé de25bd** : seuls le binaireGo de filtrage et les deux modules d'observation sont remplacés. Pas de dépendance téléchargée, pas de main repatché, pas de harness reconstruit. Construction classique hors réseau et sous garde disque; les empreintes exactes sont consignées dans le reçu de livraison après build.
 
@@ -164,3 +164,5 @@ Le probe administrateur existant doit utiliser cette image immuable, avec l'argv
 ```
 
 Il s'agit d'un **essai diagnostique complémentaire**, autorisé par le mandat de suivi, et non d'une réparation déjà validée. Résultat attendu en cas de refus : diagnostic contient `http.protocol` avant ACK, avec inconnu laissé absent. Si tout reste absent, arrêter et signaler un raccord d'observation manquant; ne pas conclure que le token était valide. Après vidéo réussie et vérifiée seulement, même protocole pour `audio` dans le dernier essai disponible. Les profils WARP/proxy/TLS/SSRF et quotas restent ceux du probe privé existant; ne pas exécuter cet argv librement hors de son confinement. Arrêt de l'agent après livraison, sans surveillance.
+
+Revue finale : le directeur yt-dlp normalise le jeton avant de le transmettre. Le diagnostic doit comparer cette valeur normalisée, sans changer le retour du fournisseur. Un test de non-régression avec échappement/padding couvre cette différence; l’image f64f et son reçu ci-dessus sont remplacés par le reçu final ci-dessous après cette correction ciblée de mesure.

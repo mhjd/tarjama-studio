@@ -84,6 +84,17 @@ class ProtocolTraceTest(unittest.TestCase):
             observation.media_request('https://r.googlevideo.com/videoplayback?expire=SECRET')
         self.assertEqual(observation.facts, {'token_applied': False})
 
+    def test_applied_token_uses_the_actual_directors_normalization(self):
+        raw = b'{"poToken":"c2VjcmV0Lw%3D%3D","contentBinding":"SECRET_VISITOR"}'
+        observation = ProtocolTrace()
+        with patch.object(runner, 'run_child', return_value=raw):
+            with observation.observe():
+                # Observer must not normalize/change the provider return.
+                self.assertEqual(runner.generate(self.request(), 'SECRET_VISITOR'),
+                                 'c2VjcmV0Lw%3D%3D')
+                observation.media_request('https://r.googlevideo.com/videoplayback?pot=c2VjcmV0Lw%3D%3D')
+        self.assertTrue(observation.facts['token_applied'])
+
     def test_js_director_observation_preserves_results_and_detects_missing_solution(self):
         n = JsChallengeRequest(JsChallengeType.N, NChallengeInput('SECRET_URL', ['SECRET_N']))
         sig = JsChallengeRequest(JsChallengeType.SIG, SigChallengeInput('SECRET_URL', ['SECRET_SIG']))

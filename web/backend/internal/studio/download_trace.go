@@ -14,12 +14,15 @@ type downloadHTTPEvent struct {
 	Client   string `json:"client,omitempty"`
 	Status   string `json:"status,omitempty"`
 	Category string `json:"category,omitempty"`
+	Stage    string `json:"stage,omitempty"`
+	Source   string `json:"source,omitempty"`
 }
 
 type downloadHTTPTrace struct {
 	Network   []downloadHTTPEvent `json:"network,omitempty"`
 	Redirects []downloadHTTPEvent `json:"redirects,omitempty"`
 	Players   []downloadHTTPEvent `json:"players,omitempty"`
+	Refusals  []downloadHTTPEvent `json:"refusals,omitempty"`
 }
 
 // Revalidate the observer output: no arbitrary field from tool stdout/stderr
@@ -42,25 +45,27 @@ func safeDownloadHTTPTrace(raw string) downloadHTTPTrace {
 		}
 		var safe []downloadHTTPEvent
 		for _, e := range events {
-			e.Event = allowed(e.Event, "request", "response", "redirect", "connect", "player")
+			e.Event = allowed(e.Event, "request", "response", "redirect", "connect", "player", "transport_error")
 			if e.Event == "" {
 				continue
 			}
 			e.Host, e.Target = host(e.Host), host(e.Target)
-			e.Class = allowed(e.Class, "anti_bot", "consent", "player_api", "webpage", "other")
-			e.Client = allowed(e.Client, "web", "mweb", "tv", "tv_embedded", "web_embedded", "android", "android_vr", "ios", "web_safari", "other")
+			e.Class = allowed(e.Class, "anti_bot", "consent", "player_api", "webpage", "media", "player_js", "other")
+			e.Client = allowed(e.Client, "web", "mweb", "tv", "tv_embedded", "web_embedded", "android", "android_vr", "ios", "web_safari", "tv_simply", "other")
 			e.Status = allowed(e.Status, "OK", "ERROR", "LOGIN_REQUIRED", "UNPLAYABLE", "LIVE_STREAM_OFFLINE", "other")
-			e.Category = allowed(e.Category, "youtube_bot_check", "other")
+			e.Category = allowed(e.Category, "youtube_bot_check", "proxy_error", "tls_error", "transport_error", "other")
+			e.Stage = allowed(e.Stage, "wrapper_setup", "downloader", "extraction", "provider_availability", "provider_invocation", "download", "completed", "unknown")
+			e.Source = allowed(e.Source, "yt_dlp", "http_client")
 			if e.Code < 100 || e.Code > 599 {
 				e.Code = 0
 			}
 			switch e.Event {
 			case "request":
-				e = downloadHTTPEvent{Event: e.Event, Host: e.Host, Class: e.Class}
-			case "response", "connect":
-				e = downloadHTTPEvent{Event: e.Event, Host: e.Host, Code: e.Code}
+				e = downloadHTTPEvent{Event: e.Event, Host: e.Host, Class: e.Class, Stage: e.Stage, Source: e.Source}
+			case "response", "connect", "transport_error":
+				e = downloadHTTPEvent{Event: e.Event, Host: e.Host, Code: e.Code, Class: e.Class, Stage: e.Stage, Source: e.Source, Category: e.Category}
 			case "redirect":
-				e = downloadHTTPEvent{Event: e.Event, Host: e.Host, Target: e.Target, Class: e.Class, Code: e.Code}
+				e = downloadHTTPEvent{Event: e.Event, Host: e.Host, Target: e.Target, Class: e.Class, Code: e.Code, Stage: e.Stage, Source: e.Source}
 			case "player":
 				e = downloadHTTPEvent{Event: e.Event, Client: e.Client, Status: e.Status, Category: e.Category}
 			}
@@ -75,7 +80,7 @@ func safeDownloadHTTPTrace(raw string) downloadHTTPTrace {
 		}
 		var candidate downloadHTTPTrace
 		if json.Unmarshal([]byte(strings.TrimPrefix(line, "TARJAMA_HTTP_TRACE=")), &candidate) == nil {
-			trace = downloadHTTPTrace{filter(candidate.Network, 8), filter(candidate.Redirects, 4), filter(candidate.Players, 3)}
+			trace = downloadHTTPTrace{Network: filter(candidate.Network, 6), Redirects: filter(candidate.Redirects, 2), Players: filter(candidate.Players, 2), Refusals: filter(candidate.Refusals, 2)}
 		}
 	}
 	return trace

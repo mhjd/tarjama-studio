@@ -225,7 +225,7 @@ func safeDownloadDiagnostic(raw string) string {
 	}
 	var events []event
 	for _, line := range strings.Split(raw, "\n") {
-		if strings.HasPrefix(line, "TARJAMA_HTTP_TRACE=") {
+		if strings.HasPrefix(line, "TARJAMA_HTTP_TRACE=") || strings.HasPrefix(line, "TARJAMA_BGUTIL_TRACE=") {
 			continue
 		}
 		lower := strings.ToLower(line)

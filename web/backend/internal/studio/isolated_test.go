@@ -774,3 +774,24 @@ func TestDownloadHTTPTraceIsStrictlyFilteredAndBounded(t *testing.T) {
 		t.Fatal("invalid or unbounded trace")
 	}
 }
+
+func TestDownloadTraceDoesNotInventRedirectFromBGUtilField(t *testing.T) {
+	raw := "TARJAMA_BGUTIL_TRACE=" + `{"category":"http_error","http_status":"403","redirection":"loop"}` + "\nerror_category=http_403)"
+	output := safeDownloadDiagnostic(raw)
+	if strings.Contains(output, `"stage":"redirect"`) {
+		t.Fatal("redirect_loop metadata is not a wire redirect", output)
+	}
+}
+
+func TestDownloadTraceKeepsLayerStageAndRejectsSecrets(t *testing.T) {
+	raw := "TARJAMA_HTTP_TRACE=" + `{"network":[{"event":"response","host":"googlevideo.com","class":"media","code":403,"stage":"download","source":"yt_dlp","token":"SENSITIVE"},{"event":"transport_error","host":"www.youtube.com","category":"proxy_error","source":"SENSITIVE","stage":"SENSITIVE"}],"refusals":[{"event":"connect","host":"www.youtube.com","code":403,"source":"http_client","stage":"extraction"}]}`
+	output := safeDownloadDiagnostic(raw)
+	for _, s := range []string{`"class":"media"`, `"stage":"download"`, `"source":"yt_dlp"`, `"source":"http_client"`, `"category":"proxy_error"`} {
+		if !strings.Contains(output, s) {
+			t.Fatal("missing fact", s, output)
+		}
+	}
+	if strings.Contains(output, "SENSITIVE") || len(output) > 4096 {
+		t.Fatal("unfiltered/unbounded trace", output)
+	}
+}

@@ -47,3 +47,11 @@ Après validation **réelle** téléchargement vidéo+audio/assemblage, nouvelle
 ## Dépendance restante précise
 
 Il manque un événement HTTP effectif corrélé au verdict du filtre pour déterminer la correction du403. L'agent application n'a ni accès aux logsroot du proxy ni accord opérationnel pour ces essaisbroker au moment de cette livraison. La candidate permet cet essai isolé sans modifier les protections. Elle corrige une cause de diagnostic trompeur, **pas une cause de refus réseau démontrée**. L'administrateur doit fournir le verdict filtré ou exécuter le protocole; pas d'ACK/rejeu de campagne par cet agent.
+
+## Reçu final de candidate
+
+Image locale privée construite hors réseau : `tarjama-media:youtube-observe-20261114`, **Docker ID** `sha256:25bd30fa5cb9edeafe5f2e52e56a3288ebb7876bc7f12fe4afccbf04b290c37a`. Ce nom n'est pas une publication de registre/OCI ni une activation du profil. Binaire embarqué SHA256 `12cad2099db1de601693e1af3c538835e76fd4e35e3dfb360b525c5c6f6256d7`, livré également à `/mnt/tarjama-context-recovery/codex/bin/tarjama-youtube-trace`.
+
+Contrôle dans la candidate UID10002/networknone : Node **v22.23.4**, BgUtils **2.0.2**, yt-dlp **2026.10.23.233055**. Les SHA runner/adapter/download_diagnostics sont exactement ceux de l'image effective; seul le point d'entrée du wrapper est enveloppé. USER/ENTRYPOINT de la base conservés. Les8testsPython sont rejoués en chargeant le module réellement embarqué; les6testsGo passent aussi dans cette image UID10002,1CPU/256MiB, sans réseau et sans secrets. Aucun téléchargement ni token n'a été généré.
+
+Reçu build borné : root minimum **11179544576octets** (>10GiB), annexe minimum **24628805632octets** (>12GiB), arrêt garde=false, sortie0. Pas de pull, prune, remplacement d'image/profil actif, importCRI, activation ou déploiement. Logs et inventaires sous `/srv/vps-storage/tts-release-build-20261105/youtube-repair-20261114/`; reçu administrateur final `/mnt/tarjama-context-recovery/codex/YOUTUBE_REPAIR_DELIVERY_20261114.json`. Les incidents de permissions sur les **montages de tests neufs** ont été corrigés sur leurs copies et le binaire test propre; pas sur les médias, services ou worktrees d'autrui.

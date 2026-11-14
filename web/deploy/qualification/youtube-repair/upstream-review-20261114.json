@@ -1,0 +1,90 @@
+{
+  "reviewed_at_utc": "2026-11-14T16:20:42.224858+00:00",
+  "image_id": "sha256:25bd30fa5cb9edeafe5f2e52e56a3288ebb7876bc7f12fe4afccbf04b290c37a",
+  "installed_source": "fa9886678eb65103303c627b8e013f13f8999b41",
+  "latest_nightly_source": "412e7f0a4b0588fe884a02b344ac66a06538475b",
+  "latest_nightly_version": "2026.11.04.232659",
+  "all_reviewed_files_identical": true,
+  "files": [
+    {
+      "file": "yt_dlp/extractor/youtube/_video.py",
+      "installed_sha256": "0ceec167cd8b62caec2ce3f183915aa61b2d5faa9706e89d4b7870707fe8a226",
+      "upstream_latest_sha256": "0ceec167cd8b62caec2ce3f183915aa61b2d5faa9706e89d4b7870707fe8a226",
+      "unchanged_between_reviewed_commits": true,
+      "identical": true
+    },
+    {
+      "file": "yt_dlp/extractor/youtube/_base.py",
+      "installed_sha256": "8461458c34377c3fe3af4fa9a5c457bbcce9b7295c42931d079741fce9aa8ff3",
+      "upstream_latest_sha256": "8461458c34377c3fe3af4fa9a5c457bbcce9b7295c42931d079741fce9aa8ff3",
+      "unchanged_between_reviewed_commits": true,
+      "identical": true
+    },
+    {
+      "file": "yt_dlp/extractor/youtube/pot/utils.py",
+      "installed_sha256": "765e7b81668d26090c51a61d4d0dd67c398145d455fe2be2d533724a2111c88e",
+      "upstream_latest_sha256": "765e7b81668d26090c51a61d4d0dd67c398145d455fe2be2d533724a2111c88e",
+      "unchanged_between_reviewed_commits": true,
+      "identical": true
+    },
+    {
+      "file": "yt_dlp/extractor/youtube/pot/provider.py",
+      "installed_sha256": "764dd8f152fc31e11904db637970de8c79947853542453c17932b87a3998b388",
+      "upstream_latest_sha256": "764dd8f152fc31e11904db637970de8c79947853542453c17932b87a3998b388",
+      "unchanged_between_reviewed_commits": true,
+      "identical": true
+    },
+    {
+      "file": "yt_dlp/extractor/youtube/jsc/provider.py",
+      "installed_sha256": "d67d144345afbef2db3ff3918e8e353d55fa859a659ee7be3025ad88de2e920d",
+      "upstream_latest_sha256": "d67d144345afbef2db3ff3918e8e353d55fa859a659ee7be3025ad88de2e920d",
+      "unchanged_between_reviewed_commits": true,
+      "identical": true
+    }
+  ],
+  "comparison": {
+    "url": "https://github.com/yt-dlp/yt-dlp/compare/fa9886678eb65103303c627b8e013f13f8999b41...412e7f0a4b0588fe884a02b344ac66a06538475b",
+    "commit_count": 13,
+    "changed_files": [
+      ".github/workflows/build.yml",
+      ".github/workflows/challenge-tests.yml",
+      ".github/workflows/codeql.yml",
+      ".github/workflows/core.yml",
+      ".github/workflows/quick-test.yml",
+      ".github/workflows/release-master.yml",
+      ".github/workflows/release-nightly.yml",
+      ".github/workflows/release.yml",
+      ".github/workflows/sanitize-comment.yml",
+      ".github/workflows/test-workflows.yml",
+      "Changelog.md",
+      "Maintainers.md",
+      "Makefile",
+      "bundle/requirements/build.txt",
+      "bundle/requirements/curl-cffi.txt",
+      "bundle/requirements/default.txt",
+      "bundle/requirements/dev.txt",
+      "bundle/requirements/linux.txt",
+      "bundle/requirements/macos-curl_cffi.txt",
+      "bundle/requirements/macos.txt",
+      "bundle/requirements/pip.txt",
+      "bundle/requirements/pyinstaller.txt",
+      "bundle/requirements/static-analysis.txt",
+      "bundle/requirements/test.txt",
+      "bundle/requirements/uv.txt",
+      "bundle/requirements/win-arm64-pyinstaller.txt",
+      "bundle/requirements/win-x64-pyinstaller.txt",
+      "bundle/requirements/win-x86-pyinstaller.txt",
+      "devscripts/changelog_override.json",
+      "pyproject.toml",
+      "test/test_networking.py",
+      "uv.lock",
+      "yt_dlp/extractor/youtube/jsc/_builtin/vendor/_info.py",
+      "yt_dlp/networking/_curlcffi.py",
+      "yt_dlp/version.py"
+    ]
+  },
+  "bgutil_version": "2.0.2",
+  "ejs_version": "0.8.0",
+  "node_version": "22.23.4",
+  "live_youtube_calls": 0
+}

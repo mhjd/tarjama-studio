@@ -70,3 +70,15 @@ Dockerfile `web/deploy/qualification/youtube-repair/Dockerfile.audio`, dérivé 
 ```
 
 Garder le diagnostic avantACK, même si le repli réussit. Si succès : vérifier SHA/taille/piste audio/durée et décodage dans le sandbox sans réseau ni secret; puis assemblage avec la vidéo privée déjà qualifiée via le profil média existant. S'il n'existe pas d'alternative admissible ou si les deux sont refusées, arrêt, sans essayer d'autres clients/tokens/formats. Aucune campagne fraîche complète avant validation des deux pistes; la campagne échouée et les preuves précédentes restent intactes. L'agent s'arrête après livraison, sans surveillance ni déploiement public.
+
+## Reçu final de construction
+
+- Source Python et contrat : **cafdef6fe7bb01d89c092cfb17a41cbe6a32a716**; source du binaireGo : **74d9c9c** (les changements suivants concernent uniquement la langue du repli Python et sa documentation).
+- Image privée locale : `tarjama-media:youtube-audio-fallback-20261114`, **Docker image ID `sha256:47df4efe7ef82e8043c7294cdd8183adace4903fe628546ab95316b3e62c4d8c`**. Cet ID n'est pas une référence OCI de registre; aucun importCRI/activation. USER10002:10002 et collecteur historique inchangés; le probe production doit continuer à choisir explicitement `/usr/local/bin/tarjama`.
+- Binaire statique : `/mnt/tarjama-context-recovery/codex/bin/tarjama-youtube-audio`, SHA256 `ebdb32fdb01c7fa2c42e2fb095b27eb383d3325ca1a8c29da8bb8be8310dacaf`.
+- SHA256 : audio_fallback.py `6b37c05d18699b2a7702e06795996f1e0f25bf507e740170625fc49e88259c54`; network_trace.py `9d841d2c62d505a5d0e6865e4fad578e94a6f66292b9f7ae39db79e088953eea`.
+- **30testsPython PASS dans l'image finale en0,890s** :15cas nouveaux (vrai sélecteur/downloader/fichiers et réponses mémoire) et15régressionsHTTP/GVS/JS, dont vrai chargement Node/EJS. **7testsGo ciblés PASS en0,038s**, aucun PostgreSQL/IA. Aucune substitution des modules de l'image lors de ces tests finaux.
+- Les7actifs sensibles contrôlés (main, runner, adaptateur, session_manager, generate_once, Node, protocol_trace) sont byte-for-byte ceux de la base01f4. yt-dlp2026.10.23.233055, EJS0.8.0 et dépendances conservés. Inventaire `/srv/vps-storage/tts-release-build-20261105/youtube-repair-20261114/audio-fallback/final-image-inventory.json`.
+- Builds sous garde, caches/tempGo sur le banc monté réservé; GOPROXYoff. Docker classique `--pull=false --network=none`. Minimum pendant le build image : root **10938806272octets** (>10GiB), annexe **22906363904octets** (>12GiB); arrêt garde=false, sortie0. Aucun prune, nouvelle archive lourde ou suppression d'image/preuve.
+
+La candidate est prête pour revue et **décision d'un essai audio supplémentaire**, pas qualifiée sur le CDN réel. Aucun appel réseau externe n'a été fait par l'agent dans cette itération. Les tests de transport ne sont pas des fichiers audio validés. La vidéo1080p déjà qualifiée, le refus audio et l'échec de la campagne fraîche restent des preuves distinctes préservées. `prepare_exit1_admin.py` préexistant reste exclu des commits.

@@ -814,3 +814,26 @@ func TestDownloadProtocolFactsAreClosedAndPreserveUnknown(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadAudioAttemptsClosedAndSuccessIsNotPrior403(t *testing.T) {
+	raw := "TARJAMA_HTTP_TRACE=" + `{"audio_attempts":[{"attempt":1,"format_id":"251","codec":"opus","kind":"audio_only","status":"http_403","url":"SECRET"},{"attempt":2,"format_id":"SECRET","codec":"SECRET","kind":"combined","status":"success"},{"attempt":3,"format_id":"140"}],"audio_media_bytes":512}`
+	output := safeDownloadSuccessDiagnostic(raw)
+	for _, fact := range []string{`"category":"success"`, `"format_id":"251"`, `"codec":"opus"`, `"status":"http_403"`, `"attempt":2`, `"audio_media_bytes":512`} {
+		if !strings.Contains(output, fact) {
+			t.Fatal("missing fact", fact, output)
+		}
+	}
+	if strings.Contains(output, "SECRET") || strings.Contains(output, `"attempt":3`) || len(output) > 4096 {
+		t.Fatal("unfiltered audio facts", output)
+	}
+	for _, invalid := range []string{"-1", "1073741825"} {
+		output = safeDownloadSuccessDiagnostic("TARJAMA_HTTP_TRACE=" + `{"audio_media_bytes":` + invalid + `}`)
+		if strings.Contains(output, `"audio_media_bytes"`) {
+			t.Fatal("unbounded media count", output)
+		}
+	}
+	_, _, _, limit, timeout, err := isolatedToolCommand([]string{"download", "https://www.youtube.com/watch?v=YuV8IY-Bgoc", "audio"}, "/inputs", "/outputs")
+	if err != nil || limit != 1073741824 || timeout != 30*time.Minute {
+		t.Fatal("global profile limits changed", limit, timeout, err)
+	}
+}

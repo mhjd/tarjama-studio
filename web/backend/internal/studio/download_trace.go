@@ -19,11 +19,21 @@ type downloadHTTPEvent struct {
 }
 
 type downloadHTTPTrace struct {
-	Network   []downloadHTTPEvent    `json:"network,omitempty"`
-	Redirects []downloadHTTPEvent    `json:"redirects,omitempty"`
-	Players   []downloadHTTPEvent    `json:"players,omitempty"`
-	Refusals  []downloadHTTPEvent    `json:"refusals,omitempty"`
-	Protocol  *downloadProtocolFacts `json:"protocol,omitempty"`
+	Network         []downloadHTTPEvent    `json:"network,omitempty"`
+	Redirects       []downloadHTTPEvent    `json:"redirects,omitempty"`
+	Players         []downloadHTTPEvent    `json:"players,omitempty"`
+	Refusals        []downloadHTTPEvent    `json:"refusals,omitempty"`
+	Protocol        *downloadProtocolFacts `json:"protocol,omitempty"`
+	AudioAttempts   []downloadAudioAttempt `json:"audio_attempts,omitempty"`
+	AudioMediaBytes *int64                 `json:"audio_media_bytes,omitempty"`
+}
+
+type downloadAudioAttempt struct {
+	Attempt  int    `json:"attempt"`
+	FormatID string `json:"format_id,omitempty"`
+	Codec    string `json:"codec,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Status   string `json:"status,omitempty"`
 }
 
 // Pointers distinguish an observed false from an unavailable fact. No token,
@@ -99,7 +109,30 @@ func safeDownloadHTTPTrace(raw string) downloadHTTPTrace {
 				p.BindingExpected = allowed(p.BindingExpected, "video_id", "visitor_data", "visitor_id", "datasync_id", "unknown")
 				p.BindingUsed = allowed(p.BindingUsed, "video_id", "visitor_data", "visitor_id", "datasync_id", "unknown")
 			}
-			trace = downloadHTTPTrace{Network: filter(candidate.Network, 6), Redirects: filter(candidate.Redirects, 2), Players: filter(candidate.Players, 2), Refusals: filter(candidate.Refusals, 2), Protocol: candidate.Protocol}
+			var attempts []downloadAudioAttempt
+			for i, a := range candidate.AudioAttempts {
+				if i >= 2 {
+					break
+				}
+				if a.Attempt != i+1 {
+					continue
+				}
+				validID := len(a.FormatID) >= 1 && len(a.FormatID) <= 6
+				for _, digit := range a.FormatID {
+					validID = validID && digit >= '0' && digit <= '9'
+				}
+				if !validID {
+					a.FormatID = allowed(a.FormatID, "other")
+				}
+				a.Codec = allowed(a.Codec, "aac", "opus", "vorbis", "mp3", "flac", "other")
+				a.Kind = allowed(a.Kind, "audio_only", "combined")
+				a.Status = allowed(a.Status, "started", "success", "failed", "http_403", "byte_limit", "timeout")
+				attempts = append(attempts, a)
+			}
+			if n := candidate.AudioMediaBytes; n != nil && (*n < 0 || *n > 1073741824) {
+				candidate.AudioMediaBytes = nil
+			}
+			trace = downloadHTTPTrace{Network: filter(candidate.Network, 6), Redirects: filter(candidate.Redirects, 2), Players: filter(candidate.Players, 2), Refusals: filter(candidate.Refusals, 2), Protocol: candidate.Protocol, AudioAttempts: attempts, AudioMediaBytes: candidate.AudioMediaBytes}
 		}
 	}
 	return trace

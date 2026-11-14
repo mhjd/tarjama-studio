@@ -12,6 +12,7 @@ import re
 import sys
 from urllib.parse import urljoin, urlsplit
 from protocol_trace import ProtocolTrace
+from audio_fallback import AudioFallback, is_audio_invocation
 
 STAGES={'wrapper_setup','downloader','extraction','provider_availability','provider_invocation','download','completed','unknown'}
 network=collections.deque(maxlen=6)
@@ -60,6 +61,7 @@ def observe():
     from yt_dlp.networking import exceptions as net
     originals=[]
     protocol=ProtocolTrace()
+    audio=AudioFallback(enabled=is_audio_invocation(sys.argv[1:]))
     network.clear();redirects.clear();refusals.clear()
     def replace(cls,name,fn):originals.append((cls,name,getattr(cls,name)));setattr(cls,name,fn)
     send=RequestDirector.send
@@ -78,6 +80,7 @@ def observe():
         except net.TransportError:
             record('transport_error',request.url,category='transport_error');raise
         record('response',result.url,result.status)
+        audio.guard_response(request.url,result)
         return result
     replace(RequestDirector,'send',wrapped_send)
     putrequest=http.client.HTTPConnection.putrequest
@@ -111,8 +114,11 @@ def observe():
     replace(http.client.HTTPConnection,'getresponse',wrapped_response)
     replace(http.client.HTTPConnection,'_tunnel',wrapped_tunnel)
     try:
-        with protocol.observe():
+        with protocol.observe(), audio.observe():
             yield
     finally:
         for cls,name,original in reversed(originals):setattr(cls,name,original)
-        print('TARJAMA_HTTP_TRACE='+json.dumps({'network':list(network),'redirects':list(redirects),'refusals':list(refusals),'protocol':protocol.facts},separators=(',',':')),file=sys.stderr)
+        trace={'network':list(network),'redirects':list(redirects),'refusals':list(refusals),'protocol':protocol.facts}
+        if audio.enabled:
+            trace.update(audio_attempts=audio.attempts,audio_media_bytes=audio.bytes)
+        print('TARJAMA_HTTP_TRACE='+json.dumps(trace,separators=(',',':')),file=sys.stderr)

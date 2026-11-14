@@ -1,0 +1,9 @@
+# PRIVATE audio fallback candidate. Verify the local base ID before offline build:
+# sha256:01f4dbf070c236718ae43abe448303417d31c87779642f4c284200c2410fc0bb
+# Existing effective main, TV/GVS, JS, Node, provider and network policy retained.
+FROM tarjama-media:youtube-protocol-v2-20261114
+USER root
+COPY tarjama /usr/local/bin/tarjama
+COPY network_trace.py audio_fallback.py /app/bgutil-candidate/
+RUN chmod 0755 /usr/local/bin/tarjama && chmod 0644 /app/bgutil-candidate/network_trace.py /app/bgutil-candidate/audio_fallback.py
+USER 10002:10002

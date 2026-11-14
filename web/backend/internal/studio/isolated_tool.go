@@ -88,7 +88,26 @@ func runIsolatedCommand(ctx context.Context, program string, argv []string, out 
 		}
 		return nil, fmt.Errorf("Outil isolé en échec (error_category=%s)", isolatedFailureReason(stderr.String()))
 	}
+	if download {
+		// A recovered first-stream refusal must not label the successful job as
+		// failed. Keep only typed closed facts, including both audio attempts.
+		st, statErr := os.Lstat(filepath.Join(out, "media"))
+		if statErr == nil && st.Mode().IsRegular() && st.Size() > 0 && st.Size() <= MaxMediaBytes {
+			fmt.Fprintln(os.Stderr, safeDownloadSuccessDiagnostic(stdout.String()+"\n"+stderr.String()))
+		} else {
+			fmt.Fprintln(os.Stderr, safeDownloadDiagnostic(stdout.String()+"\n"+stderr.String()))
+		}
+	}
 	return stdout.Bytes(), nil
+}
+
+func safeDownloadSuccessDiagnostic(raw string) string {
+	data, _ := json.Marshal(struct {
+		Version  int               `json:"diagnostic_version"`
+		Category string            `json:"category"`
+		HTTP     downloadHTTPTrace `json:"http"`
+	}{2, "success", safeDownloadHTTPTrace(raw)})
+	return string(data)
 }
 
 func isolatedToolCommand(args []string, in, out string) (program string, argv []string, result string, limit int64, timeout time.Duration, err error) {

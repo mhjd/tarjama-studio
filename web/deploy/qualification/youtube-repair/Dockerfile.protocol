@@ -1,0 +1,9 @@
+# PRIVATE ONLY. Verify local FROM ID before using classic offline builder:
+# sha256:25bd30fa5cb9edeafe5f2e52e56a3288ebb7876bc7f12fe4afccbf04b290c37a
+# No dependency, client, token, proxy, TLS, or extractor change.
+FROM tarjama-media:youtube-observe-20261114
+USER root
+COPY tarjama /usr/local/bin/tarjama
+COPY network_trace.py protocol_trace.py /app/bgutil-candidate/
+RUN chmod 0755 /usr/local/bin/tarjama && chmod 0644 /app/bgutil-candidate/network_trace.py /app/bgutil-candidate/protocol_trace.py
+USER 10002:10002

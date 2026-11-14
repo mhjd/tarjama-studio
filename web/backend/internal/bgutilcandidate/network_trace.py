@@ -11,6 +11,7 @@ import json
 import re
 import sys
 from urllib.parse import urljoin, urlsplit
+from protocol_trace import ProtocolTrace
 
 STAGES={'wrapper_setup','downloader','extraction','provider_availability','provider_invocation','download','completed','unknown'}
 network=collections.deque(maxlen=6)
@@ -58,10 +59,12 @@ def observe():
     from yt_dlp.networking.common import RequestDirector
     from yt_dlp.networking import exceptions as net
     originals=[]
+    protocol=ProtocolTrace()
     network.clear();redirects.clear();refusals.clear()
     def replace(cls,name,fn):originals.append((cls,name,getattr(cls,name)));setattr(cls,name,fn)
     send=RequestDirector.send
     def wrapped_send(self,request):
+        protocol.media_request(request.url)
         record('request',request.url)
         try:result=send(self,request)
         except net.HTTPError as error:
@@ -107,7 +110,9 @@ def observe():
     replace(http.client.HTTPConnection,'putrequest',wrapped_request)
     replace(http.client.HTTPConnection,'getresponse',wrapped_response)
     replace(http.client.HTTPConnection,'_tunnel',wrapped_tunnel)
-    try:yield
+    try:
+        with protocol.observe():
+            yield
     finally:
         for cls,name,original in reversed(originals):setattr(cls,name,original)
-        print('TARJAMA_HTTP_TRACE='+json.dumps({'network':list(network),'redirects':list(redirects),'refusals':list(refusals)},separators=(',',':')),file=sys.stderr)
+        print('TARJAMA_HTTP_TRACE='+json.dumps({'network':list(network),'redirects':list(redirects),'refusals':list(refusals),'protocol':protocol.facts},separators=(',',':')),file=sys.stderr)

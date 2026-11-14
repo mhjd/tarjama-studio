@@ -19,10 +19,25 @@ type downloadHTTPEvent struct {
 }
 
 type downloadHTTPTrace struct {
-	Network   []downloadHTTPEvent `json:"network,omitempty"`
-	Redirects []downloadHTTPEvent `json:"redirects,omitempty"`
-	Players   []downloadHTTPEvent `json:"players,omitempty"`
-	Refusals  []downloadHTTPEvent `json:"refusals,omitempty"`
+	Network   []downloadHTTPEvent    `json:"network,omitempty"`
+	Redirects []downloadHTTPEvent    `json:"redirects,omitempty"`
+	Players   []downloadHTTPEvent    `json:"players,omitempty"`
+	Refusals  []downloadHTTPEvent    `json:"refusals,omitempty"`
+	Protocol  *downloadProtocolFacts `json:"protocol,omitempty"`
+}
+
+// Pointers distinguish an observed false from an unavailable fact. No token,
+// challenge, URL, signature, header, or variable identifier is accepted here.
+type downloadProtocolFacts struct {
+	BindingExpected   string `json:"binding_expected,omitempty"`
+	BindingUsed       string `json:"binding_used,omitempty"`
+	BindingMatches    *bool  `json:"binding_matches,omitempty"`
+	TokenObtained     *bool  `json:"token_obtained,omitempty"`
+	TokenApplied      *bool  `json:"token_applied,omitempty"`
+	TokenExpiryFuture *bool  `json:"token_expiry_future,omitempty"`
+	URLExpiryFuture   *bool  `json:"url_expiry_future,omitempty"`
+	JSNSolved         *bool  `json:"js_n_solved,omitempty"`
+	JSSigSolved       *bool  `json:"js_sig_solved,omitempty"`
 }
 
 // Revalidate the observer output: no arbitrary field from tool stdout/stderr
@@ -80,7 +95,11 @@ func safeDownloadHTTPTrace(raw string) downloadHTTPTrace {
 		}
 		var candidate downloadHTTPTrace
 		if json.Unmarshal([]byte(strings.TrimPrefix(line, "TARJAMA_HTTP_TRACE=")), &candidate) == nil {
-			trace = downloadHTTPTrace{Network: filter(candidate.Network, 6), Redirects: filter(candidate.Redirects, 2), Players: filter(candidate.Players, 2), Refusals: filter(candidate.Refusals, 2)}
+			if p := candidate.Protocol; p != nil {
+				p.BindingExpected = allowed(p.BindingExpected, "video_id", "visitor_data", "visitor_id", "datasync_id", "unknown")
+				p.BindingUsed = allowed(p.BindingUsed, "video_id", "visitor_data", "visitor_id", "datasync_id", "unknown")
+			}
+			trace = downloadHTTPTrace{Network: filter(candidate.Network, 6), Redirects: filter(candidate.Redirects, 2), Players: filter(candidate.Players, 2), Refusals: filter(candidate.Refusals, 2), Protocol: candidate.Protocol}
 		}
 	}
 	return trace

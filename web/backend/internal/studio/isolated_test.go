@@ -795,3 +795,22 @@ func TestDownloadTraceKeepsLayerStageAndRejectsSecrets(t *testing.T) {
 		t.Fatal("unfiltered/unbounded trace", output)
 	}
 }
+
+func TestDownloadProtocolFactsAreClosedAndPreserveUnknown(t *testing.T) {
+	raw := "TARJAMA_HTTP_TRACE=" + `{"protocol":{"binding_expected":"visitor_data","binding_used":"SENSITIVE","binding_matches":false,"token_obtained":true,"token_applied":false,"js_n_solved":true,"token":"SENSITIVE","url":"SENSITIVE"}}`
+	output := safeDownloadDiagnostic(raw)
+	for _, fact := range []string{`"binding_expected":"visitor_data"`, `"binding_matches":false`, `"token_obtained":true`, `"token_applied":false`, `"js_n_solved":true`} {
+		if !strings.Contains(output, fact) {
+			t.Fatal("missing closed fact", fact, output)
+		}
+	}
+	if strings.Contains(output, "SENSITIVE") || strings.Contains(output, `"url_expiry_future"`) || len(output) > 4096 {
+		t.Fatal("secret, fabricated unavailable fact, or unbounded output", output)
+	}
+	for _, invalid := range []string{`"SENSITIVE"`, `1`, `{"secret":"SENSITIVE"}`} {
+		output = safeDownloadDiagnostic("TARJAMA_HTTP_TRACE=" + `{"protocol":{"token_applied":` + invalid + `}}`)
+		if strings.Contains(output, "SENSITIVE") || strings.Contains(output, `"token_applied"`) {
+			t.Fatal("invalid boolean retained", output)
+		}
+	}
+}

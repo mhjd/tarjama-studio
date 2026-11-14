@@ -1,0 +1,92 @@
+{
+  "reviewed_utc": "2026-11-14T16:54:06.327227+00:00",
+  "base_image": "sha256:25bd30fa5cb9edeafe5f2e52e56a3288ebb7876bc7f12fe4afccbf04b290c37a",
+  "comparison": "https://github.com/yt-dlp/yt-dlp/compare/fa9886678eb65103303c627b8e013f13f8999b41...412e7f0a4b0588fe884a02b344ac66a06538475b",
+  "diffs": [
+    {
+      "file": "bundle/requirements/default.txt",
+      "reviewed_diff_sha256": "4c4e6e57e5b3ab8baf02cbb2dacd8a66f36597f40d56a0509f4232b97326daa1",
+      "versions_before_after": {
+        "brotli": [
+          "1.2.0",
+          "1.2.1"
+        ],
+        "brotlicffi": [
+          "1.2.0.2",
+          "1.2.1.0"
+        ],
+        "certifi": [
+          "2026.10.19",
+          "2026.10.23"
+        ],
+        "pycparser": [
+          "3.11",
+          "3.12"
+        ],
+        "websockets": [
+          "17.2",
+          "17.3"
+        ],
+        "yt-dlp-ejs": [
+          "0.8.0",
+          "0.8.0"
+        ]
+      },
+      "reviewed_diff_omits_platform_hashes": true
+    },
+    {
+      "file": "pyproject.toml",
+      "reviewed_diff_sha256": "a95e31d30c12313a1328bf25e4afee06f9efbb411f90eacd2cd0eb20db99e530",
+      "changes": "curl-cffi ceiling 0.18; dependency pins listed in default diff; unchanged EJS/requests/urllib3 pins; pytest/ruff/uv maintenance."
+    },
+    {
+      "file": "yt_dlp/extractor/youtube/jsc/_builtin/vendor/_info.py",
+      "reviewed_diff_sha256": "52bad2b0539cd9dc1016565e7f54e20591f0d0d25c0219c3b0adbfca28e0a142",
+      "changes": "Generated-file comment only; VERSION and all six HASHES unchanged."
+    },
+    {
+      "file": "yt_dlp/networking/_curlcffi.py",
+      "reviewed_diff_sha256": "0bfb0e9b6947c5c090ec1c1fabf764d8bb8eada6f7473f20c728f15b40a64cf8",
+      "changes": "Accept curl-cffi 0.17 and add its Chrome 151/152, Firefox 153/154/155, Safari 27 targets; no change to signature/n solver."
+    }
+  ],
+  "installed": {
+    "node": "22.23.4",
+    "yt-dlp-ejs": "0.8.0",
+    "requests": "2.34.2",
+    "urllib3": "2.8.0",
+    "brotli": "1.2.1",
+    "certifi": "2026.10.23",
+    "websockets": "17.1",
+    "pycryptodomex": "3.23.0",
+    "curl-cffi": null
+  },
+  "findings": [
+    "vendor/_info.py changes only its generated-file comment; VERSION 0.8.0 and all solver HASHES unchanged.",
+    "The installed EJS core and library actually pass the existing yt-dlp hash/version checks and execute under actual NodeJCP permission flags in an offline restricted container.",
+    "_curlcffi.py raises supported ceiling to 0.17 and adds browser impersonation targets; curl-cffi is absent here and no impersonation is requested.",
+    "bundle/default changes Brotli/certifi/pycparser/websockets pins; Brotli 1.2.1 and certifi 2026.10.23 are already installed. No EJS artifact/pin changes.",
+    "websockets 17.1 differs from latest pin 17.3, but this native HTTPS media path does not use the websocket handler. pycryptodomex 3.23.0 is not the JS engine or the TLS implementation.",
+    "EJS 0.8.0 release exposes window as self; this release is already installed. BgUtils 1.3.2 homepage challenge correction and 2.0.2 are already present.",
+    "No targeted dependency update is established as a correction of the observed CDN 403."
+  ],
+  "official_notes": [
+    {
+      "url": "https://github.com/yt-dlp/ejs/releases/tag/0.8.0",
+      "change": "Expose window global as self"
+    },
+    {
+      "url": "https://github.com/yt-dlp/yt-dlp/wiki/EJS",
+      "change": "Node minimum 22, explicit Node runtime enabled by fixed command"
+    },
+    {
+      "url": "https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/tag/1.3.2",
+      "change": "Homepage challenge + ytcfg for some 403 cases, already present"
+    },
+    {
+      "url": "https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/tag/2.0.2",
+      "change": "Vulnerable lockfile dependencies updated, already installed"
+    }
+  ],
+  "tests_do_not_prove": "Resolution of the current YouTube player challenges or acceptance of tokens/signatures by the real CDN."
+}

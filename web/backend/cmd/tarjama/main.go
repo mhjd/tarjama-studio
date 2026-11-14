@@ -37,6 +37,9 @@ func run() error {
 		}
 		return nil
 	}
+	if command == "fresh-pipeline-qualification" {
+		return studio.FreshPipelineQualificationCommand(ctx, os.Args[2:])
+	}
 	if command == "media" {
 		return studio.RunMedia(ctx)
 	}

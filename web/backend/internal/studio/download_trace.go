@@ -26,6 +26,8 @@ type downloadHTTPTrace struct {
 	Protocol        *downloadProtocolFacts `json:"protocol,omitempty"`
 	AudioAttempts   []downloadAudioAttempt `json:"audio_attempts,omitempty"`
 	AudioMediaBytes *int64                 `json:"audio_media_bytes,omitempty"`
+	VideoAttempts   []downloadAudioAttempt `json:"video_attempts,omitempty"`
+	VideoMediaBytes *int64                 `json:"video_media_bytes,omitempty"`
 }
 
 type downloadAudioAttempt struct {
@@ -132,7 +134,30 @@ func safeDownloadHTTPTrace(raw string) downloadHTTPTrace {
 			if n := candidate.AudioMediaBytes; n != nil && (*n < 0 || *n > 1073741824) {
 				candidate.AudioMediaBytes = nil
 			}
-			trace = downloadHTTPTrace{Network: filter(candidate.Network, 6), Redirects: filter(candidate.Redirects, 2), Players: filter(candidate.Players, 2), Refusals: filter(candidate.Refusals, 2), Protocol: candidate.Protocol, AudioAttempts: attempts, AudioMediaBytes: candidate.AudioMediaBytes}
+			var videoAttempts []downloadAudioAttempt
+			for i, a := range candidate.VideoAttempts {
+				if i >= 2 {
+					break
+				}
+				if a.Attempt != i+1 {
+					continue
+				}
+				validID := len(a.FormatID) >= 1 && len(a.FormatID) <= 6
+				for _, digit := range a.FormatID {
+					validID = validID && digit >= '0' && digit <= '9'
+				}
+				if !validID {
+					a.FormatID = allowed(a.FormatID, "other")
+				}
+				a.Codec = allowed(a.Codec, "av1", "h264", "vp9", "other")
+				a.Kind = allowed(a.Kind, "video_only", "combined")
+				a.Status = allowed(a.Status, "started", "success", "failed", "http_403", "byte_limit", "timeout")
+				videoAttempts = append(videoAttempts, a)
+			}
+			if n := candidate.VideoMediaBytes; n != nil && (*n < 0 || *n > 1073741824) {
+				candidate.VideoMediaBytes = nil
+			}
+			trace = downloadHTTPTrace{Network: filter(candidate.Network, 6), Redirects: filter(candidate.Redirects, 2), Players: filter(candidate.Players, 2), Refusals: filter(candidate.Refusals, 2), Protocol: candidate.Protocol, AudioAttempts: attempts, AudioMediaBytes: candidate.AudioMediaBytes, VideoAttempts: videoAttempts, VideoMediaBytes: candidate.VideoMediaBytes}
 		}
 	}
 	return trace

@@ -81,6 +81,9 @@ func freshAttest(configPath, proofPath string) error {
 	if e = freshVerifyReceipt(report, v); e != nil {
 		return e
 	}
+	if e = freshAttestedInput(c, &report); e != nil {
+		return e
+	}
 	report.Status, report.Phase = "passed", "externally_verified"
 	report.Artifacts = v.Artifacts
 	now := time.Now().UTC()
@@ -88,7 +91,7 @@ func freshAttest(configPath, proofPath string) error {
 	if e = freshAtomic(filepath.Join(c.Journal, "report.json"), report); e != nil {
 		return e
 	}
-	if e = writeFreshMarkdown(filepath.Join(c.Journal, "report.md"), fmt.Sprintf("# Qualification fraîche Sirat\n\n**PASS technique externe**. Run `%s`, projet `%s`.\n\nURL → vrais fournisseurs → premier export → doublage : rapport natif conservé. Les deux MP4 ont été décodés séparément, sans réseau ni secrets; taille/SHA/durée/dimensions correspondent au reçu natif.\n\nPrompt `%s`. Login/UI, relecture humaine, qualité linguistique et écoute non qualifiés. Cette conférence1h ne prouve pas une limite2h. Voir report.json, verification-request.json et reçu externe.\n", c.RunID, report.Project, report.TranslationPrompt)); e != nil {
+	if e = writeFreshMarkdown(filepath.Join(c.Journal, "report.md"), fmt.Sprintf("# Qualification fraîche Sirat\n\n**PASS technique externe**. Run `%s`, projet `%s`.\n\n%s → vrais fournisseurs → premier export → doublage : rapport natif conservé. Les deux MP4 ont été décodés séparément, sans réseau ni secrets; taille/SHA/durée/dimensions correspondent au reçu natif.\n\nPrompt `%s`. Login/UI, relecture humaine, qualité linguistique et écoute non qualifiés. Cette conférence1h ne prouve pas une limite2h. Voir report.json, verification-request.json et reçu externe.\n", c.RunID, report.Project, freshInputSummary(report), report.TranslationPrompt)); e != nil {
 		return e
 	}
 	fmt.Println("PASS_FRESH_PIPELINE_EXTERNALLY_VERIFIED")

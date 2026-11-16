@@ -24,35 +24,38 @@ import (
 const freshURL = "https://www.youtube.com/watch?v=YuV8IY-Bgoc"
 
 type freshReport struct {
-	Version              int                      `json:"version"`
-	RunID                string                   `json:"run_id"`
-	Status               string                   `json:"status"`
-	Phase                string                   `json:"phase"`
-	Failure              string                   `json:"failure_category,omitempty"`
-	Started              time.Time                `json:"started"`
-	Deadline             time.Time                `json:"deadline"`
-	Finished             *time.Time               `json:"finished,omitempty"`
-	Project              string                   `json:"project_id,omitempty"`
-	Original             string                   `json:"original_job_id,omitempty"`
-	Dub                  string                   `json:"dubbing_job_id,omitempty"`
-	Calls                int                      `json:"native_worker_calls"`
-	RetryCount           int                      `json:"ordinary_recovery_records"`
-	RangeChecks          int                      `json:"first_export_availability_checks"`
-	Units                int                      `json:"completed_dubbing_units"`
-	SourceMS             int64                    `json:"source_ms"`
-	Segments             int                      `json:"segment_count"`
-	TranslationPrompt    string                   `json:"translation_prompt"`
-	TranslationSHA       string                   `json:"translation_prompt_sha256"`
-	MediaBroker          string                   `json:"qualification_media_broker,omitempty"`
-	SpeechPolicy         string                   `json:"speech_policy,omitempty"`
-	SpeechSHA            string                   `json:"speech_sha256,omitempty"`
-	SpeechParagraphs     int                      `json:"speech_filtered_paragraphs"`
-	VoiceAdmissionMemory int64                    `json:"voice_admission_memory_bytes,omitempty"`
-	TextSHA              map[string]string        `json:"text_sha256,omitempty"`
-	Budget               map[string]any           `json:"external_budget,omitempty"`
-	Artifacts            map[string]freshArtifact `json:"artifacts"`
-	Bypasses             []string                 `json:"not_tested_or_bypassed"`
-	MinMetrics           *freshMetrics            `json:"minimum_resources,omitempty"`
+	Version                  int                      `json:"version"`
+	InputKind                string                   `json:"input_kind"`
+	QualificationURLDownload bool                     `json:"qualification_url_download"`
+	InputMedia               *freshInputMedia         `json:"input_media,omitempty"`
+	RunID                    string                   `json:"run_id"`
+	Status                   string                   `json:"status"`
+	Phase                    string                   `json:"phase"`
+	Failure                  string                   `json:"failure_category,omitempty"`
+	Started                  time.Time                `json:"started"`
+	Deadline                 time.Time                `json:"deadline"`
+	Finished                 *time.Time               `json:"finished,omitempty"`
+	Project                  string                   `json:"project_id,omitempty"`
+	Original                 string                   `json:"original_job_id,omitempty"`
+	Dub                      string                   `json:"dubbing_job_id,omitempty"`
+	Calls                    int                      `json:"native_worker_calls"`
+	RetryCount               int                      `json:"ordinary_recovery_records"`
+	RangeChecks              int                      `json:"first_export_availability_checks"`
+	Units                    int                      `json:"completed_dubbing_units"`
+	SourceMS                 int64                    `json:"source_ms"`
+	Segments                 int                      `json:"segment_count"`
+	TranslationPrompt        string                   `json:"translation_prompt"`
+	TranslationSHA           string                   `json:"translation_prompt_sha256"`
+	MediaBroker              string                   `json:"qualification_media_broker,omitempty"`
+	SpeechPolicy             string                   `json:"speech_policy,omitempty"`
+	SpeechSHA                string                   `json:"speech_sha256,omitempty"`
+	SpeechParagraphs         int                      `json:"speech_filtered_paragraphs"`
+	VoiceAdmissionMemory     int64                    `json:"voice_admission_memory_bytes,omitempty"`
+	TextSHA                  map[string]string        `json:"text_sha256,omitempty"`
+	Budget                   map[string]any           `json:"external_budget,omitempty"`
+	Artifacts                map[string]freshArtifact `json:"artifacts"`
+	Bypasses                 []string                 `json:"not_tested_or_bypassed"`
+	MinMetrics               *freshMetrics            `json:"minimum_resources,omitempty"`
 }
 type freshCampaign struct {
 	C                           freshConfig
@@ -75,7 +78,7 @@ func (f *freshCampaign) save() error {
 	if e := freshAtomic(filepath.Join(f.C.Journal, "report.json"), f.Report); e != nil {
 		return e
 	}
-	md := fmt.Sprintf("# Qualification fraîche Sirat\n\nÉtat : **%s**. Phase : `%s`. Motif : `%s`.\n\nProjet `%s`; original `%s`; doublage `%s`.\n\nWorker calls %d; checkpoints %d; contrôles du premier MP4 %d.\n\nPrompt `%s`, SHA `%s`.\n\nLogin/OIDC et interface non testés. Validation linguistique humaine remplacée par une validation structurelle explicite du scénario. Succès technique éventuel limité à cette vidéo réelle d’une heure, sans garantie 2h ni jugement d’écoute.\n\nLes détails et empreintes sont dans report.json; aucun secret ou texte utilisateur n’est écrit dans ce rapport.\n", f.Report.Status, f.Report.Phase, f.Report.Failure, f.Report.Project, f.Report.Original, f.Report.Dub, f.Report.Calls, f.Report.Units, f.Report.RangeChecks, f.Report.TranslationPrompt, f.Report.TranslationSHA)
+	md := fmt.Sprintf("# Qualification fraîche Sirat\n\nEntrée : **%s**.\n\nÉtat : **%s**. Phase : `%s`. Motif : `%s`.\n\nProjet `%s`; original `%s`; doublage `%s`.\n\nWorker calls %d; checkpoints %d; contrôles du premier MP4 %d.\n\nPrompt `%s`, SHA `%s`.\n\nLogin/OIDC et interface non testés. Validation linguistique humaine remplacée par une validation structurelle explicite du scénario. Succès technique éventuel limité à cette vidéo réelle d’une heure, sans garantie 2h ni jugement d’écoute.\n\nLes détails et empreintes sont dans report.json; aucun secret ou texte utilisateur n’est écrit dans ce rapport.\n", freshInputSummary(f.Report), f.Report.Status, f.Report.Phase, f.Report.Failure, f.Report.Project, f.Report.Original, f.Report.Dub, f.Report.Calls, f.Report.Units, f.Report.RangeChecks, f.Report.TranslationPrompt, f.Report.TranslationSHA)
 	return writeFreshMarkdown(filepath.Join(f.C.Journal, "report.md"), md)
 }
 func writeFreshMarkdown(path, s string) error {
@@ -324,15 +327,41 @@ func (f *freshCampaign) streamArtifact(ctx context.Context, path string, want fr
 	return nil
 }
 func (f *freshCampaign) run(ctx context.Context, w *Worker) error {
-	f.Report.Phase = "create_from_url"
+	if e := f.setInputReport(); e != nil {
+		return e
+	}
+	kind := f.Report.InputKind
+	f.Report.Phase = "create_from_" + kind
 	if e := f.save(); e != nil {
 		return e
 	}
+	var input *os.File
+	if kind == "upload" {
+		var e error
+		input, e = freshOpenUpload(ctx)
+		if e != nil {
+			return e
+		}
+		defer input.Close()
+	}
+	payload := map[string]any{"title": "Qualification fraîche Sirat " + f.C.RunID}
+	if kind == "url" {
+		payload["url"] = freshURL
+	}
 	var p Project
-	if e := f.api(ctx, "POST", "/api/projects", map[string]any{"title": "Qualification fraîche Sirat " + f.C.RunID, "url": freshURL}, &p); e != nil {
+	if e := f.api(ctx, "POST", "/api/projects", payload, &p); e != nil {
 		return e
 	}
 	f.Report.Project = p.ID
+	if kind == "upload" {
+		f.Report.Phase = "upload_source"
+		if e := f.save(); e != nil {
+			return e
+		}
+		if e := f.monitored(ctx, "regular", func(c context.Context) error { return f.uploadInput(c, input, freshUploadSize, freshUploadSHA) }); e != nil {
+			return e
+		}
+	}
 	// No fixture text, edits, seed jobs or Store.Mutate: every business transition
 	// below is the real API, every processing turn is the production worker.
 	for _, target := range []string{"arabic", "review"} {
@@ -584,6 +613,9 @@ func freshPreflight(ctx context.Context, c freshConfig, s *Store, config Config,
 	if !freshQualificationRuntimeAllowed(config, runtime) {
 		return errors.New("fresh_runtime_contract")
 	}
+	if e := freshInputPreflight(ctx, c); e != nil {
+		return e
+	}
 	if os.Getenv("QUALIFICATION_NAMESPACE") != "tts-fresh-"+c.RunID[:8] {
 		return errors.New("fresh_namespace")
 	}
@@ -748,6 +780,12 @@ func FreshPipelineQualificationCommand(ctx context.Context, args []string) error
 	}
 	prompt, _ := prompts.ReadFile("prompts/translate.txt")
 	f := &freshCampaign{C: cfg, Config: config, Runtime: runtime, S: s, Budget: budget, Events: events, HTTP: &http.Client{Timeout: 10 * time.Minute}, lastProgress: time.Now(), Report: freshReport{Version: 1, RunID: cfg.RunID, Status: "running", Phase: "bootstrap", Started: time.Now().UTC(), Deadline: deadline, TranslationPrompt: PromptVersion("translate"), TranslationSHA: shaHex(prompt), MediaBroker: freshQualificationMediaBroker, SpeechPolicy: respectSpeechPolicy, VoiceAdmissionMemory: freshVoiceAdmissionMemory, Artifacts: map[string]freshArtifact{}, Bypasses: []string{"synthetic identity/session through native Store.User/Auth.session; no OIDC/login", "loopback HTTP API in native process; no proxy/browser/UI", "scenario explicitly validates Arabic/French structurally; no human linguistic review", "production Worker.Once and DubbingWorker.Once scheduled serially inside native runner; not independent worker processes", "technical decode/hash/availability; no human listening or religious-text judgement"}}}
+	if e = f.setInputReport(); e != nil {
+		return e
+	}
+	if f.Report.InputKind == "upload" {
+		f.Report.Bypasses = append(f.Report.Bypasses, "YouTube URL download not exercised: fixed read-only preloaded media through ordinary API upload")
+	}
 	if e = f.save(); e != nil {
 		return e
 	}

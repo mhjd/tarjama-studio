@@ -24,6 +24,7 @@ const freshCriticalMemory = 7 * freshGiB / 2
 
 type freshConfig struct {
 	Version          int    `json:"version"`
+	InputKind        string `json:"input_kind,omitempty"`
 	RunID            string `json:"run_id"`
 	Journal          string `json:"journal"`
 	MetricsFile      string `json:"metrics_file"`
@@ -73,6 +74,9 @@ func freshLoad(path string) (freshConfig, error) {
 	d.DisallowUnknownFields()
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF || c.Version != 1 || !pinIDPattern.MatchString(c.RunID) || c.WallSeconds < 60 || c.WallSeconds > 86400 || c.WaitSeconds < 30 || c.WaitSeconds > 1800 || c.RegularReserve < 5*freshGiB || c.VoiceReserve < 2*freshGiB || c.AssemblyReserve < 3*freshGiB || c.RegularReserve > 20*freshGiB || c.VoiceReserve > 20*freshGiB || c.AssemblyReserve > 20*freshGiB {
 		return c, errors.New("fresh_config_contract")
+	}
+	if _, e := freshInputKind(c); e != nil {
+		return c, e
 	}
 	if candidateDirectory(c.Journal) != nil {
 		return c, errors.New("fresh_journal")

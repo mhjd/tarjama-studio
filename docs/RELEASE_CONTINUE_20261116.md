@@ -62,3 +62,16 @@ Retour arrière : aucune migration SQL nouvelle, projets inchangés, JSON histor
 Tests ciblés dans une image worker existante et immuable, réseau interdit, UID10001,1CPU/512MiB, sans clés ni DB : whitelist/contre-exemples, JSON ancien identique, projection v1 et refus des altérations, alignement/S1 réel avec annotation seule et timestamps, reprise après réponse perdue sans recalcul, ancien texte non modifié, annulation/troncature adaptatives existantes, budgets externes, refus endpoint/public, mémoire/disque et attestation externe. Modèles simulés uniquement; pas de synthèse/traduction réelle. Le reçu final donne compte/SHA et logs exacts.
 
 Deux limites d'environnement ont été corrigées dans le banc, pas dans les services : make absent (les scripts de synchronisation existants ont été exécutés directement), helperS1 absent au chemin /app sur l'hôte (tests rejoués dans l'image worker existante avec son vrai helper/libass). Les premiers échecs ne sont pas comptés comme PASS. PostgreSQL/API complet avec v7 non exécuté ici : aucune DB Tarjama de test active disponible et aucune nouvelle infrastructure installée; c'est précisément la R2 administrateur à venir. Aucun appel IA, modèle, réseau fournisseur, modification de projet, activation ou déploiement.
+
+
+## Livraison figée
+
+Source : **2ca48ca4f35abbda2617fe6c87371a3d57259fe3**. Binaire natif statique prêt : `/mnt/tarjama-context-recovery/codex/bin/tarjama-release-r2-2ca48ca`, SHA256 **58253c9676e6e585148cbfbf3260f8ff5d324f7d79a88cd167b64400f4f88223**. L'ancienne copie `tarjama-fresh-pipeline` reste inchangée. Aucune imageDocker/OCI reconstruite ou importée; le binaire peut être copié/monté par admin dans le banc privé avec les actifs S1/corpus déjà qualifiés.
+
+**19tests ciblés PASS, zéro ignoré**, dans l'image worker existante DockerID `sha256:0107421accbee2315fd657fa59f9e23902dcd3c3bb36c34a1239442d83ee2d1c`, sans réseau/DB/clé et sans nouvelle infrastructure. Log `/mnt/tarjama-context-recovery/codex/bin/release-r2-tests-20261116.log`; binaire de tests `studio-release-speech.test` au même endroit. Synchronisation canon/enveloppe PASS par le script existant. La compilation native a pris **33,521s**, sortie0, aucun arrêt de garde : minimum root11203989504octets, annexe15346401280octets, banc1010036736octets libres. Les seuls tests de modèles sont simulés; aucune qualification réelle de la v7 n'est revendiquée.
+
+Les ressources ont évolué pendant la préparation, sans suppression de l'agent. Au relevé final ci-dessous, la marge disque est meilleure que le premier relevé11,74GiB mais reste à confronter au seuil média15GiB avant lancement. Ne pas utiliser les anciens chiffres comme une réservation actuelle.
+
+Les images/inventaires inactifs5novembre ne doivent pas être pris pour cette candidate. La mise en publication de web/worker reste à préparer après R2 et avec le budget nécessaire. Drainer/figer les traductions en cours lors d'un futur changement de version de prompt évite de mélanger des chunks historiques v6 et nouveaux v7; ne pas effacer les anciens chunks. Les anciens jobs gardent volontairement leur métadonnée de prompt et leur texte.
+
+Dernier relevé annexe : **15394426880octets**, déficit pour15GiB : **711700480octets**. Ce relevé est ponctuel; le prévol natif doit relire les métriques après les opérations admin.

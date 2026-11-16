@@ -17,6 +17,11 @@ import (
 
 const freshGiB = int64(1 << 30)
 
+// Owner-approved admission for one serial Qwen job. This is distinct from the
+// unchanged critical host floor and the administered 4GiB Qwen cgroup cap.
+const freshVoiceAdmissionMemory = 6 * freshGiB
+const freshCriticalMemory = 7 * freshGiB / 2
+
 type freshConfig struct {
 	Version          int    `json:"version"`
 	RunID            string `json:"run_id"`
@@ -80,7 +85,7 @@ func freshReadMetrics(path string) (freshMetrics, error) {
 	if e != nil {
 		return m, e
 	}
-	if json.Unmarshal(raw, &m) != nil || m.UTC.IsZero() || time.Since(m.UTC) > 10*time.Second || time.Until(m.UTC) > 2*time.Second || m.Root < 10*freshGiB || m.Annex < 10*freshGiB+freshGiB/4 || m.Memory < 7*freshGiB/2 || m.DiskPressure {
+	if json.Unmarshal(raw, &m) != nil || m.UTC.IsZero() || time.Since(m.UTC) > 10*time.Second || time.Until(m.UTC) > 2*time.Second || m.Root < 10*freshGiB || m.Annex < 10*freshGiB+freshGiB/4 || m.Memory < freshCriticalMemory || m.DiskPressure {
 		return m, errors.New("fresh_resource_guard")
 	}
 	return m, nil
@@ -160,7 +165,7 @@ func freshHTTPError(status int) error { return fmt.Errorf("fresh_api_http_%d", s
 func freshPhaseReserve(c freshConfig, phase string) (int64, int64) {
 	switch phase {
 	case "voice":
-		return c.VoiceReserve, 15 * freshGiB / 2
+		return c.VoiceReserve, freshVoiceAdmissionMemory
 	case "assembly":
 		return c.AssemblyReserve, 9 * freshGiB / 2
 	case "verify":

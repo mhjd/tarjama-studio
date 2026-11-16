@@ -24,30 +24,35 @@ import (
 const freshURL = "https://www.youtube.com/watch?v=YuV8IY-Bgoc"
 
 type freshReport struct {
-	Version           int                      `json:"version"`
-	RunID             string                   `json:"run_id"`
-	Status            string                   `json:"status"`
-	Phase             string                   `json:"phase"`
-	Failure           string                   `json:"failure_category,omitempty"`
-	Started           time.Time                `json:"started"`
-	Deadline          time.Time                `json:"deadline"`
-	Finished          *time.Time               `json:"finished,omitempty"`
-	Project           string                   `json:"project_id,omitempty"`
-	Original          string                   `json:"original_job_id,omitempty"`
-	Dub               string                   `json:"dubbing_job_id,omitempty"`
-	Calls             int                      `json:"native_worker_calls"`
-	RetryCount        int                      `json:"ordinary_recovery_records"`
-	RangeChecks       int                      `json:"first_export_availability_checks"`
-	Units             int                      `json:"completed_dubbing_units"`
-	SourceMS          int64                    `json:"source_ms"`
-	Segments          int                      `json:"segment_count"`
-	TranslationPrompt string                   `json:"translation_prompt"`
-	TranslationSHA    string                   `json:"translation_prompt_sha256"`
-	TextSHA           map[string]string        `json:"text_sha256,omitempty"`
-	Budget            map[string]any           `json:"external_budget,omitempty"`
-	Artifacts         map[string]freshArtifact `json:"artifacts"`
-	Bypasses          []string                 `json:"not_tested_or_bypassed"`
-	MinMetrics        *freshMetrics            `json:"minimum_resources,omitempty"`
+	Version              int                      `json:"version"`
+	RunID                string                   `json:"run_id"`
+	Status               string                   `json:"status"`
+	Phase                string                   `json:"phase"`
+	Failure              string                   `json:"failure_category,omitempty"`
+	Started              time.Time                `json:"started"`
+	Deadline             time.Time                `json:"deadline"`
+	Finished             *time.Time               `json:"finished,omitempty"`
+	Project              string                   `json:"project_id,omitempty"`
+	Original             string                   `json:"original_job_id,omitempty"`
+	Dub                  string                   `json:"dubbing_job_id,omitempty"`
+	Calls                int                      `json:"native_worker_calls"`
+	RetryCount           int                      `json:"ordinary_recovery_records"`
+	RangeChecks          int                      `json:"first_export_availability_checks"`
+	Units                int                      `json:"completed_dubbing_units"`
+	SourceMS             int64                    `json:"source_ms"`
+	Segments             int                      `json:"segment_count"`
+	TranslationPrompt    string                   `json:"translation_prompt"`
+	TranslationSHA       string                   `json:"translation_prompt_sha256"`
+	MediaBroker          string                   `json:"qualification_media_broker,omitempty"`
+	SpeechPolicy         string                   `json:"speech_policy,omitempty"`
+	SpeechSHA            string                   `json:"speech_sha256,omitempty"`
+	SpeechParagraphs     int                      `json:"speech_filtered_paragraphs"`
+	VoiceAdmissionMemory int64                    `json:"voice_admission_memory_bytes,omitempty"`
+	TextSHA              map[string]string        `json:"text_sha256,omitempty"`
+	Budget               map[string]any           `json:"external_budget,omitempty"`
+	Artifacts            map[string]freshArtifact `json:"artifacts"`
+	Bypasses             []string                 `json:"not_tested_or_bypassed"`
+	MinMetrics           *freshMetrics            `json:"minimum_resources,omitempty"`
 }
 type freshCampaign struct {
 	C                           freshConfig
@@ -443,6 +448,19 @@ func (f *freshCampaign) run(ctx context.Context, w *Worker) error {
 		return e
 	}
 	f.Report.Phase = "dubbing"
+	speechParts, err := dubbingParagraphs(p.Segments)
+	if err != nil {
+		return err
+	}
+	var spoken strings.Builder
+	for _, part := range speechParts {
+		spoken.WriteString(part.Text)
+		spoken.WriteByte('\n')
+		if part.SpeechPolicy != "" {
+			f.Report.SpeechParagraphs++
+		}
+	}
+	f.Report.SpeechSHA = shaHex([]byte(spoken.String()))
 	for {
 		var jobs []DubbingJob
 		if e := f.api(ctx, "GET", "/api/projects/"+p.ID+"/doublages", nil, &jobs); e != nil {
@@ -554,8 +572,16 @@ func (f *freshCampaign) run(ctx context.Context, w *Worker) error {
 	return errors.New("fresh_final_reconciliation_timeout")
 }
 
+// Fixed, private R2 endpoint only. This is not a configurable URL allowlist
+// and does not change Config.JobsURL or any public media profile defaults.
+const freshQualificationMediaBroker = "https://172.31.250.1:40008"
+
+func freshQualificationRuntimeAllowed(config Config, runtime DubbingRuntimeCandidate) bool {
+	return config.Mode == "test" && config.MediaEngine == "isolated-jobs" && config.JobsURL == freshQualificationMediaBroker && runtime.QwenProfile == "tarjama-tts-qwen-4cpu-v1" && runtime.AdaptiveContext && runtime.SafePinRetirement && runtime.CancelByKey && PromptVersion("translate") == "translation-v7-short-respect-marks"
+}
+
 func freshPreflight(ctx context.Context, c freshConfig, s *Store, config Config, runtime DubbingRuntimeCandidate) error {
-	if config.Mode != "test" || config.MediaEngine != "isolated-jobs" || config.JobsURL != "https://172.31.250.1:40002" || runtime.QwenProfile != "tarjama-tts-qwen-4cpu-v1" || !runtime.AdaptiveContext || !runtime.SafePinRetirement || !runtime.CancelByKey || PromptVersion("translate") != "translation-v6-familiar-formulas" {
+	if !freshQualificationRuntimeAllowed(config, runtime) {
 		return errors.New("fresh_runtime_contract")
 	}
 	if os.Getenv("QUALIFICATION_NAMESPACE") != "tts-fresh-"+c.RunID[:8] {
@@ -721,7 +747,7 @@ func FreshPipelineQualificationCommand(ctx context.Context, args []string) error
 		return freshAtomic(filepath.Join(cfg.Journal, "external-reservations.json"), map[string]any{"openrouter_http_calls": budget.TextCalls, "groq_http_calls": budget.GroqCalls, "request_bytes": budget.TextBytes, "audio_seconds": budget.AudioSeconds, "limit_reached": budget.Failed})
 	}
 	prompt, _ := prompts.ReadFile("prompts/translate.txt")
-	f := &freshCampaign{C: cfg, Config: config, Runtime: runtime, S: s, Budget: budget, Events: events, HTTP: &http.Client{Timeout: 10 * time.Minute}, lastProgress: time.Now(), Report: freshReport{Version: 1, RunID: cfg.RunID, Status: "running", Phase: "bootstrap", Started: time.Now().UTC(), Deadline: deadline, TranslationPrompt: PromptVersion("translate"), TranslationSHA: shaHex(prompt), Artifacts: map[string]freshArtifact{}, Bypasses: []string{"synthetic identity/session through native Store.User/Auth.session; no OIDC/login", "loopback HTTP API in native process; no proxy/browser/UI", "scenario explicitly validates Arabic/French structurally; no human linguistic review", "production Worker.Once and DubbingWorker.Once scheduled serially inside native runner; not independent worker processes", "technical decode/hash/availability; no human listening or religious-text judgement"}}}
+	f := &freshCampaign{C: cfg, Config: config, Runtime: runtime, S: s, Budget: budget, Events: events, HTTP: &http.Client{Timeout: 10 * time.Minute}, lastProgress: time.Now(), Report: freshReport{Version: 1, RunID: cfg.RunID, Status: "running", Phase: "bootstrap", Started: time.Now().UTC(), Deadline: deadline, TranslationPrompt: PromptVersion("translate"), TranslationSHA: shaHex(prompt), MediaBroker: freshQualificationMediaBroker, SpeechPolicy: respectSpeechPolicy, VoiceAdmissionMemory: freshVoiceAdmissionMemory, Artifacts: map[string]freshArtifact{}, Bypasses: []string{"synthetic identity/session through native Store.User/Auth.session; no OIDC/login", "loopback HTTP API in native process; no proxy/browser/UI", "scenario explicitly validates Arabic/French structurally; no human linguistic review", "production Worker.Once and DubbingWorker.Once scheduled serially inside native runner; not independent worker processes", "technical decode/hash/availability; no human listening or religious-text judgement"}}}
 	if e = f.save(); e != nil {
 		return e
 	}

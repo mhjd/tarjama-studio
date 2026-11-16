@@ -90,10 +90,12 @@ func (a *API) setVoice(w http.ResponseWriter, r *http.Request) {
 }
 
 type DubbingParagraph struct {
-	IDs   []string `json:"ids"`
-	Start int64    `json:"start_ms"`
-	End   int64    `json:"end_ms"`
-	Text  string   `json:"text"`
+	IDs          []string `json:"ids"`
+	Start        int64    `json:"start_ms"`
+	End          int64    `json:"end_ms"`
+	Text         string   `json:"text"`
+	DisplayText  string   `json:"display_text,omitempty"`
+	SpeechPolicy string   `json:"speech_policy,omitempty"`
 }
 
 var paragraphAbbreviation = regexp.MustCompile(`(?i)\b(M|Mme|Mlle|Dr|Pr|St|Ste|etc|cf|ex|av|apr|p|pp)\.$`)
@@ -158,6 +160,20 @@ func dubbingParagraphs(segments []Segment) ([]DubbingParagraph, error) {
 			texts = append(texts, strings.Join(strings.Fields(s.French), " "))
 		}
 		p.Text = strings.Join(texts, " ")
+		spoken := respectSpeechText(p.Text)
+		var rowTokens []string
+		for _, row := range group {
+			rowTokens = append(rowTokens, dubbingTokens(respectSpeechText(row.French))...)
+		}
+		if strings.Join(rowTokens, " ") != strings.Join(dubbingTokens(spoken), " ") {
+			return errors.New("Une annotation de respect est coupée entre segments ; vérifiez les parenthèses")
+		}
+		if spoken == "" || len(dubbingTokens(spoken)) == 0 {
+			return errors.New("Paragraphe sans parole après les marques de respect")
+		}
+		if spoken != p.Text {
+			p.DisplayText, p.Text, p.SpeechPolicy = p.Text, spoken, respectSpeechPolicy
+		}
 		if utf8.RuneCountInString(p.Text) > 4000 {
 			return errors.New("Une phrase dépasse la longueur sûre pour le doublage ; vérifiez sa ponctuation")
 		}

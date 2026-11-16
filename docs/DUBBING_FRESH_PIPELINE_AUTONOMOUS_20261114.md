@@ -1,3 +1,5 @@
+> Historique de qualification du14novembre (v6/40002/admission7,5GiB). Pour la candidate R2 du16novembre, utiliser `docs/RELEASE_CONTINUE_20261116.md` et son reçu, sans réutiliser ces anciennes valeurs.
+
 # Campagne fraîche autonome Sirat — 14 novembre2026
 
 ## Ce qui est livré, et ce qui reste à lancer

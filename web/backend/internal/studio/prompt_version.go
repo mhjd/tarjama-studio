@@ -4,7 +4,7 @@ package studio
 // checkpoints retain their original prompt/model metadata during a resume.
 func PromptVersion(kind string) string {
 	if kind == "translate" {
-		return "translation-v6-familiar-formulas"
+		return "translation-v7-short-respect-marks"
 	}
 	if kind == "cleanup" {
 		return "cleanup-v3"

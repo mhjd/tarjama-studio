@@ -51,6 +51,9 @@ func (e *adaptiveDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (P
 		return nil, ErrConflict
 	}
 	p := w.Paragraphs[w.Ordinal]
+	if err := validateDubbingSpeechParagraph(p); err != nil {
+		return nil, err
+	}
 	text := p.Text
 	tree, rev, err := e.Journal.loadDubbingContextTree(ctx, w)
 	if errors.Is(err, pgx.ErrNoRows) {

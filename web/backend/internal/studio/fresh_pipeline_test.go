@@ -232,7 +232,7 @@ func TestFreshNativeAPIAndOrdinaryWorkerUntilDubbingGate(t *testing.T) {
 		t.Fatal("missing real API transitions or fabricated decoding")
 	}
 	var version string
-	if e = s.DB.QueryRow(ctx, `SELECT prompt_version FROM job_chunks c JOIN jobs j ON j.id=c.job_id WHERE j.kind='translate' LIMIT 1`).Scan(&version); e != nil || version != "translation-v6-familiar-formulas" {
+	if e = s.DB.QueryRow(ctx, `SELECT prompt_version FROM job_chunks c JOIN jobs j ON j.id=c.job_id WHERE j.kind='translate' LIMIT 1`).Scan(&version); e != nil || version != "translation-v7-short-respect-marks" {
 		t.Fatal(version, e)
 	}
 }

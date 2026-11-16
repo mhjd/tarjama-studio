@@ -66,6 +66,9 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 		return nil, err
 	}
 	p := w.Paragraphs[w.Ordinal]
+	if err := validateDubbingSpeechParagraph(p); err != nil {
+		return nil, err
+	}
 	text := []byte(strings.TrimSpace(p.Text) + "\n")
 	if e.contextKey != "" {
 		if w.Phase != "synthesize" || e.QwenProfile != "tarjama-tts-qwen-4cpu-v1" || e.contextRunnerSHA != qualifiedContextRunnerSHA || !strings.HasPrefix(e.contextKey, "dub-") || !validSHA(strings.TrimPrefix(e.contextKey, "dub-")) {

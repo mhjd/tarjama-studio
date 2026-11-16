@@ -127,6 +127,10 @@ func TestDubbingRuntimeRequiresExplicitCompleteConfiguration(t *testing.T) {
 		t.Fatal("invalid key fence option accepted")
 	}
 	t.Setenv("TARJAMA_DUBBING_CANCEL_BY_KEY", "1")
+	if _, err := LoadDubbingRuntimeCandidate(); err == nil {
+		t.Fatal("production worker accepted missing release activation")
+	}
+	t.Setenv("TARJAMA_DUBBING_RELEASE_ENABLED", "1")
 	if _, err := LoadDubbingRuntimeCandidate(); err != nil {
 		t.Fatal("explicit production settings rejected", err)
 	}

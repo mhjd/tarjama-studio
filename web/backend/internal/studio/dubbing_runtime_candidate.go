@@ -39,9 +39,6 @@ func LoadDubbingRuntimeCandidate() (DubbingRuntimeCandidate, error) {
 		cfg.AdaptiveContext = true
 		cfg.ContextRoot = os.Getenv("TARJAMA_DUBBING_CONTEXT_ROOT")
 		cfg.ContextRunnerSHA = os.Getenv("TARJAMA_DUBBING_CONTEXT_RUNNER_SHA256")
-		if os.Getenv("APP_MODE") != "test" || cfg.ContextRunnerSHA != qualifiedContextRunnerSHA {
-			return DubbingRuntimeCandidate{}, errors.New("Découpage réservé à la qualification privée")
-		}
 		if err := candidateDirectory(cfg.ContextRoot); err != nil {
 			return DubbingRuntimeCandidate{}, err
 		}
@@ -66,8 +63,8 @@ func LoadDubbingRuntimeCandidate() (DubbingRuntimeCandidate, error) {
 	default:
 		return DubbingRuntimeCandidate{}, errors.New("Configuration de la tombe de doublage invalide")
 	}
-	if os.Getenv("APP_MODE") == "production" && (cfg.QwenProfile == "" || !cfg.SafePinRetirement || !cfg.CancelByKey) {
-		return DubbingRuntimeCandidate{}, errors.New("Le profil vocal, le retrait sécurisé et la tombe de doublage doivent être configurés explicitement")
+	if err := validateDubbingRuntimeGate(cfg); err != nil {
+		return DubbingRuntimeCandidate{}, err
 	}
 	if (cfg.Address == "") == (cfg.Socket == "") {
 		return DubbingRuntimeCandidate{}, errors.New("Adresse de doublage invalide")
@@ -85,6 +82,38 @@ func LoadDubbingRuntimeCandidate() (DubbingRuntimeCandidate, error) {
 	return cfg, nil
 }
 
+// Both entry points enforce this gate, including callers that construct cfg
+// directly instead of going through the environment loader. No worker is run.
+func validateDubbingRuntimeGate(cfg DubbingRuntimeCandidate) error {
+	mode := os.Getenv("APP_MODE")
+	if mode != "test" && mode != "production" {
+		return errors.New("Mode explicite test ou production requis pour le worker de doublage")
+	}
+	if mode == "production" {
+		if os.Getenv("TARJAMA_DUBBING_WORKER_EXPLICIT") != "1" || os.Getenv("TARJAMA_DUBBING_RELEASE_ENABLED") != "1" {
+			return errors.New("Worker de production réservé à une activation explicite de release")
+		}
+		if cfg.QwenProfile == "" || !validDubbingQwenProfile(cfg.QwenProfile) || !cfg.SafePinRetirement || !cfg.CancelByKey {
+			return errors.New("Le profil vocal, le retrait sécurisé et la tombe de doublage doivent être configurés explicitement")
+		}
+	}
+	if !cfg.AdaptiveContext {
+		return nil
+	}
+	if cfg.ContextRunnerSHA != qualifiedContextRunnerSHA || cfg.QwenProfile != "tarjama-tts-qwen-4cpu-v1" {
+		return errors.New("Profil de découpage non qualifié")
+	}
+	if mode == "production" {
+		// Reuse only the already qualified private mTLS transport. Do not turn
+		// promotion of the context adapter into a general endpoint override.
+		if !((cfg.Address == "https://10.42.0.1:40007" && cfg.Socket == "") ||
+			(cfg.Address == "" && cfg.Socket == "/run/vps-tts-relay/proxy.sock")) {
+			return errors.New("Transport de découpage de production non qualifié")
+		}
+	}
+	return nil
+}
+
 func candidateDirectory(path string) error {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" {
 		return errors.New("Répertoire de doublage invalide")
@@ -100,6 +129,9 @@ func candidateDirectory(path string) error {
 // use it as the factory of RunDubbingWorkerRefreshing; every adapter receives
 // the same newly constructed client and no in-flight client is mutated.
 func NewDubbingWorkerCandidate(s *Store, cfg DubbingRuntimeCandidate) (*DubbingWorker, error) {
+	if err := validateDubbingRuntimeGate(cfg); err != nil {
+		return nil, err
+	}
 	if s == nil || s.DB == nil {
 		return nil, errors.New("Base de doublage indisponible")
 	}
@@ -112,9 +144,6 @@ func NewDubbingWorkerCandidate(s *Store, cfg DubbingRuntimeCandidate) (*DubbingW
 		return nil, errors.New("Les remises de doublage doivent être montées en lecture seule")
 	}
 	if cfg.AdaptiveContext {
-		if os.Getenv("APP_MODE") != "test" || cfg.ContextRunnerSHA != qualifiedContextRunnerSHA || cfg.QwenProfile != "tarjama-tts-qwen-4cpu-v1" {
-			return nil, errors.New("Profil de découpage non qualifié")
-		}
 		if err := candidateDirectory(cfg.ContextRoot); err != nil {
 			return nil, err
 		}

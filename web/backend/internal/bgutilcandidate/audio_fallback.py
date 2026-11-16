@@ -60,6 +60,7 @@ def media_403(error):
 
 
 class AudioFallback:
+    selector = AUDIO_SELECTOR
     def __init__(self, enabled=False, output=Path('/outputs'), max_bytes=MAX_BYTES,
                  seconds=MAX_SECONDS, clock=time.monotonic):
         if not 0 < max_bytes <= MAX_BYTES or not 0 < seconds <= MAX_SECONDS:
@@ -168,7 +169,7 @@ class AudioFallback:
         original = YoutubeDL.dl
 
         def download(ydl, name, info, subtitle=False, test=False):
-            if subtitle or ydl.params.get('format') != AUDIO_SELECTOR:
+            if subtitle or ydl.params.get('format') != self.selector:
                 return original(ydl, name, info, subtitle=subtitle, test=test)
             if test:
                 raise AudioLimit('audio_format_probe_forbidden')

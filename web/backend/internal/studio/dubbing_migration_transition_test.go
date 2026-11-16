@@ -78,7 +78,7 @@ func TestDubbingMigrationPreservesExistingProjectsAndExports(t *testing.T) {
 	}
 	var count int
 	var state string
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&count); err != nil || count != 17 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&count); err != nil || count != 28 {
 		t.Fatal("migration count", count, err)
 	}
 	if err = db.QueryRow(ctx, `SELECT state FROM jobs WHERE project_id=$1 AND kind='export_fr_low'`, p.ID).Scan(&state); err != nil || state != "succeeded" {
@@ -95,13 +95,13 @@ func TestReadinessRejectsMissingLatestDubbingMigration(t *testing.T) {
 	if err := s.Ready(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB.Exec(ctx, `DELETE FROM schema_migrations WHERE name='017_dubbing_audio_handoffs.sql'`); err != nil {
+	if _, err := s.DB.Exec(ctx, `DELETE FROM schema_migrations WHERE name='028_dubbing_private_assembly_foundation.sql'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Ready(ctx); err == nil {
 		t.Fatal("ready despite missing latest migration")
 	}
-	if _, err := s.DB.Exec(ctx, `INSERT INTO schema_migrations(name) VALUES('017_dubbing_audio_handoffs.sql')`); err != nil {
+	if _, err := s.DB.Exec(ctx, `INSERT INTO schema_migrations(name) VALUES('028_dubbing_private_assembly_foundation.sql')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Ready(ctx); err != nil {

@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,5 +105,101 @@ func TestContextWAVRejectsFormatsAndTruncation(t *testing.T) {
 		if err == nil {
 			t.Fatal("bad WAV accepted", mode)
 		}
+	}
+}
+
+func TestContextWAVMixedLegacyAndRetryKeysSurviveReload(t *testing.T) {
+	root := t.TempDir()
+	w, _, _ := contextExecutionFixture()
+	p := w.Paragraphs[0]
+	parent, _ := contextParentKey(w)
+	tree, err := newDubbingContextTree(parent, p.Text, p.Start, p.End)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = tree.split(p.Text, "", "context_exhausted", strings.Repeat("f", 32)); err != nil {
+		t.Fatal(err)
+	}
+	leaves, err := tree.leaves(p.Text)
+	if err != nil || len(leaves) != 2 {
+		t.Fatal(err)
+	}
+	var expected []byte
+	for i, n := range leaves {
+		base, err := tree.fragmentKey(p.Text, n.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := base
+		if i == 1 {
+			key = "dub-" + contextHash("synthetic-retry:"+base)
+		}
+		pcm := make([]byte, 4800)
+		for j := range pcm {
+			pcm[j] = byte(i + 1)
+		}
+		raw := contextTestWAV(pcm)
+		file, _ := contextAudioPath(root, key)
+		if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(file, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		before := tree
+		before.Nodes = append([]dubbingContextNode(nil), tree.Nodes...)
+		remote := strings.Repeat(string(rune('a'+i)), 32)
+		if i == 0 {
+			err = tree.completeGuarded(p.Text, n.Path, remote, contextHash(string(raw)), 100, qualifiedContextRunnerSHA)
+		} else {
+			err = tree.completeGuarded(p.Text, n.Path, remote, contextHash(string(raw)), 100, qualifiedContextRunnerSHA, key)
+		}
+		if err != nil || validateContextAdvance(before, tree, p.Text) != nil {
+			t.Fatal("completion not durable", err)
+		}
+		// Leave the retried leaf complete but unacknowledged to simulate a
+		// crash after durable output and before the broker ACK.
+		if i == 0 {
+			if err = tree.acknowledge(p.Text, n.Path, remote); err != nil {
+				t.Fatal(err)
+			}
+		}
+		expected = append(expected, pcm...)
+	}
+	encoded, err := json.Marshal(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored dubbingContextTree
+	if err = json.Unmarshal(encoded, &restored); err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := restored.leaves(p.Text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nodes[0].ArtifactKey != "" || nodes[1].ArtifactKey == "" {
+		t.Fatal("mixed provenance lost")
+	}
+	if key, err := contextFragmentKeyForWork(w, restored, p.Text, nodes[1]); err != nil || key != nodes[1].ArtifactKey {
+		t.Fatal("retry key not reused after reload", key, err)
+	}
+	if nodes[1].Acknowledged {
+		t.Fatal("crash fixture already acknowledged")
+	}
+	if err = restored.acknowledge(p.Text, nodes[1].Path, nodes[1].RemoteID); err != nil {
+		t.Fatal("ACK after reload", err)
+	}
+	nodes, err = restored.leaves(p.Text)
+	if err != nil || !nodes[1].Acknowledged {
+		t.Fatal("durable ACK after reload", err)
+	}
+	unit, err := assembleContextWAV(context.Background(), root, w, nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.ReadFile(unit.(contextAssembledUnit).path)
+	if err != nil || string(output[44:]) != string(expected) {
+		t.Fatal("mixed audio mismatch", err)
 	}
 }

@@ -39,6 +39,35 @@ type dubbingContextServices interface {
 	Acknowledge(context.Context, string) error
 	Assemble(context.Context, DubbingWork, []dubbingContextNode) (PreparedDubbingUnit, error)
 }
+
+// Apply only the retry chain whose old key matches this pending leaf.
+// A completed leaf uses its persisted artifact key, so siblings survive
+// another memory stop without regenerating or changing path.
+func contextFragmentKeyForWork(w DubbingWork, tree dubbingContextTree, text string, node dubbingContextNode) (string, error) {
+	base, err := tree.fragmentKey(text, node.Path)
+	if err != nil {
+		return "", err
+	}
+	if node.State == "complete" {
+		if node.ArtifactKey != "" {
+			return node.ArtifactKey, nil
+		}
+		return base, nil
+	}
+	key := base
+	for _, attempt := range w.MemoryRetryChains[recoveryUnit{w.Ordinal, w.Phase}] {
+		if attempt.OldKey == key {
+			if (!strings.HasPrefix(attempt.OldKey, "dub-") || !validSHA(strings.TrimPrefix(attempt.OldKey, "dub-"))) || !pinIDPattern.MatchString(attempt.Token) {
+				return "", ErrConflict
+			}
+			// This persisted derivation domain is historical and opaque. Keep it
+			// stable for work already admitted under earlier private trials.
+			key = "dub-" + contextHash("tarjama-context-r6-retry-v1:"+key+":"+attempt.Token)
+		}
+	}
+	return key, nil
+}
+
 type adaptiveDubbingExecutor struct {
 	Journal  dubbingContextJournal
 	Services dubbingContextServices
@@ -93,7 +122,7 @@ func (e *adaptiveDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (P
 		}
 		if tree.ready(text) {
 			for _, n := range leaves {
-				key, x := tree.fragmentKey(text, n.Path)
+				key, x := contextFragmentKeyForWork(w, tree, text, n)
 				if x != nil {
 					return nil, x
 				}
@@ -132,7 +161,7 @@ func (e *adaptiveDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (P
 		if !found {
 			return nil, ErrConflict
 		}
-		key, x := tree.fragmentKey(text, leaf.Path)
+		key, x := contextFragmentKeyForWork(w, tree, text, leaf)
 		if x != nil {
 			return nil, x
 		}
@@ -200,7 +229,15 @@ func (e *adaptiveDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (P
 			return nil, errors.New("Sortie vocale hors contexte attesté")
 		}
 		if output.FinishReason == "runner_guard_passed" {
-			x = next.completeGuarded(text, leaf.Path, output.RemoteID, output.SHA256, output.AudioMS, output.RunnerSHA256)
+			baseKey, keyErr := tree.fragmentKey(text, leaf.Path)
+			if keyErr != nil {
+				return nil, keyErr
+			}
+			artifactKey := ""
+			if key != baseKey {
+				artifactKey = key
+			}
+			x = next.completeGuarded(text, leaf.Path, output.RemoteID, output.SHA256, output.AudioMS, output.RunnerSHA256, artifactKey)
 		} else {
 			x = next.complete(text, leaf.Path, output.RemoteID, output.SHA256, output.AudioMS, output.Frames, output.FinishReason)
 		}

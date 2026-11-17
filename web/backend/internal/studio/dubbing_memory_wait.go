@@ -26,21 +26,65 @@ func (*dubbingMemoryStop) Error() string { return "Attente de mémoire pour le d
 
 const maxDubbingMemoryRetries = 2
 
+// The model may execute a context fragment whose key differs from the parent
+// dubbing-operation key. Authenticate it against the leased, durable tree;
+// ordinary non-adaptive units retain their original parent-key rule.
+func (s *Store) validateDubbingMemoryStopKey(ctx context.Context, w DubbingWork, key string) error {
+	parent, err := dubbingOperationKey(w)
+	if err != nil {
+		return err
+	}
+	if w.Phase != "synthesize" {
+		if key != parent {
+			return ErrConflict
+		}
+		return nil
+	}
+	tree, _, err := s.loadDubbingContextTree(ctx, w)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if key != parent {
+			return ErrConflict
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	text := w.Paragraphs[w.Ordinal].Text
+	leaves, err := tree.leaves(text)
+	if err != nil {
+		return err
+	}
+	for _, leaf := range leaves {
+		if leaf.State != "pending" {
+			continue
+		}
+		candidate, e := contextFragmentKeyForWork(w, tree, text, leaf)
+		if e != nil {
+			return e
+		}
+		if candidate == key {
+			return nil
+		}
+	}
+	return ErrConflict
+}
+
 func (s *Store) waitForDubbingMemory(ctx context.Context, w DubbingWork, stop *dubbingMemoryStop) error {
 	if stop == nil || dubbingRetryTerminal(stop.reason) == "" || !safeID.MatchString(stop.remote) || (w.Phase != "synthesize" && w.Phase != "align") {
 		return ErrConflict
 	}
-	key, err := dubbingOperationKey(w)
-	if err != nil || key != stop.key {
-		return ErrConflict
+	if err := s.validateDubbingMemoryStopKey(ctx, w, stop.key); err != nil {
+		return err
 	}
+	key := stop.key
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 	var ok bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dubbing_jobs d JOIN projects p ON p.id=d.project_id AND p.owner_id=d.owner_id JOIN dubbing_operations o ON o.job_id=d.id WHERE d.id=$1 AND d.lease=$2 AND d.state='running' AND d.lease_until>now() AND d.source_version=(p.document->>'version')::bigint AND d.generation=(p.document->>'generation')::bigint AND o.key=$3 AND o.remote_id=$4 AND o.ordinal=$5 AND o.phase=$6 AND NOT o.retired AND NOT EXISTS(SELECT 1 FROM dubbing_units u WHERE u.job_id=d.id AND u.ordinal=$5 AND u.phase=$6))`, w.ID, w.Lease, key, stop.remote, w.Ordinal, w.Phase).Scan(&ok)
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dubbing_jobs d JOIN projects p ON p.id=d.project_id AND p.owner_id=d.owner_id JOIN dubbing_operations o ON o.job_id=d.id WHERE d.id=$1 AND d.lease=$2 AND d.state='running' AND d.lease_until>now() AND d.source_version=(p.document->>'version')::bigint AND d.generation=(p.document->>'generation')::bigint AND o.key=$3 AND o.remote_id=$4 AND o.ordinal=$5 AND o.phase=$6 AND o.owner_id=d.owner_id AND o.project_id=d.project_id AND NOT o.retired AND NOT EXISTS(SELECT 1 FROM dubbing_units u WHERE u.job_id=d.id AND u.ordinal=$5 AND u.phase=$6))`, w.ID, w.Lease, key, stop.remote, w.Ordinal, w.Phase).Scan(&ok)
 	if err != nil {
 		return err
 	}

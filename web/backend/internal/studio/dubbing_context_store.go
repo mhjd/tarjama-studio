@@ -39,7 +39,7 @@ func validateContextAdvance(previous, next dubbingContextTree, text string) erro
 			}
 			for _, wanted := range next.Nodes {
 				if wanted.Path == n.Path && wanted.State == "complete" {
-					if wanted.FinishReason == "runner_guard_passed" && candidate.completeGuarded(text, n.Path, wanted.RemoteID, wanted.ArtifactSHA256, wanted.AudioMS, wanted.RunnerSHA256) == nil && reflect.DeepEqual(candidate, next) {
+					if wanted.FinishReason == "runner_guard_passed" && candidate.completeGuarded(text, n.Path, wanted.RemoteID, wanted.ArtifactSHA256, wanted.AudioMS, wanted.RunnerSHA256, wanted.ArtifactKey) == nil && reflect.DeepEqual(candidate, next) {
 						return nil
 					}
 					if candidate.complete(text, n.Path, wanted.RemoteID, wanted.ArtifactSHA256, wanted.AudioMS, wanted.Frames, wanted.FinishReason) == nil && reflect.DeepEqual(candidate, next) {

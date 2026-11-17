@@ -216,3 +216,68 @@ func TestAdaptiveContextPreflightSplitsBeforeSynthesis(t *testing.T) {
 		t.Fatal("synthesis occurred before admission")
 	}
 }
+
+type twiceMemoryContextServices struct {
+	*contextTestServices
+	remaining int
+}
+
+func (s *twiceMemoryContextServices) Synthesize(_ context.Context, _ DubbingWork, key string, payload []byte) (contextFragmentOutput, error) {
+	s.synth[key]++
+	text, err := contextTextFromPayload(payload)
+	if err != nil {
+		return contextFragmentOutput{}, err
+	}
+	if s.remaining > 0 {
+		s.remaining--
+		return contextFragmentOutput{}, &dubbingMemoryStop{key: key, remote: strings.Repeat(string(rune('a'+s.remaining)), 32), reason: "memory_below_threshold"}
+	}
+	out := contextFragmentOutput{RemoteID: strings.Repeat("c", 32), SHA256: contextHash(text), FinishReason: "runner_guard_passed", RunnerSHA256: qualifiedContextRunnerSHA, AudioMS: 500}
+	s.results[key] = out
+	return out, nil
+}
+
+func TestAdaptiveContextTwoMemoryStopsThenCrashBeforeACK(t *testing.T) {
+	w, j, base := contextExecutionFixture()
+	w.Paragraphs[0].Text = "Bonjour."
+	s := &twiceMemoryContextServices{contextTestServices: base, remaining: 2}
+	e := adaptiveDubbingExecutor{Journal: j, Services: s, SafetyPositions: 1}
+	chain := make([]recoveryAttempt, 0, 2)
+	keys := make([]string, 0, 3)
+	for attempt := 0; attempt < 2; attempt++ {
+		w.MemoryRetryChains = map[recoveryUnit][]recoveryAttempt{{0, "synthesize"}: append([]recoveryAttempt(nil), chain...)}
+		_, err := e.Prepare(context.Background(), w)
+		var stop *dubbingMemoryStop
+		if !errors.As(err, &stop) {
+			t.Fatal("memory stop", attempt, err)
+		}
+		keys = append(keys, stop.key)
+		chain = append(chain, recoveryAttempt{OldKey: stop.key, Token: strings.Repeat(string(rune('1'+attempt)), 32)})
+	}
+	w.MemoryRetryChains = map[recoveryUnit][]recoveryAttempt{{0, "synthesize"}: chain}
+	leaf := j.tree.Nodes[0]
+	key, err := contextFragmentKeyForWork(w, j.tree, w.Paragraphs[0].Text, leaf)
+	if err != nil || key == keys[0] || key == keys[1] {
+		t.Fatal("retry chain", key, err)
+	}
+	keys = append(keys, key)
+	j.failAfterComplete = true
+	if _, err = e.Prepare(context.Background(), w); err == nil {
+		t.Fatal("lost save response not simulated")
+	}
+	if j.tree.Nodes[0].State != "complete" || j.tree.Nodes[0].Acknowledged || j.tree.Nodes[0].ArtifactKey != key {
+		t.Fatal("durable output before ACK lost")
+	}
+	result, err := e.Prepare(context.Background(), w)
+	if err != nil || result == nil || !j.tree.ready(w.Paragraphs[0].Text) {
+		t.Fatal("automatic recovery", err)
+	}
+	if base.ack[strings.Repeat("c", 32)] != 1 {
+		t.Fatal("ACK not replayed")
+	}
+	for _, key := range keys {
+		if base.synth[key] != 1 {
+			t.Fatal("duplicate synthesis", key, base.synth[key])
+		}
+	}
+}

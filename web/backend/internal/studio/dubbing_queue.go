@@ -22,11 +22,13 @@ type DubbingWork struct {
 	RecoveryOrdinal                                     int
 	RecoveryPhase, RecoveryToken                        string
 	MemoryRetryTokens                                   map[recoveryUnit]string
+	MemoryRetryChains                                   map[recoveryUnit][]recoveryAttempt
 }
 type recoveryUnit struct {
 	Ordinal int
 	Phase   string
 }
+type recoveryAttempt struct{ OldKey, Token string }
 type DubbingCheckpoint struct {
 	ArtifactSHA256 string `json:"artifact_sha256"`
 	SourcePinID    string `json:"source_pin_id,omitempty"`
@@ -117,6 +119,36 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 			break
 		}
 		work.MemoryRetryTokens[unit] = token
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return work, err
+	}
+	// The adaptive context uses the full ordered chain to replace only the
+	// interrupted fragment. Completed siblings retain their persisted keys.
+	rows, err = tx.Query(ctx, `SELECT ordinal,phase,old_key,retry_token FROM (
+ SELECT ordinal,phase,old_key,retry_token,created_at,1 AS priority FROM dubbing_memory_retries WHERE job_id=$1
+ UNION ALL SELECT ordinal,phase,old_key,retry_token,created_at,0 AS priority FROM dubbing_exit1_private_retries WHERE job_id=$1
+ UNION ALL SELECT ordinal,phase,old_key,retry_token,created_at,2 AS priority FROM dubbing_second_private_retries WHERE job_id=$1
+ ) retries ORDER BY ordinal,phase,created_at,priority`, work.ID)
+	if err != nil {
+		return work, err
+	}
+	work.MemoryRetryChains = make(map[recoveryUnit][]recoveryAttempt)
+	for rows.Next() {
+		var unit recoveryUnit
+		var a recoveryAttempt
+		if err = rows.Scan(&unit.Ordinal, &unit.Phase, &a.OldKey, &a.Token); err != nil {
+			break
+		}
+		if unit.Ordinal < 0 || unit.Ordinal >= len(work.Paragraphs) || (unit.Phase != "synthesize" && unit.Phase != "align") || (!strings.HasPrefix(a.OldKey, "dub-") || !validSHA(strings.TrimPrefix(a.OldKey, "dub-"))) || !pinIDPattern.MatchString(a.Token) {
+			err = ErrConflict
+			break
+		}
+		work.MemoryRetryChains[unit] = append(work.MemoryRetryChains[unit], a)
 	}
 	if err == nil {
 		err = rows.Err()

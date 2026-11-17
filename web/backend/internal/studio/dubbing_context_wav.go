@@ -140,6 +140,9 @@ func assembleContextWAV(ctx context.Context, root string, w DubbingWork, nodes [
 		}
 		cursor = n.End
 		key := "dub-" + contextHash("tarjama-context-v1:"+tree.ParentKey+":"+n.Path+":"+contextHash(p.Text[n.Start:n.End]))
+		if n.ArtifactKey != "" {
+			key = n.ArtifactKey
+		}
 		pcm, e := verifyContextWAV(root, key, n)
 		if e != nil {
 			return nil, e

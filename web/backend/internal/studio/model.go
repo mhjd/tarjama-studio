@@ -140,20 +140,33 @@ func VideoURL(raw string) (string, error) {
 	return "https://www.youtube.com/watch?v=" + video, nil
 }
 
-// Text chunks target ten minutes; ASR keeps its own ten-minute overlap policy.
+// Correction batches target ten minutes and translation batches five minutes.
+// ASR keeps its own chunk and overlap policy.
 // Dense inputs may stop earlier: keep room for JSON IDs and expanded French text
 // within the provider output budget. These are byte/count guards, not a tokenizer.
 const textChunkDurationMS = 10 * 60 * 1000
+const translationChunkDurationMS = 5 * 60 * 1000
 const textChunkMaxSegments = 300
 const textChunkMaxBytes = 32000
 
 // Chunk only at segment boundaries; never split an individual subtitle.
 func TextChunks(s []Segment) [][]Segment {
+	return textChunks(s, textChunkDurationMS)
+}
+
+func textChunksForKind(s []Segment, kind string) [][]Segment {
+	if kind == "translate" {
+		return textChunks(s, translationChunkDurationMS)
+	}
+	return TextChunks(s)
+}
+
+func textChunks(s []Segment, durationMS int64) [][]Segment {
 	var out [][]Segment
 	for len(s) > 0 {
 		n := 1
 		chars := len(s[0].Arabic)
-		for n < len(s) && n < textChunkMaxSegments && s[n].End-s[0].Start <= textChunkDurationMS && chars+len(s[n].Arabic) <= textChunkMaxBytes {
+		for n < len(s) && n < textChunkMaxSegments && s[n].End-s[0].Start <= durationMS && chars+len(s[n].Arabic) <= textChunkMaxBytes {
 			chars += len(s[n].Arabic)
 			n++
 		}

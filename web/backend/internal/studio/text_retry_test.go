@@ -36,7 +36,7 @@ func TestTextRetryPreservesSavedBoundaries(t *testing.T) {
 	source := twentyMinuteSegments()
 	completed, _ := (&scriptedProvider{}).Text(context.Background(), "", "cleanup", source[:120], nil)
 	raw, _ := json.Marshal(completed)
-	chunks, err := resumeTextChunks(source, []json.RawMessage{raw})
+	chunks, err := resumeTextChunks(source, []json.RawMessage{raw}, "cleanup")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestTextRetryPreservesSavedBoundaries(t *testing.T) {
 	}
 	recovered, _ := (&scriptedProvider{}).Text(context.Background(), "", "cleanup", chunks[1], nil)
 	next, _ := json.Marshal(recovered)
-	resumed, err := resumeTextChunks(source, []json.RawMessage{raw, next})
+	resumed, err := resumeTextChunks(source, []json.RawMessage{raw, next}, "cleanup")
 	if err != nil || len(resumed) != 3 || resumed[2][0].ID != source[220].ID {
 		t.Fatal("restart replayed completed work", err)
 	}

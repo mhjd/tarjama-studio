@@ -30,7 +30,7 @@ func (s *Store) beginTextAttempt(ctx context.Context, j Job, ordinal int) (strin
 		return "", err
 	}
 	// Splitting may create new ordinals, so a second, whole-job bound is needed.
-	if chunk >= maxTextChunkAttempts || total >= max(12, 4*len(TextChunks(j.Input.Segments))) {
+	if chunk >= maxTextChunkAttempts || total >= max(12, 4*len(textChunksForKind(j.Input.Segments, j.Kind))) {
 		return "", errTextBudget
 	}
 	attempt := id()

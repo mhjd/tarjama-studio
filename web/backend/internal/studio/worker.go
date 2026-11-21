@@ -522,7 +522,7 @@ func (w *Worker) text(ctx context.Context, j Job) error {
 	if e != nil {
 		return e
 	}
-	chunks, e := resumeTextChunks(j.Input.Segments, raw)
+	chunks, e := resumeTextChunks(j.Input.Segments, raw, j.Kind)
 	if e != nil {
 		return e
 	}
@@ -618,7 +618,7 @@ func (w *Worker) text(ctx context.Context, j Job) error {
 
 // Saved results define immutable completed boundaries, including those written by
 // an older chunk policy. Repartition only the unprocessed suffix after an upgrade.
-func resumeTextChunks(segments []Segment, saved []json.RawMessage) ([][]Segment, error) {
+func resumeTextChunks(segments []Segment, saved []json.RawMessage, kind string) ([][]Segment, error) {
 	chunks := [][]Segment{}
 	offset := 0
 	for _, raw := range saved {
@@ -637,7 +637,7 @@ func resumeTextChunks(segments []Segment, saved []json.RawMessage) ([][]Segment,
 		chunks = append(chunks, source)
 		offset += n
 	}
-	return append(chunks, TextChunks(segments[offset:])...), nil
+	return append(chunks, textChunksForKind(segments[offset:], kind)...), nil
 }
 
 // Completed boundaries are immutable; only split the next unfinished chunk.

@@ -71,11 +71,13 @@ for (const device of [
       await expect(page.locator(".steps")).toHaveCount(0);
       await mark("01-page-unique");
       const french = (await page
-        .locator(".review-french")
+        .locator('.segments textarea[lang="fr"]')
         .first()
-        .textContent())!;
+        .inputValue())!;
       expect(french).toBeTruthy();
-      await expect(page.locator(".segments textarea")).toHaveCount(0);
+      await expect(
+        page.locator(".segments article").first().getByRole("textbox"),
+      ).toHaveCount(2);
       await mark("02-relecture");
       const downloadSrt = page.waitForEvent("download");
       await page

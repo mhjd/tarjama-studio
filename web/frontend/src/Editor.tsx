@@ -19,12 +19,13 @@ import {
   time,
   type Project,
   type Segment,
+  type ReviewCue,
   type Job,
   type Field,
 } from "./api";
 import { Drafts } from "./drafts";
 import type { VoiceSettings } from "./Voices";
-import { GroupedReview } from "./GroupedReview";
+import { GroupedReview, useReviewLayout } from "./GroupedReview";
 import { SubtitleInput } from "./SubtitleInput";
 import { MediaRecovery } from "./MediaRecovery";
 import { ActionMenu } from "./ActionMenu";
@@ -254,7 +255,7 @@ export function Editor({
     return () => window.removeEventListener("resize", resize);
   }, [title]);
   const media = useRef<HTMLVideoElement>(null),
-    fields = useRef(new Map<string, HTMLTextAreaElement>()),
+    fields = useRef(new Map<string, () => void>()),
     composing = useRef(new Set<string>()),
     compositionWaiters = useRef<Array<() => void>>([]),
     mounted = useRef(true);
@@ -326,10 +327,7 @@ export function Editor({
         compositionWaiters.current.push(resolve),
       );
     await saveTitle();
-    for (const [key, el] of fields.current) {
-      const [id, field] = key.split(":");
-      d.edit(id, field as Field, el.value);
-    }
+    for (const capture of fields.current.values()) capture();
     await d.flush();
   }
   useEffect(() => {
@@ -550,6 +548,10 @@ export function Editor({
     french = p.stage === "review" || p.stage === "ready";
   const translationPending = p.stage === "translating";
   const showSegments = canVisitStep(p, "corriger");
+  const { review, retry: retryReview } = useReviewLayout(
+    p,
+    french && showSegments && p.segments.length > 0,
+  );
   const showPlayer = Boolean(p.media) && canVisitStep(p, "corriger");
   const showMissingPlayer =
     !p.media && p.media_expired && showSegments && canVisitStep(p, "corriger");
@@ -653,7 +655,7 @@ export function Editor({
       );
     return step === "preparer" && currentStep(p) === "preparer";
   }
-  function field(s: Segment, f: Field) {
+  function field(s: Segment, f: Field, cue?: ReviewCue) {
     const key = `${s.id}:${f}`;
     return (
       <label key={key} className={f}>
@@ -664,16 +666,16 @@ export function Editor({
           dir={f === "arabic" ? "rtl" : "ltr"}
           rows={3}
           inputRef={(el) => {
-            if (el) fields.current.set(key, el);
+            if (el) fields.current.set(key, () => d.edit(s, f, el.value, cue));
             else fields.current.delete(key);
           }}
-          value={d.value(s, f)}
+          value={d.value(s, f, cue)}
           disabled={!editable || busy || uploading}
           onFocus={() => setFocused(true)}
-          onChange={(e) => d.edit(s.id, f, e.target.value)}
+          onChange={(e) => d.edit(s, f, e.target.value, cue)}
           onCompositionStart={() => composing.current.add(key)}
           onCompositionEnd={(e) => {
-            d.edit(s.id, f, e.currentTarget.value);
+            d.edit(s, f, e.currentTarget.value, cue);
             composing.current.delete(key);
             if (composing.current.size === 0) {
               for (const resolve of compositionWaiters.current) resolve();
@@ -684,7 +686,7 @@ export function Editor({
           }}
           onBlur={(e) => {
             setFocused(false);
-            d.edit(s.id, f, e.currentTarget.value);
+            d.edit(s, f, e.currentTarget.value, cue);
             if (!composing.current.has(key)) void d.flush(key).catch(() => {});
           }}
         />
@@ -1362,10 +1364,12 @@ export function Editor({
             french={french}
             seek={(ms) => seekTo(ms / 1000)}
             field={field}
+            review={review}
+            retry={retryReview}
           />
         </>
       )}
-      {(p.stage === "review" || p.stage === "ready") && (
+      {french && (review || !showSegments || p.segments.length === 0) && (
         <>
           <div className="export-options" id="exports" tabIndex={-1}>
             <section
@@ -1402,7 +1406,11 @@ export function Editor({
                 />{" "}
                 Ajouter une version doublée
               </label>
-              {voiceSettings?.available && <p className="muted">Doublage : vidéo de 2 heures et 1 Gio maximum.</p>}
+              {voiceSettings?.available && (
+                <p className="muted">
+                  Doublage : vidéo de 2 heures et 1 Gio maximum.
+                </p>
+              )}
               {!voiceSettings?.available && (
                 <p className="muted">
                   Le doublage sera disponible après sa qualification sur le

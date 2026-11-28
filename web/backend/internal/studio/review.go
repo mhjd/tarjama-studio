@@ -4,17 +4,19 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
 
 type reviewGroup struct {
-	IDs    []string `json:"ids"`
-	Start  int64    `json:"start_ms"`
-	End    int64    `json:"end_ms"`
-	Arabic string   `json:"arabic"`
-	French string   `json:"french"`
+	IDs      []string `json:"ids"`
+	Versions []int64  `json:"versions"`
+	Start    int64    `json:"start_ms"`
+	End      int64    `json:"end_ms"`
+	Arabic   string   `json:"arabic"`
+	French   string   `json:"french"`
 }
 
 // The bilingual review uses the complete subtitles prepared for French export.
@@ -25,9 +27,17 @@ func (a *API) reviewGroups(w http.ResponseWriter, r *http.Request) {
 		apiError(w, err)
 		return
 	}
-	if p.Stage == "cleaning" || p.Stage == "transcribing" {
-		apiError(w, ErrConflict)
+	groups, err := a.reviewLayout(r.Context(), who(r).User, p)
+	if err != nil {
+		apiError(w, err)
 		return
+	}
+	jsonOut(w, map[string]any{"version": p.Version, "generation": p.Generation, "groups": groups})
+}
+
+func makeReviewGroups(ctx context.Context, p Project) ([]reviewGroup, error) {
+	if p.Stage == "cleaning" || p.Stage == "transcribing" {
+		return nil, ErrConflict
 	}
 	groups := []reviewGroup{}
 	complete := len(p.Segments) > 0 && p.TranslationSource > 0 && p.Stage != "translating"
@@ -41,33 +51,119 @@ func (a *API) reviewGroups(w http.ResponseWriter, r *http.Request) {
 		if width < 2 || height < 2 {
 			width, height = 1920, 1080
 		}
-		cues, e := sentenceExportCues(r.Context(), p.Segments, width, height)
-		if e != nil {
-			apiError(w, e)
-			return
+		cues, err := sentenceExportCues(ctx, p.Segments, width, height)
+		if err != nil {
+			return nil, err
 		}
 		for _, cue := range cues {
 			segments := p.Segments[cue.First : cue.Last+1]
 			ids := make([]string, 0, len(segments))
+			versions := make([]int64, 0, len(segments))
 			arabic := make([]string, 0, len(segments))
 			for _, s := range segments {
 				ids = append(ids, s.ID)
+				versions = append(versions, s.Version)
 				arabic = append(arabic, strings.TrimSpace(s.Arabic))
 			}
 			groups = append(groups, reviewGroup{
-				IDs: ids, Start: cue.Start, End: cue.End,
+				IDs: ids, Versions: versions, Start: cue.Start, End: cue.End,
 				Arabic: strings.Join(arabic, " "), French: cue.Text,
 			})
 		}
 	} else {
 		for _, s := range p.Segments {
 			groups = append(groups, reviewGroup{
-				IDs: []string{s.ID}, Start: s.Start, End: s.End,
+				IDs: []string{s.ID}, Versions: []int64{s.Version}, Start: s.Start, End: s.End,
 				Arabic: s.Arabic, French: s.French,
 			})
 		}
 	}
-	jsonOut(w, map[string]any{"version": p.Version, "groups": groups})
+	return groups, nil
+}
+
+// Save the visible bilingual cue as one timed subtitle. Unedited groups remain
+// views over their source segments. The versions prevent stale drafts from
+// overwriting a change to either language of any member of the visible cue.
+func (a *API) editReviewGroup(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		IDs        []string `json:"ids"`
+		Versions   []int64  `json:"versions"`
+		Generation int64    `json:"generation"`
+		Field      string   `json:"field"`
+		Text       string   `json:"text"`
+	}
+	if err := decode(w, r, &b); err != nil {
+		apiError(w, err)
+		return
+	}
+	if len(b.IDs) == 0 || len(b.IDs) != len(b.Versions) || b.IDs[0] != r.PathValue("segment") ||
+		(b.Field != "arabic" && b.Field != "french") || strings.TrimSpace(b.Text) == "" || len(b.Text) > 16000 {
+		apiError(w, errors.New("Sous-titre invalide"))
+		return
+	}
+	ctx, owner, pid := r.Context(), who(r).User, r.PathValue("id")
+	before, err := a.Store.Get(ctx, owner, pid)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	if before.Generation != b.Generation || (before.Stage != "ready" && before.Stage != "review") || before.TranslationSource == 0 {
+		apiError(w, ErrConflict)
+		return
+	}
+	first := slices.IndexFunc(before.Segments, func(s Segment) bool { return s.ID == b.IDs[0] })
+	if first < 0 || len(b.IDs) > len(before.Segments)-first {
+		apiError(w, ErrConflict)
+		return
+	}
+	for i, s := range before.Segments[first : first+len(b.IDs)] {
+		if s.ID != b.IDs[i] || s.Version != b.Versions[i] {
+			apiError(w, ErrConflict)
+			return
+		}
+	}
+	beforeSegment := before.Segments[first]
+	group := reviewGroup{End: beforeSegment.End, Arabic: beforeSegment.Arabic, French: beforeSegment.French}
+	if !beforeSegment.ReviewBoundary {
+		groups, err := a.reviewLayout(ctx, owner, before)
+		if err != nil {
+			apiError(w, err)
+			return
+		}
+		i := slices.IndexFunc(groups, func(group reviewGroup) bool { return slices.Equal(group.IDs, b.IDs) })
+		if i < 0 {
+			apiError(w, ErrConflict)
+			return
+		}
+		group = groups[i]
+	} else if len(b.IDs) != 1 {
+		apiError(w, ErrConflict)
+		return
+	}
+	if (b.Field == "arabic" && group.Arabic == b.Text) || (b.Field == "french" && group.French == b.Text) {
+		jsonOut(w, before)
+		return
+	}
+	if (b.Field == "arabic" && len(group.French) > 16000) || (b.Field == "french" && len(group.Arabic) > 16000) {
+		apiError(w, errors.New("Sous-titre trop volumineux"))
+		return
+	}
+	p, err := a.Store.Mutate(ctx, owner, pid, func(p *Project, _ pgx.Tx) error {
+		if p.Version != before.Version || p.Generation != before.Generation || p.Stage != before.Stage ||
+			p.Width != before.Width || p.Height != before.Height {
+			return ErrConflict
+		}
+		s := &p.Segments[first]
+		s.End, s.Arabic, s.French, s.ReviewBoundary = group.End, group.Arabic, group.French, true
+		updateSubtitleText(p, s, b.Field, b.Text)
+		p.Segments = slices.Delete(p.Segments, first+1, first+len(b.IDs))
+		return nil
+	})
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	jsonOut(w, p)
 }
 
 // This explicit CSRF-protected transition also recovers old Arabic-only projects.

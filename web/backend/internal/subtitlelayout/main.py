@@ -29,8 +29,8 @@ def main():
         if index and segment['start_ms'] < source[index-1]['end_ms']:
             raise ValueError('Overlapping segments')
     measure = layout.Measure()
-    fit, fallback = layout.layout_functions(measure)
-    groups = partition(source, fit, fallback)
+    fit, fallback, can_fit = layout.layout_functions(measure)
+    groups = partition(source, fit, fallback, can_fit=can_fit)
     json.dump(groups, sys.stdout, ensure_ascii=False)
 
 

@@ -1,20 +1,62 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { request, time, type Field, type Project, type Segment } from "./api";
-
-type Subtitle = {
-  ids: string[];
-  start_ms: number;
-  end_ms: number;
-  arabic: string;
-  french: string;
-};
+import {
+  request,
+  time,
+  type Field,
+  type Project,
+  type ReviewCue,
+  type Segment,
+} from "./api";
 
 type Review = {
   id: string;
   version: number;
-  groups: Subtitle[];
+  generation: number;
+  groups: ReviewCue[];
   error?: boolean;
 };
+
+export function useReviewLayout(project: Project, enabled: boolean) {
+  const { id, version, generation, width, height, stage } = project;
+  const [review, setReview] = useState<Review>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!enabled) {
+      setReview(undefined);
+      return;
+    }
+    let cancelled = false;
+    void request<Omit<Review, "id" | "error">>(
+      `/api/projects/${id}/review-groups`,
+    )
+      .then((result) => {
+        if (!cancelled) setReview({ id, ...result });
+      })
+      .catch(() => {
+        if (!cancelled)
+          setReview((previous) => ({
+            id,
+            version,
+            generation: generation ?? 0,
+            groups:
+              previous?.id === id && previous.generation === (generation ?? 0)
+                ? previous.groups
+                : [],
+            error: true,
+          }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, version, generation, width, height, stage, enabled, attempt]);
+  return {
+    review:
+      review?.id === id && review.generation === (generation ?? 0)
+        ? review
+        : undefined,
+    retry: () => setAttempt((value) => value + 1),
+  };
+}
 
 export function GroupedReview({
   project,
@@ -22,33 +64,18 @@ export function GroupedReview({
   french,
   seek,
   field,
+  review,
+  retry,
 }: {
   project: Project;
   active?: string;
   french: boolean;
   seek: (ms: number) => void;
-  field: (s: Segment, f: Field) => ReactNode;
+  field: (s: Segment, f: Field, cue?: ReviewCue) => ReactNode;
+  review?: Review;
+  retry: () => void;
 }) {
-  const { id, stage, version } = project;
-  const [review, setReview] = useState<Review>();
-
-  useEffect(() => {
-    if (!french) return;
-    let cancelled = false;
-    void request<{ version: number; groups: Subtitle[] }>(
-      `/api/projects/${id}/review-groups`,
-    )
-      .then((result) => {
-        if (!cancelled) setReview({ id, ...result });
-      })
-      .catch(() => {
-        if (!cancelled) setReview({ id, version, groups: [], error: true });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [id, version, french]);
-
+  const { stage } = project;
   if (!french) {
     return (
       <div className="segments" aria-busy={false}>
@@ -82,37 +109,49 @@ export function GroupedReview({
     );
   }
 
-  const current =
-    review?.id === id && review.version === version ? review : undefined;
+  const segments = new Map(
+    project.segments.map((segment) => [segment.id, segment]),
+  );
   return (
-    <div className="segments" aria-busy={!current}>
-      {!current && <p role="status">Préparation de la relecture…</p>}
-      {current?.error && (
-        <p role="status">Les sous-titres n’ont pas pu être préparés.</p>
+    <div className="segments" aria-busy={!review}>
+      {!review && <p role="status">Préparation de la relecture…</p>}
+      {review?.error && (
+        <div>
+          <p role="status">Les sous-titres n’ont pas pu être préparés.</p>
+          <button onClick={retry}>Réessayer la préparation</button>
+        </div>
       )}
-      {current?.groups.map((subtitle) => (
-        <article
-          key={subtitle.ids[0]}
-          className={`segment ${subtitle.ids.includes(active || "") ? "active" : ""}`}
-        >
-          {subtitle.ids.map((id) => (
-            <span
-              key={id}
-              id={`segment-${id}`}
-              className={`group-anchor ${id === active ? "active" : ""}`}
-            />
-          ))}
-          <button className="timestamp" onClick={() => seek(subtitle.start_ms)}>
-            {time(subtitle.start_ms)} — {time(subtitle.end_ms)}
-          </button>
-          <p className="review-arabic" lang="ar" dir="rtl">
-            {subtitle.arabic}
-          </p>
-          <p className="review-french" lang="fr">
-            {subtitle.french}
-          </p>
-        </article>
-      ))}
+      {review?.groups.map((previous) => {
+        const segment = segments.get(previous.ids[0]);
+        if (!segment) return null;
+        const subtitle = segment.review_boundary
+          ? { ...segment, ids: [segment.id], versions: [segment.version] }
+          : previous;
+        return (
+          <article
+            key={segment.id}
+            className={`segment ${subtitle.ids.includes(active || "") ? "active" : ""}`}
+          >
+            {subtitle.ids.map((id) => (
+              <span
+                key={id}
+                id={`segment-${id}`}
+                className={`group-anchor ${id === active ? "active" : ""}`}
+              />
+            ))}
+            <button
+              className="timestamp"
+              onClick={() => seek(subtitle.start_ms)}
+            >
+              {time(subtitle.start_ms)} — {time(subtitle.end_ms)}
+            </button>
+            <div className="fields">
+              {field(segment, "arabic", subtitle)}
+              {field(segment, "french", subtitle)}
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }

@@ -5,6 +5,14 @@ export type Segment = {
   arabic: string;
   french: string;
   version: number;
+  review_boundary?: boolean;
+};
+export type ReviewCue = Pick<
+  Segment,
+  "start_ms" | "end_ms" | "arabic" | "french"
+> & {
+  ids: string[];
+  versions: number[];
 };
 export type Project = {
   id: string;
@@ -16,6 +24,8 @@ export type Project = {
   arabic_version: number;
   translation_source: number;
   duration_ms: number;
+  width?: number;
+  height?: number;
   media?: string;
   generation?: number;
   media_uploaded?: boolean;

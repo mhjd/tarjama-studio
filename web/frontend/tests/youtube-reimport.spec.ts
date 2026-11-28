@@ -127,9 +127,9 @@ for (const width of [1440, 393, 412]) {
           page.getByRole("region", { name: "Lecteur vidéo", exact: true }),
         ).toBeVisible();
         await waitForReview(page);
-        await expect(page.locator(".review-french").first()).toHaveText(
-          "Ma traduction conservée.",
-        );
+        await expect(
+          page.locator('.segments textarea[lang="fr"]').first(),
+        ).toHaveValue("Ma traduction conservée.");
       }
       expect(mutations).toEqual([
         ...(step === "exporter"

@@ -1322,15 +1322,6 @@ textarea.project-title {
   display: block;
   scroll-margin-top: 1rem;
 }
-.review-arabic {
-  font-family: "Noto Naskh Arabic", serif;
-  font-size: 1.35rem;
-  margin: 0.5rem 0;
-}
-.review-french {
-  margin: 0.5rem 0;
-  white-space: pre-wrap;
-}
 .voice-choice,
 .dubbing-choice {
   display: flex;

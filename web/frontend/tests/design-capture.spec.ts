@@ -14,7 +14,9 @@ for (const size of [
       page.getByRole("heading", { name: "Exporter la vidéo", exact: true }),
     ).toBeVisible();
     await expect(page.locator(".steps")).toHaveCount(0);
-    await expect(page.locator(".review-french").first()).toBeVisible();
+    await expect(
+      page.locator('.segments textarea[lang="fr"]').first(),
+    ).toBeVisible();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

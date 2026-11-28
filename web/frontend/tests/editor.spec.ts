@@ -191,7 +191,7 @@ test("follow stays enabled on manual scroll, is explicit, and seeks the same sub
     page.getByRole("button", { name: "Suivi désactivé" }),
   ).toHaveAttribute("aria-pressed", "false");
 });
-test("private projects and read-only subtitles with real export", async ({
+test("private projects and directly editable subtitles with real export", async ({
   page,
   browser,
 }) => {
@@ -201,13 +201,13 @@ test("private projects and read-only subtitles with real export", async ({
     .click();
   await waitForReview(page);
   await expect(page).toHaveURL(/\/projets\/fixture$/);
-  await expect(page.locator(".review-arabic").first()).toContainText(
-    "السلام عليكم",
-  );
-  await expect(page.locator(".review-french").first()).toContainText(
-    "Bienvenue à tous.",
-  );
-  await expect(page.locator(".segments textarea")).toHaveCount(0);
+  await expect(
+    page.locator('.segments textarea[lang="ar"]').first(),
+  ).toHaveValue(/السلام عليكم/);
+  await expect(
+    page.locator('.segments textarea[lang="fr"]').first(),
+  ).toHaveValue(/Bienvenue à tous\./);
+  await expect(page.locator(".segments textarea")).toHaveCount(2);
   // A second account cannot enumerate the project or fetch its media.
   const context = await browser.newContext();
   const other = await context.newPage();
@@ -315,10 +315,12 @@ test("file import is a first class creation path and real media converges to Ara
   await expect(
     page.getByRole("heading", { name: "Relire arabe et français" }),
   ).toBeVisible({ timeout: 30000 });
-  await expect(page.locator(".review-arabic").first()).toHaveText(
-    "السلام عليكم",
-  );
-  await expect(page.locator(".review-french").first()).toBeVisible();
+  await expect(
+    page.locator('.segments textarea[lang="ar"]').first(),
+  ).toHaveValue("السلام عليكم");
+  await expect(
+    page.locator('.segments textarea[lang="fr"]').first(),
+  ).toBeVisible();
 });
 
 test("blur saves only that field and never overwrites characters typed during a slow response", async ({
@@ -748,9 +750,9 @@ for (const uploaded of [true, false]) {
       page.getByRole("button", { name: "Télécharger les sous-titres" }),
     ).toBeEnabled();
     await waitForReview(page);
-    await expect(page.locator(".review-french").first()).toHaveText(
-      "Ma traduction conservée",
-    );
+    await expect(
+      page.locator('.segments textarea[lang="fr"]').first(),
+    ).toHaveValue("Ma traduction conservée");
     await page.unrouteAll({ behavior: "wait" });
   });
 }

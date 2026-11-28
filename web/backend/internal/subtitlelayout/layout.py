@@ -110,6 +110,21 @@ def layout_functions(measure):
     def fits(line):
         return len(unicodedata.normalize('NFC', line)) <= LINE_CHARS and measure.width(line) <= WIDTH - 2*MARGIN
 
+    def fitting_splits(text):
+        for index, char in enumerate(text):
+            if char == ' ' and index <= LINE_CHARS and len(text)-index-1 <= LINE_CHARS:
+                left, right = text[:index], text[index+1:]
+                if fits(left) and fits(right):
+                    yield left, right
+
+    @lru_cache(maxsize=8192)
+    def can_fit(text):
+        # The decision pass only needs feasibility. Score the line breaks of
+        # the selected cues afterwards, using the same font measurements.
+        if len(text) != len(unicodedata.normalize('NFC', text)):
+            return layout(text) is not None
+        return fits(text) or next(fitting_splits(text), None) is not None
+
     @lru_cache(maxsize=8192)
     def layout(text):
         if fits(text):
@@ -136,27 +151,30 @@ def layout_functions(measure):
         if current:
             lines.append(current)
         return lines
-    return layout, fallback
+    return layout, fallback, can_fit
 
 
-def candidate(segments, first, last, layout, fallback):
+def candidate(segments, first, last, layout, fallback, *, can_fit=None):
     selected = segments[first:last+1]
     text = ' '.join(text_of(s) for s in selected)
     start, end = selected[0]['start_ms'], selected[-1]['end_ms']
     duration = end-start
     chars = len(unicodedata.normalize('NFC', text))
-    lines = layout(text)
+    if last > first and (duration > MAX_MS or chars * 1000 > MAX_CPS * duration):
+        return None
+    lines = layout(text) if can_fit is None else None
     exceptions = []
     if duration > MAX_MS:
         exceptions.append('input_longer_than_7_seconds')
     if chars * 1000 > MAX_CPS * duration:
         exceptions.append('input_faster_than_21_cps')
-    if lines is None:
+    fits_two_lines = lines is not None if can_fit is None else can_fit(text)
+    if not fits_two_lines:
         exceptions.append('input_does_not_fit_two_lines')
     if last > first and exceptions:
         return None
     return dict(first=first, last=last, start_ms=start, end_ms=end, text=text,
-                lines=lines or fallback(text), cps=round(chars*1000/duration, 3),
+                lines=None if can_fit is not None else lines or fallback(text), cps=round(chars*1000/duration, 3),
                 exceptions=exceptions)
 
 

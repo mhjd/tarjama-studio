@@ -1,10 +1,18 @@
-import { request, type Project, type Segment, type Field } from "./api";
+import {
+  request,
+  type Project,
+  type Segment,
+  type Field,
+  type ReviewCue,
+} from "./api";
+type Group = { ids: string[]; versions: number[]; generation: number };
 type Draft = {
   id: string;
   field: Field;
   text: string;
   base: string;
   version: number;
+  group?: Group;
 };
 // One serial queue per editor. DOM values are captured before every navigation or
 // workflow action; acknowledgements never replace a newer local draft.
@@ -34,16 +42,28 @@ export class Drafts {
       /* Storage may be unavailable on a private browser. */
     }
   }
-  value(segment: Segment, field: Field) {
-    return this.drafts.get(`${segment.id}:${field}`)?.text ?? segment[field];
+  value(segment: Segment, field: Field, cue?: ReviewCue) {
+    return (
+      this.drafts.get(`${segment.id}:${field}`)?.text ?? (cue ?? segment)[field]
+    );
   }
-  edit(id: string, field: Field, text: string) {
+  edit(segment: Segment, field: Field, text: string, cue?: ReviewCue) {
+    const id = segment.id;
     const key = `${id}:${field}`;
     let d = this.drafts.get(key);
     if (!d) {
-      const s = this.project.segments.find((s) => s.id === id)!;
-      d = { id, field, text, base: s[field], version: s.version };
-    } else d = { ...d, text };
+      const base = (cue ?? segment)[field];
+      if (text === base) return;
+      const group = cue && {
+        ids: cue.ids,
+        versions: cue.versions,
+        generation: this.project.generation ?? 0,
+      };
+      d = { id, field, text, base, version: segment.version, group };
+    } else {
+      if (d.text === text) return;
+      d = { ...d, text };
+    }
     this.drafts.set(key, d);
     this.status = "Modification en cours";
     this.persist();
@@ -82,23 +102,36 @@ export class Drafts {
           if (!currentDraft || currentDraft.base === snapshot.text) continue;
           this.status = "Enregistrement…";
           this.changed();
+          const group = currentDraft.group;
           const p = await request<Project>(
-            `/api/projects/${this.project.id}/segments/${snapshot.id}`,
+            `/api/projects/${this.project.id}/${group ? "review-groups" : "segments"}/${snapshot.id}`,
             "PATCH",
             {
               field: snapshot.field,
               text: snapshot.text,
-              version: currentDraft.version,
+              ...(group ?? { version: currentDraft.version }),
             },
           );
           this.project = p;
           const acknowledged = p.segments.find((s) => s.id === snapshot.id)!;
           for (const [k, d] of this.drafts) {
             if (d.id === snapshot.id) {
+              const acknowledgedGroup =
+                acknowledged.review_boundary && d.group
+                  ? {
+                      ids: [acknowledged.id],
+                      versions: [acknowledged.version],
+                      generation: p.generation ?? 0,
+                    }
+                  : d.group;
               this.drafts.set(k, {
                 ...d,
+                group: acknowledgedGroup,
                 version: acknowledged.version,
-                base: d.field === snapshot.field ? snapshot.text : d.base,
+                base:
+                  !d.group || acknowledged.review_boundary
+                    ? acknowledged[d.field]
+                    : d.base,
               });
             }
           }
@@ -127,7 +160,26 @@ export class Drafts {
     this.project = project;
     for (const [k, d] of this.drafts) {
       const s = project.segments.find((s) => s.id === d.id);
-      if (s) this.drafts.set(k, { ...d, base: s[d.field], version: s.version });
+      if (s && !d.group) {
+        this.drafts.set(k, { ...d, base: s[d.field], version: s.version });
+      } else if (s && d.group?.generation === (project.generation ?? 0)) {
+        const members = d.group.ids.map((id) =>
+          project.segments.find((s) => s.id === id),
+        );
+        if (members.every((member): member is Segment => !!member)) {
+          const base = members
+            .map((member) => member[d.field].trim())
+            .join(" ");
+          this.drafts.set(k, {
+            ...d,
+            base,
+            group: {
+              ...d.group,
+              versions: members.map((member) => member.version),
+            },
+          });
+        }
+      }
     }
     this.error = "";
     this.persist();

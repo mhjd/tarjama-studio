@@ -21,14 +21,21 @@ test("legacy Arabic project translates on opening and remains one accessible pag
   const subtitles = page.locator(".segments article");
   await expect(subtitles).toHaveCount(1);
   const subtitle = subtitles.first();
-  await expect(subtitle.locator(".review-arabic")).not.toBeEmpty();
-  await expect(subtitle.locator(".review-french")).not.toBeEmpty();
+  const arabic = subtitle.getByRole("textbox", { name: "Arabe one" });
+  const french = subtitle.getByRole("textbox", { name: "Français one" });
+  await expect(arabic).not.toHaveValue("");
+  await expect(french).not.toHaveValue("");
   await expect(subtitle.getByRole("button")).toHaveCount(1);
   await expect(subtitle.getByRole("button")).toHaveText("00:00 — 00:04");
-  await expect(subtitle.getByRole("textbox")).toHaveCount(0);
-  const french = await subtitle.locator(".review-french").textContent();
+  await expect(subtitle.getByRole("textbox")).toHaveCount(2);
+  await arabic.fill("هذه هي المراجعة العربية.");
+  await french.fill("Une seule correction française.");
+  await french.blur();
+  await expect(page.getByText("Enregistré", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(subtitle.locator(".review-french")).toHaveText(french!);
+  await expect(subtitles).toHaveCount(1);
+  await expect(arabic).toHaveValue("هذه هي المراجعة العربية.");
+  await expect(french).toHaveValue("Une seule correction française.");
   await expect(page).toHaveURL(/\/projets\/fixture$/);
   await expect(
     page.getByRole("button", { name: "Créer la vidéo", exact: true }),
@@ -48,4 +55,31 @@ test("three provisional voices are saved privately without enabling generation",
   await expect(page.getByRole("status")).toHaveText("Enregistré");
   await page.reload();
   await expect(page.getByRole("radio").nth(1)).toBeChecked();
+});
+
+test("export waits for the first bilingual review to render", async ({
+  page,
+}) => {
+  await page.goto("/projets");
+  await page.getByRole("button", { name: "Compte test alice" }).click();
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.route("**/api/projects/fixture/review-groups", async (route) => {
+    await hold;
+    await route.continue();
+  });
+  await page.goto("/projets/fixture");
+  await expect(page.getByText("Préparation de la relecture…")).toBeVisible();
+  const exportHeading = page.getByRole("heading", {
+    name: "Exporter la vidéo",
+    exact: true,
+  });
+  await expect(exportHeading).toHaveCount(0);
+  resume();
+  await expect(
+    page.getByRole("textbox", { name: "Français one" }),
+  ).toBeVisible();
+  await expect(exportHeading).toBeVisible();
 });

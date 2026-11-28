@@ -113,8 +113,10 @@ test("the French SRT and the review share one subtitle", async ({ page }) => {
   const card = page.locator(".segments article");
   await expect(card).toHaveCount(1);
   await expect(card.getByRole("button")).toHaveText("00:00 — 00:04");
-  await expect(card.getByRole("textbox")).toHaveCount(0);
-  const french = (await card.locator(".review-french").textContent())!;
+  await expect(card.getByRole("textbox")).toHaveCount(2);
+  const french = await card
+    .getByRole("textbox", { name: "Français one" })
+    .inputValue();
   const downloading = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Télécharger les sous-titres", exact: true })

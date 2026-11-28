@@ -24,9 +24,10 @@ const MaxMediaBytes int64 = 1024 * 1024 * 1024
 const MaxStorageBytes int64 = 12 * 1024 * 1024 * 1024
 
 type API struct {
-	Store  *Store
-	Config Config
-	Auth   *Auth
+	Store       *Store
+	Config      Config
+	Auth        *Auth
+	reviewCache reviewCache
 }
 
 func jsonOut(w http.ResponseWriter, v any) {
@@ -120,6 +121,7 @@ func (a *API) Routes() http.Handler {
 		jsonOut(w, map[string]any{"project": p, "jobs": jobs})
 	})
 	protected.HandleFunc("GET /api/projects/{id}/review-groups", a.reviewGroups)
+	protected.HandleFunc("PATCH /api/projects/{id}/review-groups/{segment}", a.editReviewGroup)
 	protected.HandleFunc("POST /api/projects/{id}/prepare-review", a.prepareReview)
 	protected.HandleFunc("PATCH /api/projects/{id}/segments/{segment}", a.edit)
 	protected.HandleFunc("PATCH /api/projects/{id}", a.rename)
@@ -290,30 +292,7 @@ func (a *API) edit(w http.ResponseWriter, r *http.Request) {
 			if b.Field == "french" && p.TranslationSource == 0 {
 				return errors.New("Traduction absente")
 			}
-			old := s.Arabic
-			if b.Field == "french" {
-				old = s.French
-			}
-			if old == b.Text {
-				return nil
-			}
-			s.Version++
-			p.Version++
-			p.ConfirmedReview = 0
-			if b.Field == "arabic" {
-				s.Arabic = b.Text
-				p.ArabicVersion++
-				p.ConfirmedArabic = 0
-				p.Stage = "arabic"
-				if p.TranslationSource > 0 {
-					p.Stage = "review"
-				}
-			} else {
-				s.French = b.Text
-				if p.Stage == "ready" {
-					p.Stage = "review"
-				}
-			}
+			updateSubtitleText(p, s, b.Field, b.Text)
 			return nil
 		}
 		return ErrMissing
@@ -324,6 +303,29 @@ func (a *API) edit(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonOut(w, p)
 }
+func updateSubtitleText(p *Project, s *Segment, field, text string) {
+	if (field == "arabic" && s.Arabic == text) || (field == "french" && s.French == text) {
+		return
+	}
+	s.Version++
+	p.Version++
+	p.ConfirmedReview = 0
+	if field == "arabic" {
+		s.Arabic = text
+		p.ArabicVersion++
+		p.ConfirmedArabic = 0
+		p.Stage = "arabic"
+		if p.TranslationSource > 0 {
+			p.Stage = "review"
+		}
+	} else {
+		s.French = text
+		if p.Stage == "ready" {
+			p.Stage = "review"
+		}
+	}
+}
+
 func (a *API) rename(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Title string `json:"title"`

@@ -16,7 +16,7 @@ def clause_boundary(text):
     return bool(re.search(r'[,;:—–]\s*[»”"\']?$', text.rstrip()))
 
 
-def partition(source, layout, fallback, sentences=None):
+def partition(source, layout, fallback, sentences=None, *, can_fit=None):
     sentences = sentences or SentenceMap(source)
     n = len(source)
     best, choice = [None]*(n+1), [None]*n
@@ -24,12 +24,13 @@ def partition(source, layout, fallback, sentences=None):
     for i in range(n-1, -1, -1):
         text = ''
         for j in range(i, n):
-            if j>i and source[j]['end_ms']-source[i]['start_ms'] > original.MAX_MS:
+            if j > i and (source[i].get('review_boundary') or source[j].get('review_boundary')
+                          or source[j]['end_ms']-source[i]['start_ms'] > original.MAX_MS):
                 break
             text = (text+' '+original.text_of(source[j])).strip()
             if j>i and len(unicodedata.normalize('NFC', text)) > 85:
                 break
-            cue = original.candidate(source, i, j, layout, fallback)
+            cue = original.candidate(source, i, j, layout, fallback, can_fit=can_fit)
             if cue is None:
                 continue
             internal = int(sentences.internal_cut(j))
@@ -46,6 +47,8 @@ def partition(source, layout, fallback, sentences=None):
     while i<n:
         cue = choice[i]
         assert cue is not None
+        if can_fit is not None:
+            cue['lines'] = layout(cue['text']) or fallback(cue['text'])
         result.append(cue)
         i = cue['last']+1
     return result

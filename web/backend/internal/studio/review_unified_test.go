@@ -3,9 +3,11 @@ package studio
 import (
 	"context"
 	"encoding/json"
-	"github.com/jackc/pgx/v5"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestUnifiedReviewRecoversLegacyArabicExactlyOnce(t *testing.T) {
@@ -174,5 +176,75 @@ func TestUnifiedBackfillDoesNotHideEligibleProjectsBehindPartialFrench(t *testin
 		if _, e := s.BackfillReview(ctx, true, limit); e == nil {
 			t.Fatal("unbounded batch accepted")
 		}
+	}
+}
+
+func TestReviewGroupEditPersistsOneCueAndRejectsStaleWrites(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	owner, p := fixture(t, s)
+	other, _ := fixture(t, s)
+	_, server := testAPI(t, s)
+	token, csrf := sessionFor(t, s, owner)
+	otherToken, otherCSRF := sessionFor(t, s, other)
+	before, err := s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error {
+		q.Stage, q.TranslationSource = "ready", q.ArabicVersion
+		q.ConfirmedReview = q.Version
+		q.Segments[0].French, q.Segments[1].French = "La température", "augmente."
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/projects/" + p.ID + "/review-groups"
+	code, body := call(t, server, token, csrf, "GET", path, nil)
+	var review struct {
+		Groups []reviewGroup `json:"groups"`
+	}
+	if err := json.Unmarshal(body, &review); err != nil || code != 200 || len(review.Groups) != 1 {
+		t.Fatal(code, string(body), err)
+	}
+	group := review.Groups[0]
+	edit := map[string]any{
+		"ids": group.IDs, "versions": group.Versions, "generation": before.Generation,
+		"field": "french", "text": "La température baisse.",
+	}
+	patch := path + "/one"
+	if code, _ := call(t, server, otherToken, otherCSRF, "PATCH", patch, edit); code != 404 {
+		t.Fatal("cross account edit", code)
+	}
+	partial := map[string]any{"ids": []string{"one"}, "versions": group.Versions[:1],
+		"generation": before.Generation, "field": "french", "text": "Bloc incomplet."}
+	if code, _ := call(t, server, token, csrf, "PATCH", patch, partial); code != 409 {
+		t.Fatal("incomplete group accepted", code)
+	}
+	code, body = call(t, server, token, csrf, "PATCH", patch, edit)
+	var saved Project
+	if err := json.Unmarshal(body, &saved); err != nil || code != 200 || len(saved.Segments) != 1 {
+		t.Fatal(code, string(body), err)
+	}
+	subtitle := saved.Segments[0]
+	if subtitle.ID != "one" || subtitle.Start != group.Start || subtitle.End != group.End ||
+		subtitle.Arabic != group.Arabic || subtitle.French != "La température baisse." || !subtitle.ReviewBoundary ||
+		saved.Version != before.Version+1 || saved.ArabicVersion != before.ArabicVersion ||
+		saved.ConfirmedReview != 0 || saved.Stage != "review" {
+		t.Fatalf("unexpected project after bilingual edit: %+v", saved)
+	}
+	if code, _ := call(t, server, token, csrf, "PATCH", patch, edit); code != 409 {
+		t.Fatal("stale members accepted", code)
+	}
+	edit["ids"], edit["versions"], edit["field"], edit["text"] = []string{"one"}, []int64{subtitle.Version}, "arabic", "نص مصحح"
+	code, body = call(t, server, token, csrf, "PATCH", patch, edit)
+	if code != 200 {
+		t.Fatal(code, string(body))
+	}
+	after, err := s.Get(ctx, owner, p.ID)
+	if err != nil || len(after.Segments) != 1 || after.ArabicVersion != before.ArabicVersion+1 ||
+		after.Segments[0].Arabic != "نص مصحح" || after.Segments[0].French != subtitle.French {
+		t.Fatal(after, err)
+	}
+	code, body = call(t, server, token, csrf, "GET", "/api/projects/"+p.ID+"/subtitles/fr.srt?version="+strconv.FormatInt(after.Version, 10), nil)
+	if code != 200 || !strings.Contains(string(body), "00:00:00,000 --> 00:00:04,000\r\nLa température baisse.") {
+		t.Fatal(code, string(body))
 	}
 }

@@ -60,7 +60,7 @@ type fakeDirectResult struct {
 }
 
 func (u *fakeDirectResult) Checkpoint() DubbingCheckpoint { return DubbingCheckpoint{} }
-func (u *fakeDirectResult) CommitDirect(context.Context, DubbingWork) error {
+func (u *fakeDirectResult) CommitDirect(context.Context, DubbingWork, time.Duration) error {
 	if u.commitErr != nil {
 		return u.commitErr
 	}

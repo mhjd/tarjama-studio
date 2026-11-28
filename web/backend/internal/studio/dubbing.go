@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -217,25 +218,58 @@ type DubbingJob struct {
 	Message          string `json:"message"`
 	Completed        int    `json:"completed_units"`
 	RecoveryPrepared bool   `json:"recovery_prepared,omitempty"`
-	// No ETA is invented from the single 18 October TTS-only observation.
-	Estimate *int64 `json:"remaining_seconds"`
+	PreparedPassages int    `json:"prepared_passages,omitempty"`
+	TotalPassages    int    `json:"total_passages,omitempty"`
+	Estimate         *int64 `json:"remaining_seconds"`
+	EstimateScope    string `json:"estimate_scope,omitempty"`
 }
 
 func (s *Store) DubbingJobs(ctx context.Context, owner, pid string) ([]DubbingJob, error) {
-	rows, err := s.DB.Query(ctx, `SELECT d.id,d.state,d.voice_id,d.source_version,d.generation,d.quality,d.message,(SELECT count(*) FROM dubbing_units u WHERE u.job_id=d.id),(EXISTS(SELECT 1 FROM dubbing_recoveries r WHERE r.job_id=d.id AND r.owner_id=d.owner_id AND r.project_id=d.project_id) OR EXISTS(SELECT 1 FROM dubbing_memory_retries r WHERE r.job_id=d.id)) FROM dubbing_jobs d WHERE d.owner_id=$1 AND d.project_id=$2 ORDER BY d.created_at`, owner, pid)
+	rows, err := s.DB.Query(ctx, `SELECT d.id,d.state,d.voice_id,d.source_version,d.generation,d.quality,d.message,(SELECT count(*) FROM dubbing_units u WHERE u.job_id=d.id),(EXISTS(SELECT 1 FROM dubbing_recoveries r WHERE r.job_id=d.id AND r.owner_id=d.owner_id AND r.project_id=d.project_id) OR EXISTS(SELECT 1 FROM dubbing_memory_retries r WHERE r.job_id=d.id))  ,
+CASE WHEN d.state IN ('queued','running') THEN d.recipe END,
+CASE WHEN d.state IN ('queued','running') THEN d.input->'paragraphs' END,
+CASE WHEN d.state IN ('queued','running') THEN d.input#>>'{project,duration_ms}' END
+FROM dubbing_jobs d WHERE d.owner_id=$1 AND d.project_id=$2 ORDER BY d.created_at`, owner, pid)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []DubbingJob{}
+	type activeJob struct {
+		index            int
+		recipe, duration *string
+		paragraphs       []byte
+	}
+	var active []activeJob
 	for rows.Next() {
 		var j DubbingJob
-		if err = rows.Scan(&j.ID, &j.State, &j.Voice, &j.Version, &j.Generation, &j.Quality, &j.Message, &j.Completed, &j.RecoveryPrepared); err != nil {
+		item := activeJob{index: len(out)}
+		if err = rows.Scan(&j.ID, &j.State, &j.Voice, &j.Version, &j.Generation, &j.Quality, &j.Message, &j.Completed, &j.RecoveryPrepared, &item.recipe, &item.paragraphs, &item.duration); err != nil {
 			return nil, err
 		}
 		out = append(out, j)
+		if item.recipe != nil && len(item.paragraphs) > 0 {
+			active = append(active, item)
+		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for _, item := range active {
+		var paragraphs []DubbingParagraph
+		if json.Unmarshal(item.paragraphs, &paragraphs) != nil {
+			continue
+		}
+		var duration int64
+		if item.duration != nil {
+			duration, _ = strconv.ParseInt(*item.duration, 10, 64)
+		}
+		if err := s.populateDubbingProgress(ctx, owner, &out[item.index], *item.recipe, duration, paragraphs); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // Internal preparation only until the isolated executor is qualified; no API

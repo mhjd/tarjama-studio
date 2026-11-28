@@ -450,14 +450,12 @@ func (u pinnedDubbingUnit) Checkpoint() DubbingCheckpoint {
 
 // Preserve direct publication through the pin wrapper. The underlying unit
 // must implement the fenced commit; a short-render unit cannot be promoted.
-func (u pinnedDubbingUnit) CommitDirect(ctx context.Context, w DubbingWork) error {
-	publisher, ok := u.PreparedDubbingUnit.(interface {
-		CommitDirect(context.Context, DubbingWork) error
-	})
+func (u pinnedDubbingUnit) CommitDirect(ctx context.Context, w DubbingWork, elapsed time.Duration) error {
+	publisher, ok := u.PreparedDubbingUnit.(directDubbingPublisher)
 	if !ok {
 		return ErrConflict
 	}
-	return publisher.CommitDirect(ctx, w)
+	return publisher.CommitDirect(ctx, w, elapsed)
 }
 
 // Preserve the private artifact interface through the pin wrapper; publication

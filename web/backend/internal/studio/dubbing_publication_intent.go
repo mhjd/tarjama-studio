@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -32,7 +33,10 @@ type directPublicationIntent struct {
 // authenticated broker's handoff receipt has been independently checked and
 // the administrator has qualified the immutable read-only quarantine mount.
 // No broker ACK is sent here: it is legal only after this transaction commits.
-func (s *Store) commitDirectPublication(ctx context.Context, w DubbingWork, in directPublicationIntent, quarantine string) error {
+func (s *Store) commitDirectPublication(ctx context.Context, w DubbingWork, in directPublicationIntent, quarantine string, elapsed time.Duration) error {
+	if elapsed < 0 {
+		return ErrConflict
+	}
 	if err := verifyQuarantinedRender(quarantine, in.RemoteJobID, in.Output); err != nil {
 		return err
 	}
@@ -71,7 +75,7 @@ func (s *Store) commitDirectPublication(ctx context.Context, w DubbingWork, in d
 		if e != nil {
 			return e
 		}
-		_, e = tx.Exec(ctx, `INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) VALUES($1,$2,'assemble',$3,0,0,0,0)`, w.ID, w.Ordinal, checkpoint)
+		_, e = tx.Exec(ctx, `INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms) VALUES($1,$2,'assemble',$3,$4,0,0,$5)`, w.ID, w.Ordinal, checkpoint, elapsed.Milliseconds(), p.Duration)
 		if e != nil {
 			return e
 		}

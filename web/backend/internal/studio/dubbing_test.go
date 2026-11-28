@@ -181,17 +181,18 @@ func TestDubbingEstimateAbstainsWithoutFullPipelineMeasurements(t *testing.T) {
 	for range 3 {
 		h = append(h, dubbingObservation{Phase: "synthesize", ElapsedMS: 7000, AudioMS: 1000, TextChars: 10})
 	}
-	if estimateDubbingSeconds(100, 10000, h) != nil {
-		t.Fatal("TTS-only observation treated as complete render estimate")
+	work := dubbingRemaining{SynthesisChars: 100, AlignmentChars: 100, RenderMS: 10000, AssemblyMS: 10000}
+	if estimate, scope := estimateDubbingSeconds(work, h); estimate == nil || *estimate != 120 || scope != "synthesis" {
+		t.Fatal("TTS-only observation must be labelled", estimate, scope)
 	}
 	for range 3 {
 		h = append(h, dubbingObservation{Phase: "align", ElapsedMS: 100, AudioMS: 1000}, dubbingObservation{Phase: "render", ElapsedMS: 200, SourceMS: 1000}, dubbingObservation{Phase: "assemble", ElapsedMS: 100, SourceMS: 1000})
 	}
-	seconds := estimateDubbingSeconds(100, 10000, h)
-	if seconds == nil || *seconds != 120 {
+	seconds, scope := estimateDubbingSeconds(work, h)
+	if seconds == nil || *seconds != 120 || scope != "" {
 		t.Fatal(seconds)
 	}
-	if estimateDubbingSeconds(-1, 1000, h) != nil {
+	if estimate, _ := estimateDubbingSeconds(dubbingRemaining{SynthesisChars: -1}, h); estimate != nil {
 		t.Fatal("invalid work estimated")
 	}
 }
@@ -453,5 +454,92 @@ func TestDirectDubbingWaitsForExpiredYoutubeRecovery(t *testing.T) {
 	}
 	if _, err = s.ClaimDubbing(ctx); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal("dub started before video recovery/export", err)
+	}
+}
+
+func TestDubbingListingUsesRemainingPassagesAndComparableChronos(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	owner, p := fixture(t, s)
+	a, server := testAPI(t, s)
+	a.Config.DubbingQualification = true
+	a.Config.DubbingDirectCandidate = true
+	token, csrf := sessionFor(t, s, owner)
+
+	_, err := s.Mutate(ctx, owner, p.ID, func(p *Project, tx pgx.Tx) error {
+		p.Stage = "ready"
+		p.Duration = 10000
+		p.Segments[0].French = "Bonjour."
+		p.Segments[1].Start, p.Segments[1].End = 5000, 7000
+		p.Segments[1].French = "Bienvenue."
+		if err := enqueue(ctx, tx, owner, *p, "export_fr_low"); err != nil {
+			return err
+		}
+		var original string
+		if err := tx.QueryRow(ctx, "SELECT id FROM jobs WHERE project_id=$1", p.ID).Scan(&original); err != nil {
+			return err
+		}
+		return enqueueDubbingRecipe(ctx, tx, owner, *p, original, "4482", "low", directDubbingRecipe)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() DubbingJob {
+		t.Helper()
+		code, body := call(t, server, token, csrf, "GET", "/api/projects/"+p.ID+"/doublages", nil)
+		var result []DubbingJob
+		if err := json.Unmarshal(body, &result); code != 200 || err != nil || len(result) != 1 {
+			t.Fatal(code, string(body), err)
+		}
+		return result[0]
+	}
+	cold := get()
+	if cold.TotalPassages != 2 || cold.PreparedPassages != 0 || cold.Estimate != nil {
+		t.Fatalf("unexpected initial ETA: %+v", cold)
+	}
+	addUnit := func(job string, ordinal int, phase string, elapsed, audio, source int64, chars int) {
+		t.Helper()
+		_, err := s.DB.Exec(ctx, `INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms)
+		VALUES($1,$2,$3,'{}',$4,$5,$6,$7)`, job, ordinal, phase, elapsed, audio, chars, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	addUnit(cold.ID, 0, "synthesize", 48000, 2000, 2000, 8)
+	addUnit(cold.ID, 0, "align", 10000, 2000, 2000, 8)
+	partial := get()
+	if partial.PreparedPassages != 1 || partial.Estimate == nil || *partial.Estimate != 60 || partial.EstimateScope != "synthesis" {
+		t.Fatalf("unexpected partial ETA: %+v", partial)
+	}
+	// Other voice / quality runtimes must not make a full estimate available.
+	addHistory := func(voice, quality string, elapsed int64) string {
+		t.Helper()
+		history := id()
+		historyProject := Project{ID: id(), Title: "Projet de mesure", Stage: "ready", Version: 1, Generation: 1}
+		if err := s.Create(ctx, owner, historyProject); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.DB.Exec(ctx, `INSERT INTO dubbing_jobs(id,project_id,owner_id,original_job,source_version,generation,voice_id,quality,recipe,input,state)
+			SELECT $2,$5,owner_id,original_job,source_version,generation,$3,$4,recipe,input,'succeeded' FROM dubbing_jobs WHERE id=$1`, cold.ID, history, voice, quality, historyProject.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addUnit(history, 2, "assemble", elapsed, 0, 10000, 0)
+		return history
+	}
+	_ = addHistory("1770", "high", 50000)
+	if result := get(); result.EstimateScope != "synthesis" {
+		t.Fatalf("unrelated chrono included: %+v", result)
+	}
+	_ = addHistory("4482", "low", 50000)
+	complete := get()
+	if complete.Estimate == nil || *complete.Estimate != 180 || complete.EstimateScope != "" {
+		t.Fatalf("unexpected full ETA: %+v", complete)
+	}
+	addUnit(cold.ID, 1, "synthesize", 60000, 2500, 2000, 10)
+	addUnit(cold.ID, 1, "align", 10000, 2500, 2000, 10)
+	assembly := get()
+	if assembly.PreparedPassages != 2 || assembly.Estimate == nil || *assembly.Estimate != 60 || assembly.EstimateScope != "" {
+		t.Fatalf("completed work counted in the remaining duration: %+v", assembly)
 	}
 }

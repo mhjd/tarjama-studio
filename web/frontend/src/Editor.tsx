@@ -38,6 +38,9 @@ type DubbingJob = {
   generation: number;
   quality: string;
   remaining_seconds: number | null;
+  estimate_scope?: "synthesis";
+  prepared_passages?: number;
+  total_passages?: number;
 };
 const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const speedLabel = (value: number) => `${value.toLocaleString("fr-FR")}×`;
@@ -1579,11 +1582,28 @@ export function Editor({
                           <p>
                             {job.state === "queued"
                               ? "Doublage en attente…"
-                              : "Doublage en cours…"}{" "}
-                            {job.remaining_seconds == null
-                              ? "Estimation indisponible pour le moment."
-                              : `Temps restant approximatif : ${Math.max(1, Math.ceil(job.remaining_seconds / 60))} min.`}
+                              : "Doublage en cours…"}
                           </p>
+                          {job.total_passages != null && (
+                            <p>
+                              {(job.prepared_passages ?? 0) < job.total_passages
+                                ? `${job.prepared_passages ?? 0} sur ${job.total_passages} passages prêts.`
+                                : "Montage audio et vidéo."}
+                            </p>
+                          )}
+                          {job.remaining_seconds != null && (
+                            <p>
+                              {job.estimate_scope === "synthesis"
+                                ? "Synthèse vocale restante"
+                                : "Doublage restant"}
+                              {" (estimation hors attente) : "}
+                              {Math.max(
+                                1,
+                                Math.ceil(job.remaining_seconds / 60),
+                              )}{" "}
+                              min.
+                            </p>
+                          )}
                           <button
                             disabled={busy}
                             onClick={() =>

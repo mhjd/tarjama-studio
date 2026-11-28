@@ -3,6 +3,7 @@ package studio
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // Candidate for an authenticated, durable handoff returned by a future broker
@@ -19,7 +20,7 @@ func (u directPublicationUnit) Checkpoint() DubbingCheckpoint {
 	return DubbingCheckpoint{ArtifactSHA256: u.Intent.Output.SHA256, SourcePinID: u.Intent.PinID, RemoteID: u.Intent.RemoteJobID}
 }
 
-func (u directPublicationUnit) CommitDirect(ctx context.Context, w DubbingWork) error {
+func (u directPublicationUnit) CommitDirect(ctx context.Context, w DubbingWork, elapsed time.Duration) error {
 	if err := u.Store.prepareDirectPublication(ctx, w, u.Intent); err != nil && !errors.Is(err, ErrConflict) {
 		return err
 	}
@@ -38,7 +39,7 @@ func (u directPublicationUnit) CommitDirect(ctx context.Context, w DubbingWork) 
 	if receipt.Size != u.Intent.Output.Size || receipt.SHA256 != u.Intent.Output.SHA256 {
 		return ErrConflict
 	}
-	return u.Store.commitDirectPublication(ctx, w, u.Intent, u.Quarantine)
+	return u.Store.commitDirectPublication(ctx, w, u.Intent, u.Quarantine, elapsed)
 }
 
 func (u directPublicationUnit) Acknowledge(ctx context.Context) error {

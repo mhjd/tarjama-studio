@@ -33,7 +33,7 @@ func TestDirectAckSIGKILLHelper(t *testing.T) {
 func TestDirectPublicationIntentIsDurableFencedAndInvisible(t *testing.T) {
 	s, owner, p, _, pins := pinFixture(t)
 	ctx := context.Background()
-	_, err := s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error { q.Width = 320; q.Height = 180; return nil })
+	_, err := s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error { q.Width = 320; q.Height = 180; q.Duration = 4000; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestDirectPublicationIntentIsDurableFencedAndInvisible(t *testing.T) {
 	if err = s.prepareDirectPublication(ctx, w, in); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale publication accepted", err)
 	}
-	if err = s.commitDirectPublication(ctx, w, in, root); !errors.Is(err, ErrConflict) {
+	if err = s.commitDirectPublication(ctx, w, in, root, 0); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale commit accepted", err)
 	}
 	_, err = s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error { q.Version--; return nil })
@@ -156,17 +156,21 @@ func TestDirectPublicationIntentIsDurableFencedAndInvisible(t *testing.T) {
 	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, w.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.commitDirectPublication(ctx, w, in, root); !errors.Is(err, ErrConflict) {
+	if err = s.commitDirectPublication(ctx, w, in, root, 0); !errors.Is(err, ErrConflict) {
 		t.Fatal("expired lease committed", err)
 	}
 	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET lease_until=clock_timestamp()+interval '2 minutes' WHERE id=$1`, w.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.commitDirectPublication(ctx, w, in, root); err != nil {
+	if err = s.commitDirectPublication(ctx, w, in, root, 1250*time.Millisecond); err != nil {
 		t.Fatal("valid commit", err)
 	}
-	if err = s.commitDirectPublication(ctx, w, in, root); err != nil {
+	if err = s.commitDirectPublication(ctx, w, in, root, 0); err != nil {
 		t.Fatal("lost response replay", err)
+	}
+	var elapsed, sourceMS int64
+	if err = s.DB.QueryRow(ctx, `SELECT elapsed_ms,source_ms FROM dubbing_units WHERE job_id=$1 AND phase='assemble'`, w.ID).Scan(&elapsed, &sourceMS); err != nil || elapsed != 1250 || sourceMS != 4000 {
+		t.Fatal("assembly measurement lost or overwritten on replay", elapsed, sourceMS, err)
 	}
 	if err = s.DB.QueryRow(ctx, `SELECT state FROM dubbing_jobs WHERE id=$1`, w.ID).Scan(&jobState); err != nil || jobState != "succeeded" {
 		t.Fatal("job was not committed", err)

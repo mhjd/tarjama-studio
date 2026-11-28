@@ -24,6 +24,10 @@ type PreparedDubbingUnit interface {
 	Acknowledge(context.Context) error
 }
 
+type directDubbingPublisher interface {
+	CommitDirect(context.Context, DubbingWork, time.Duration) error
+}
+
 type DubbingUnitExecutor interface {
 	Prepare(context.Context, DubbingWork) (PreparedDubbingUnit, error)
 }
@@ -83,13 +87,11 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 		return errors.New("Résultat de doublage absent")
 	}
 	if isDirectDubbingRecipe(work.Recipe) && work.Phase == "assemble" {
-		publisher, ok := unit.(interface {
-			CommitDirect(context.Context, DubbingWork) error
-		})
+		publisher, ok := unit.(directDubbingPublisher)
 		if !ok {
 			return errors.New("Publication longue indisponible")
 		}
-		if err = publisher.CommitDirect(ctx, work); err != nil {
+		if err = publisher.CommitDirect(ctx, work, time.Since(started)); err != nil {
 			return err
 		}
 	} else if err = store.RecordDubbingUnit(ctx, work, unit.Checkpoint(), time.Since(started)); err != nil {

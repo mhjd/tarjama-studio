@@ -383,7 +383,7 @@ func (u candidateRuntimeUnit) Checkpoint() DubbingCheckpoint {
 	return DubbingCheckpoint{ArtifactSHA256: strings.Repeat("a", 64)}
 }
 func (u candidateRuntimeUnit) Acknowledge(context.Context) error { return nil }
-func (u candidateRuntimeUnit) CommitDirect(ctx context.Context, w DubbingWork) error {
+func (u candidateRuntimeUnit) CommitDirect(ctx context.Context, w DubbingWork, _ time.Duration) error {
 	tag, err := u.store.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='succeeded',lease='',lease_until=NULL WHERE id=$1 AND lease=$2 AND state='running' AND lease_until>now()`, w.ID, w.Lease)
 	if err != nil {
 		return err

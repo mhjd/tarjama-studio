@@ -543,3 +543,100 @@ func TestDubbingListingUsesRemainingPassagesAndComparableChronos(t *testing.T) {
 		t.Fatalf("completed work counted in the remaining duration: %+v", assembly)
 	}
 }
+
+func TestFailedDubbingRetryPreservesOriginalAndPreviousAttempt(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	owner, p := fixture(t, s)
+	other, _ := fixture(t, s)
+	a, server := testAPI(t, s)
+	a.Config.DubbingQualification = true
+	token, csrf := sessionFor(t, s, owner)
+	otherToken, otherCSRF := sessionFor(t, s, other)
+	var original, failed string
+	_, err := s.Mutate(ctx, owner, p.ID, func(q *Project, tx pgx.Tx) error {
+		q.Stage = "ready"
+		for i := range q.Segments {
+			q.Segments[i].French = "Bonjour."
+		}
+		if err := enqueue(ctx, tx, owner, *q, "export_fr_low"); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, "UPDATE jobs SET state='succeeded' WHERE project_id=$1 RETURNING id", q.ID).Scan(&original); err != nil {
+			return err
+		}
+		if err := enqueueDubbingRecipe(ctx, tx, owner, *q, original, "4482", "low", directDubbingRecipe); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "UPDATE dubbing_jobs SET state='failed' WHERE project_id=$1 RETURNING id", q.ID).Scan(&failed)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec(ctx, `INSERT INTO dubbing_units(job_id,ordinal,phase,checkpoint,elapsed_ms,audio_ms,text_chars,source_ms)
+VALUES($1,0,'synthesize','{}',5000,1700,8,2000)`, failed); err != nil {
+		t.Fatal(err)
+	}
+	// Replay the migration over the populated legacy schema. The failed job
+	// and its checkpoints must be retained and usable after the upgrade.
+	if _, err = s.DB.Exec(ctx, `
+DROP INDEX dubbing_current_attempt;
+ALTER TABLE dubbing_jobs DROP COLUMN retry_of;
+ALTER TABLE dubbing_jobs ADD CONSTRAINT dubbing_jobs_project_id_source_version_generation_voice_id__key
+	UNIQUE(project_id,source_version,generation,voice_id,quality);
+DELETE FROM schema_migrations WHERE name='029_dubbing_retry.sql';
+`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	listPath := "/api/projects/" + p.ID + "/doublages"
+	code, body := call(t, server, token, csrf, "GET", listPath, nil)
+	var listed []DubbingJob
+	if err := json.Unmarshal(body, &listed); code != 200 || err != nil || len(listed) != 1 || !listed[0].RetryAvailable {
+		t.Fatal("retry option missing", code, string(body), err)
+	}
+	path := listPath + "/" + failed + "/retry"
+	if code, _ := call(t, server, otherToken, otherCSRF, "POST", path, nil); code != 404 {
+		t.Fatal("cross-owner retry", code)
+	}
+	retry := func(path string) string {
+		t.Helper()
+		code, body := call(t, server, token, csrf, "POST", path, nil)
+		var result map[string]string
+		if err := json.Unmarshal(body, &result); code != 200 || err != nil || result["job_id"] == "" {
+			t.Fatal(code, string(body), err)
+		}
+		return result["job_id"]
+	}
+	next := retry(path)
+	if next == failed || retry(path) != next {
+		t.Fatal("retry was not idempotent", failed, next)
+	}
+	if _, err = s.DB.Exec(ctx, "UPDATE dubbing_jobs SET state='failed' WHERE id=$1", next); err != nil {
+		t.Fatal(err)
+	}
+	if replay := retry(path); replay != next {
+		t.Fatal("an old request queued a third attempt", replay)
+	}
+	third := retry(listPath + "/" + next + "/retry")
+	if third == next || third == failed {
+		t.Fatal("latest attempt could not be retried", third)
+	}
+	var originals, attempts, oldUnits, newUnits int
+	err = s.DB.QueryRow(ctx, `SELECT
+(SELECT count(*) FROM jobs WHERE project_id=$1 AND id=$2 AND state='succeeded'),
+(SELECT count(*) FROM dubbing_jobs WHERE project_id=$1 AND original_job=$2),
+(SELECT count(*) FROM dubbing_units WHERE job_id=$3),
+(SELECT count(*) FROM dubbing_units WHERE job_id IN ($4,$5))`, p.ID, original, failed, next, third).Scan(&originals, &attempts, &oldUnits, &newUnits)
+	if err != nil || originals != 1 || attempts != 3 || oldUnits != 1 || newUnits != 0 {
+		t.Fatal(originals, attempts, oldUnits, newUnits, err)
+	}
+	if _, err = s.Mutate(ctx, owner, p.ID, func(q *Project, _ pgx.Tx) error { q.Version++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := call(t, server, token, csrf, "POST", path, nil); code != 409 {
+		t.Fatal("stale text retried", code)
+	}
+}

@@ -222,14 +222,16 @@ type DubbingJob struct {
 	TotalPassages    int    `json:"total_passages,omitempty"`
 	Estimate         *int64 `json:"remaining_seconds"`
 	EstimateScope    string `json:"estimate_scope,omitempty"`
+	RetryAvailable   bool   `json:"retry_available,omitempty"`
 }
 
 func (s *Store) DubbingJobs(ctx context.Context, owner, pid string) ([]DubbingJob, error) {
 	rows, err := s.DB.Query(ctx, `SELECT d.id,d.state,d.voice_id,d.source_version,d.generation,d.quality,d.message,(SELECT count(*) FROM dubbing_units u WHERE u.job_id=d.id),(EXISTS(SELECT 1 FROM dubbing_recoveries r WHERE r.job_id=d.id AND r.owner_id=d.owner_id AND r.project_id=d.project_id) OR EXISTS(SELECT 1 FROM dubbing_memory_retries r WHERE r.job_id=d.id))  ,
 CASE WHEN d.state IN ('queued','running') THEN d.recipe END,
 CASE WHEN d.state IN ('queued','running') THEN d.input->'paragraphs' END,
-CASE WHEN d.state IN ('queued','running') THEN d.input#>>'{project,duration_ms}' END
-FROM dubbing_jobs d WHERE d.owner_id=$1 AND d.project_id=$2 ORDER BY d.created_at`, owner, pid)
+CASE WHEN d.state IN ('queued','running') THEN d.input#>>'{project,duration_ms}' END,
+d.state='failed' AND EXISTS(SELECT 1 FROM jobs j WHERE j.id=d.original_job AND j.owner_id=d.owner_id AND j.project_id=d.project_id AND j.state='succeeded')
+FROM dubbing_jobs d WHERE d.owner_id=$1 AND d.project_id=$2 ORDER BY d.created_at,d.id`, owner, pid)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +246,7 @@ FROM dubbing_jobs d WHERE d.owner_id=$1 AND d.project_id=$2 ORDER BY d.created_a
 	for rows.Next() {
 		var j DubbingJob
 		item := activeJob{index: len(out)}
-		if err = rows.Scan(&j.ID, &j.State, &j.Voice, &j.Version, &j.Generation, &j.Quality, &j.Message, &j.Completed, &j.RecoveryPrepared, &item.recipe, &item.paragraphs, &item.duration); err != nil {
+		if err = rows.Scan(&j.ID, &j.State, &j.Voice, &j.Version, &j.Generation, &j.Quality, &j.Message, &j.Completed, &j.RecoveryPrepared, &item.recipe, &item.paragraphs, &item.duration, &j.RetryAvailable); err != nil {
 			return nil, err
 		}
 		out = append(out, j)
@@ -303,12 +305,15 @@ func enqueueDubbingRecipe(ctx context.Context, tx pgx.Tx, owner string, p Projec
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO dubbing_jobs(id,project_id,owner_id,original_job,source_version,generation,voice_id,quality,recipe,input) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, id(), p.ID, owner, original, p.Version, p.Generation, voice, quality, recipe, input)
+	_, err = tx.Exec(ctx, `INSERT INTO dubbing_jobs(id,project_id,owner_id,original_job,source_version,generation,voice_id,quality,recipe,input)
+	SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 WHERE NOT EXISTS(
+		SELECT 1 FROM dubbing_jobs WHERE project_id=$2 AND source_version=$5 AND generation=$6 AND voice_id=$7 AND quality=$8
+	) ON CONFLICT DO NOTHING`, id(), p.ID, owner, original, p.Version, p.Generation, voice, quality, recipe, input)
 	if err != nil {
 		return err
 	}
 	var same bool
-	err = tx.QueryRow(ctx, `SELECT owner_id=$2 AND original_job=$3 AND recipe=$7 FROM dubbing_jobs WHERE project_id=$1 AND source_version=$4 AND generation=$5 AND voice_id=$6 AND quality=$8`, p.ID, owner, original, p.Version, p.Generation, voice, recipe, quality).Scan(&same)
+	err = tx.QueryRow(ctx, `SELECT owner_id=$2 AND original_job=$3 AND recipe=$7 FROM dubbing_jobs WHERE project_id=$1 AND source_version=$4 AND generation=$5 AND voice_id=$6 AND quality=$8 ORDER BY created_at DESC,id DESC LIMIT 1`, p.ID, owner, original, p.Version, p.Generation, voice, recipe, quality).Scan(&same)
 	if err != nil || !same {
 		return ErrConflict
 	}

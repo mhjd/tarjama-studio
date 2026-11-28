@@ -41,6 +41,7 @@ type DubbingJob = {
   estimate_scope?: "synthesis";
   prepared_passages?: number;
   total_passages?: number;
+  retry_available?: boolean;
 };
 const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const speedLabel = (value: number) => `${value.toLocaleString("fr-FR")}×`;
@@ -1619,10 +1620,32 @@ export function Editor({
                           </button>
                         </>
                       ) : (
-                        <p>
-                          Le doublage n’a pas abouti. La vidéo originale reste
-                          disponible.
-                        </p>
+                        <>
+                          <p>
+                            Le doublage n’a pas abouti. La vidéo originale reste
+                            disponible.
+                          </p>
+                          {job.retry_available && (
+                            <button
+                              disabled={busy}
+                              onClick={() =>
+                                void action(async () => {
+                                  await request(
+                                    `/api/projects/${p.id}/doublages/${job.id}/retry`,
+                                    "POST",
+                                  );
+                                  setDubbingJobs(
+                                    await request<DubbingJob[]>(
+                                      `/api/projects/${p.id}/doublages`,
+                                    ),
+                                  );
+                                })
+                              }
+                            >
+                              Réessayer le doublage
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   ))}

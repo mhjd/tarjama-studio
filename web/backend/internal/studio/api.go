@@ -137,6 +137,7 @@ func (a *API) Routes() http.Handler {
 	protected.HandleFunc("GET /api/projects/{id}/doublages", a.listDubbing)
 	protected.HandleFunc("GET /api/projects/{id}/doublages/{job}", a.downloadDubbing)
 	protected.HandleFunc("POST /api/projects/{id}/doublages/{job}/cancel", a.cancelDubbing)
+	protected.HandleFunc("POST /api/projects/{id}/doublages/{job}/retry", a.retryDubbing)
 	protected.HandleFunc("POST /api/projects/{id}/jobs/{job}/cancel", a.cancel)
 	protected.HandleFunc("POST /api/projects/{id}/jobs/{job}/retry", a.retry)
 	protected.HandleFunc("DELETE /api/projects/{id}", a.delete)
@@ -815,6 +816,19 @@ func (a *API) downloadDubbing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	servePrivate(w, r, storagePath(a.Config.Storage, r.PathValue("job")+".mp4"), exportFilename(p.Title+" - doublage français"))
+}
+
+func (a *API) retryDubbing(w http.ResponseWriter, r *http.Request) {
+	if !a.Config.dubbingAvailable() {
+		apiError(w, errors.New("Service de doublage indisponible"))
+		return
+	}
+	jobID, err := a.Store.RetryDubbing(r.Context(), who(r).User, r.PathValue("id"), r.PathValue("job"))
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	jsonOut(w, map[string]string{"job_id": jobID})
 }
 
 // cancelDubbing records intent; the isolated worker waits for remote terminal

@@ -1,20 +1,8 @@
+import { keepArabicDrafts, waitForReview } from "./review-helpers";
 import { test, expect, type Page } from "@playwright/test";
 async function login(page: Page, path = "/projets/fixture") {
   await page.goto(path);
   await page.getByRole("button", { name: "Compte test alice" }).click();
-}
-async function edit(page: Page) {
-  await expect(
-    page.getByRole("heading", {
-      name: "Relire arabe et français",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(page.locator(".segments")).toHaveAttribute("aria-busy", "false");
-  const modify = page
-    .getByRole("button", { name: "Modifier les textes", exact: true })
-    .first();
-  if (await modify.count()) await modify.click();
 }
 test("legacy deep links reload to the same workspace and support back/forward", async ({
   page,
@@ -49,11 +37,12 @@ test("legacy deep links reload to the same workspace and support back/forward", 
 test("browser back refuses to lose an unsaved constituent draft", async ({
   page,
 }) => {
+  await keepArabicDrafts(page);
   await login(page, "/projets");
   await page
     .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
     .click();
-  await edit(page);
+  await waitForReview(page);
   const field = page.getByRole("textbox", { name: "Arabe one", exact: true });
   await page.route("**/segments/one", (route) => route.abort());
   await field.fill("مسودة لا تضيع");

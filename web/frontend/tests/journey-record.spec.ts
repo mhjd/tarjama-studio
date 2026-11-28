@@ -70,16 +70,13 @@ for (const device of [
       );
       await expect(page.locator(".steps")).toHaveCount(0);
       await mark("01-page-unique");
-      const mod = page.getByRole("button", {
-        name: "Modifier les textes",
-        exact: true,
-      });
-      if (await mod.count()) await mod.first().click();
-      const french = page.getByRole("textbox", { name: /^Français / }).first();
-      await french.fill("Bienvenue dans cette conférence.");
-      await french.blur();
-      await expect(page.locator("small[role=status]")).toHaveText("Enregistré");
-      await mark("02-retouche");
+      const french = (await page
+        .locator(".review-french")
+        .first()
+        .textContent())!;
+      expect(french).toBeTruthy();
+      await expect(page.locator(".segments textarea")).toHaveCount(0);
+      await mark("02-relecture");
       const downloadSrt = page.waitForEvent("download");
       await page
         .getByRole("button", {
@@ -88,9 +85,9 @@ for (const device of [
         })
         .click();
       const srt = await downloadSrt;
-      expect(await readFile((await srt.path())!, "utf8")).toContain(
-        "Bienvenue dans cette conférence.",
-      );
+      expect(
+        (await readFile((await srt.path())!, "utf8")).replace(/\r?\n/g, " "),
+      ).toContain(french);
       await page
         .getByRole("combobox", { name: "Qualité", exact: true })
         .selectOption("high");

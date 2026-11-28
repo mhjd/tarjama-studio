@@ -18,42 +18,24 @@ test("legacy Arabic project translates on opening and remains one accessible pag
       exact: true,
     }),
   ).toBeVisible();
-  const modifiers = page.getByRole("button", {
-    name: "Modifier les textes",
-    exact: true,
-  });
-  await expect(modifiers.first()).toBeVisible();
-  await modifiers.first().click();
-  const field = page.getByRole("textbox", {
-    name: "Français one",
-    exact: true,
-  });
-  await field.fill("Ma correction française conservée.");
-  await page.getByRole("button", { name: "Terminer la modification" }).click();
-  await expect(
-    page.getByText("Ma correction française conservée.", { exact: false }),
-  ).toBeVisible();
+  const subtitles = page.locator(".segments article");
+  await expect(subtitles).toHaveCount(1);
+  const subtitle = subtitles.first();
+  await expect(subtitle.locator(".review-arabic")).not.toBeEmpty();
+  await expect(subtitle.locator(".review-french")).not.toBeEmpty();
+  await expect(subtitle.getByRole("button")).toHaveCount(1);
+  await expect(subtitle.getByRole("button")).toHaveText("00:00 — 00:04");
+  await expect(subtitle.getByRole("textbox")).toHaveCount(0);
+  const french = await subtitle.locator(".review-french").textContent();
   await page.reload();
-  await expect(
-    page.getByText(/Ma correction française conservée/),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Créer la vidéo", exact: true })
-    .click();
-  await expect(
-    page.getByRole("link", { name: "Télécharger la vidéo", exact: true }),
-  ).toBeVisible({ timeout: 30000 });
+  await expect(subtitle.locator(".review-french")).toHaveText(french!);
   await expect(page).toHaveURL(/\/projets\/fixture$/);
+  await expect(
+    page.getByRole("button", { name: "Créer la vidéo", exact: true }),
+  ).toBeEnabled();
   await expect(
     page.getByRole("checkbox", { name: "Ajouter une version doublée" }),
   ).toBeDisabled();
-  const download = await Promise.all([
-    page.waitForEvent("download"),
-    page
-      .getByRole("link", { name: "Télécharger la vidéo", exact: true })
-      .click(),
-  ]);
-  expect(download[0].suggestedFilename()).toMatch(/\.mp4$/);
 });
 
 test("three provisional voices are saved privately without enabling generation", async ({

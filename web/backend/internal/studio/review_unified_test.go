@@ -88,8 +88,14 @@ func TestUnifiedReviewUsesS1WithoutChangingSource(t *testing.T) {
 		Groups  []reviewGroup `json:"groups"`
 	}
 	json.Unmarshal(body, &got)
-	if code != 200 || len(got.Groups) != 1 || strings.Join(got.Groups[0].IDs, ",") != "one,two" || got.Groups[0].End != 4000 {
+	if code != 200 || got.Version != before.Version || len(got.Groups) != 1 {
 		t.Fatal(code, string(body))
+	}
+	group := got.Groups[0]
+	if strings.Join(group.IDs, ",") != "one,two" || group.Start != 0 ||
+		group.End != 4000 || group.French != "La température augmente." ||
+		group.Arabic != strings.TrimSpace(before.Segments[0].Arabic)+" "+strings.TrimSpace(before.Segments[1].Arabic) {
+		t.Fatalf("unexpected subtitle: %+v", group)
 	}
 	after, _ := s.Get(ctx, owner, p.ID)
 	a, _ := json.Marshal(before)

@@ -1,4 +1,5 @@
-import { openReviewFields } from "./review-helpers";
+import type { Project } from "../src/api";
+import { mockReviewSubtitles, waitForReview } from "./review-helpers";
 import { test, expect } from "@playwright/test";
 
 for (const width of [1440, 393, 412]) {
@@ -11,7 +12,8 @@ for (const width of [1440, 393, 412]) {
       await page.getByRole("button", { name: "Compte test alice" }).click();
       let restored = false;
       let automatic = false;
-      let lastProject: Record<string, unknown>;
+      let lastProject: Project;
+      await mockReviewSubtitles(page, () => lastProject);
       const mutations: string[] = [];
       page.on("request", (request) => {
         if (request.method() !== "GET")
@@ -124,10 +126,10 @@ for (const width of [1440, 393, 412]) {
         await expect(
           page.getByRole("region", { name: "Lecteur vidéo", exact: true }),
         ).toBeVisible();
-        await openReviewFields(page);
-        await expect(
-          page.getByRole("textbox", { name: /^Français / }).first(),
-        ).toHaveValue("Ma traduction conservée.");
+        await waitForReview(page);
+        await expect(page.locator(".review-french").first()).toHaveText(
+          "Ma traduction conservée.",
+        );
       }
       expect(mutations).toEqual([
         ...(step === "exporter"

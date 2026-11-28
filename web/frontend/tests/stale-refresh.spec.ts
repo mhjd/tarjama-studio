@@ -1,4 +1,4 @@
-import { openReviewFields } from "./review-helpers";
+import { waitForReview } from "./review-helpers";
 import { test, expect } from "@playwright/test";
 
 test("a delayed poll cannot undo an acknowledged save before advancing", async ({
@@ -10,7 +10,7 @@ test("a delayed poll cannot undo an acknowledged save before advancing", async (
   const fixture = await response.json();
   let project = {
     ...fixture.project,
-    stage: "review",
+    stage: "arabic",
     version: 100,
     translation_source: 1,
     confirmed_arabic: 1,
@@ -58,7 +58,7 @@ test("a delayed poll cannot undo an acknowledged save before advancing", async (
   await page
     .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
     .click();
-  await openReviewFields(page);
+  await waitForReview(page);
   const arabic = page.getByRole("textbox", { name: "Arabe one", exact: true });
   await expect(arabic).toBeVisible();
   holdNext = true;
@@ -71,6 +71,7 @@ test("a delayed poll cannot undo an acknowledged save before advancing", async (
   // Let the delivered fetch continuation reach React before the action.
   await page.waitForTimeout(100);
   await expect(arabic).toHaveValue("نص محفوظ جديد");
+  project = { ...project, stage: "review" };
   await page
     .getByRole("button", { name: "Créer la vidéo", exact: true })
     .click();

@@ -103,45 +103,27 @@ for (const viewport of [
   });
 }
 
-test("downloaded SRT groups short subtitles while review keeps separate edits", async ({
-  page,
-}) => {
+test("the French SRT and the review share one subtitle", async ({ page }) => {
   await page.goto("/projets");
   await page.getByRole("button", { name: "Compte test alice" }).click();
   await page.goto("/projets/fixture");
   await expect(
     page.getByRole("heading", { name: "Exporter la vidéo", exact: true }),
   ).toBeVisible();
-  await expect(page.locator(".segments")).toHaveAttribute("aria-busy", "false");
-  const modify = page.getByRole("button", {
-    name: "Modifier les textes",
-    exact: true,
-  });
-  if (await modify.count()) await modify.first().click();
-  const first = page.getByRole("textbox", {
-    name: "Français one",
-    exact: true,
-  });
-  await expect(first).toBeVisible();
-  await first.fill("Oui.");
-  await page
-    .getByRole("textbox", { name: "Français two", exact: true })
-    .fill("Bienvenue à tous.");
-  await page.getByRole("textbox", { name: "Français two", exact: true }).blur();
-  await expect(page).toHaveURL(/\/projets\/fixture$/);
+  const card = page.locator(".segments article");
+  await expect(card).toHaveCount(1);
+  await expect(card.getByRole("button")).toHaveText("00:00 — 00:04");
+  await expect(card.getByRole("textbox")).toHaveCount(0);
+  const french = (await card.locator(".review-french").textContent())!;
   const downloading = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Télécharger les sous-titres", exact: true })
     .click();
   const file = await downloading;
   expect(file.suggestedFilename()).toMatch(/_fr\.srt$/);
-  expect(await readFile((await file.path())!, "utf8")).toBe(
-    "1\r\n00:00:00,000 --> 00:00:04,000\r\nOui. Bienvenue à tous.\r\n\r\n",
-  );
-
-  await expect(first).toHaveValue("Oui.");
-  await expect(
-    page.getByRole("textbox", { name: "Français two", exact: true }),
-  ).toHaveValue("Bienvenue à tous.");
-  await expect(page.locator(".segment")).toHaveCount(1);
+  const contents = (await readFile((await file.path())!, "utf8")).trim();
+  const [index, timing, ...lines] = contents.split(/\r?\n/);
+  expect(index).toBe("1");
+  expect(timing).toBe("00:00:00,000 --> 00:00:04,000");
+  expect(lines.join(" ")).toBe(french);
 });

@@ -1,19 +1,11 @@
+import type { Project } from "../src/api";
+import {
+  keepArabicDrafts,
+  mockReviewSubtitles,
+  waitForReview,
+} from "./review-helpers";
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
-async function openGroupedFields(page: Page) {
-  await expect(
-    page.getByRole("heading", {
-      name: "Relire arabe et français",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(page.locator(".segments")).toBeVisible();
-  await expect(page.locator(".segments")).toHaveAttribute("aria-busy", "false");
-  const button = page
-    .getByRole("button", { name: "Modifier les textes", exact: true })
-    .first();
-  if (await button.count()) await button.click();
-}
 async function login(page: Page, user = "alice") {
   await page.goto("/");
   await page.getByRole("button", { name: `Compte test ${user}` }).click();
@@ -138,6 +130,8 @@ test("follow stays enabled on manual scroll, is explicit, and seeks the same sub
   page,
 }) => {
   await login(page);
+  let reviewProject: Project;
+  await mockReviewSubtitles(page, () => reviewProject);
   await page.route("**/api/projects/fixture", async (route) => {
     const response = await route.fetch();
     const data = await response.json();
@@ -158,12 +152,13 @@ test("follow stays enabled on manual scroll, is explicit, and seeks the same sub
         message: "Le service est temporairement limité ou indisponible.",
       },
     ];
+    reviewProject = data.project;
     await route.fulfill({ response, json: data });
   });
   await page
     .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
     .click();
-  await openGroupedFields(page);
+  await waitForReview(page);
   const follow = page.getByRole("button", {
     name: "Suivi activé",
     exact: true,
@@ -196,7 +191,7 @@ test("follow stays enabled on manual scroll, is explicit, and seeks the same sub
     page.getByRole("button", { name: "Suivi désactivé" }),
   ).toHaveAttribute("aria-pressed", "false");
 });
-test("private projects, unchanged blur, offline draft, IME flush, review and real export", async ({
+test("private projects and read-only subtitles with real export", async ({
   page,
   browser,
 }) => {
@@ -204,32 +199,15 @@ test("private projects, unchanged blur, offline draft, IME flush, review and rea
   await page
     .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
     .click();
-  await openGroupedFields(page);
-  const arabic = page.getByRole("textbox", { name: "Arabe one", exact: true });
-  await expect(arabic).toHaveValue("السلام عليكم");
-  let writes = 0;
-  page.on("request", (r) => {
-    if (r.method() === "PATCH" && r.url().includes("/segments/")) writes++;
-  });
-  await arabic.focus();
-  await page.getByRole("heading", { name: "Relire arabe et français" }).click();
-  await page.waitForTimeout(250);
-  expect(writes).toBe(0);
-  // Network failure preserves text; retry must not claim a successful save.
-  await page.route("**/segments/one", (route) => route.abort());
-  await arabic.fill("السلام عليكم جميعا");
-  await arabic.blur();
-  await expect(page.locator("small[role=status]")).toContainText("Échec");
-  await expect(arabic).toHaveValue("السلام عليكم جميعا");
-  await page.unroute("**/segments/one");
-  await page.getByRole("button", { name: "Réessayer", exact: true }).click();
-  await expect(page.locator("small[role=status]")).toContainText("Enregistré");
-  await page.reload();
-  await openGroupedFields(page);
+  await waitForReview(page);
   await expect(page).toHaveURL(/\/projets\/fixture$/);
-  await expect(
-    page.getByRole("textbox", { name: "Arabe one", exact: true }),
-  ).toHaveValue("السلام عليكم جميعا");
+  await expect(page.locator(".review-arabic").first()).toContainText(
+    "السلام عليكم",
+  );
+  await expect(page.locator(".review-french").first()).toContainText(
+    "Bienvenue à tous.",
+  );
+  await expect(page.locator(".segments textarea")).toHaveCount(0);
   // A second account cannot enumerate the project or fetch its media.
   const context = await browser.newContext();
   const other = await context.newPage();
@@ -240,21 +218,6 @@ test("private projects, unchanged blur, offline draft, IME flush, review and rea
   const response = await other.request.get("/api/projects/fixture/media");
   expect(response.status()).toBe(404);
   await context.close();
-  const text = page.getByRole("textbox", { name: "Arabe one", exact: true });
-  await text.focus();
-  await text.dispatchEvent("compositionstart");
-  await text.fill("السلام عليكم ورحمة الله");
-  await text.dispatchEvent("compositionend", { data: "الله" });
-  await text.blur();
-  await expect(
-    page.getByRole("textbox", { name: "Français one", exact: true }),
-  ).toBeVisible({ timeout: 30000 });
-  await expect(
-    page.getByRole("textbox", { name: "Arabe one", exact: true }),
-  ).toHaveValue("السلام عليكم ورحمة الله");
-  await page
-    .getByRole("textbox", { name: "Français one", exact: true })
-    .fill("Bonjour à toutes et à tous.");
   await expect(
     page.getByRole("button", {
       name: "Télécharger les sous-titres",
@@ -268,7 +231,6 @@ test("private projects, unchanged blur, offline draft, IME flush, review and rea
   const srt = await subtitleDownload;
   expect(srt.suggestedFilename()).toMatch(/_fr\.srt$/);
   const srtText = await readFile((await srt.path())!, "utf8");
-  expect(srtText).toContain("Bonjour à toutes et à tous.");
   expect(srtText).toContain("00:00:00,000 --> 00:00:04,000");
   expect(srtText).toContain("Bienvenue à tous.");
   expect(srtText.match(/ --> /g)).toHaveLength(1);
@@ -290,45 +252,6 @@ test("private projects, unchanged blur, offline draft, IME flush, review and rea
   expect(download.status()).toBe(200);
   expect(download.headers()["content-type"]).toContain("video/mp4");
   expect((await download.body()).length).toBeGreaterThan(1000);
-  // Correcting an already rendered project invalidates that render without losing it.
-  const originalExport = await link.getAttribute("href");
-  await openGroupedFields(page);
-  const revisedFrench = page.getByRole("textbox", {
-    name: "Français one",
-    exact: true,
-  });
-  await revisedFrench.fill(
-    "Bonjour, voici la traduction corrigée après export.",
-  );
-  await revisedFrench.blur();
-  await expect(
-    page.getByRole("button", { name: "Créer la vidéo", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Télécharger la vidéo" }),
-  ).toHaveCount(0);
-  expect((await page.request.get(originalExport!)).status()).toBe(200);
-
-  await page.getByRole("button", { name: "Créer la vidéo" }).click();
-  await expect(link).toBeVisible({ timeout: 30000 });
-  expect(await link.getAttribute("href")).not.toBe(originalExport);
-  await openGroupedFields(page);
-  const revisedArabic = page.getByRole("textbox", {
-    name: "Arabe one",
-    exact: true,
-  });
-  await revisedArabic.fill("السلام عليكم ورحمة الله وبركاته");
-  await revisedArabic.blur();
-  await expect(
-    page.getByRole("heading", {
-      name: "Relire arabe et français",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(page).toHaveURL(/\/projets\/fixture$/);
-  await expect(
-    page.getByRole("textbox", { name: "Français one", exact: true }),
-  ).toHaveValue("Bonjour, voici la traduction corrigée après export.");
   await page.getByText("Retraduire avec l’IA", { exact: true }).click();
   const confirmation = page.getByRole("checkbox", {
     name: "Je confirme le remplacement de la traduction française.",
@@ -337,9 +260,7 @@ test("private projects, unchanged blur, offline draft, IME flush, review and rea
   await confirmation.last().check();
   await expect(confirmation.first()).toBeChecked();
   const state = await (await page.request.get("/api/projects/fixture")).json();
-  expect(state.project.segments[0].french).toBe(
-    "Bonjour, voici la traduction corrigée après export.",
-  );
+  expect(state.project.segments[0].french).toBe("Bienvenue à tous.");
   await page.screenshot({
     path: "test-results/mobile-review.png",
     fullPage: true,
@@ -354,17 +275,19 @@ test("two tabs conflict keeps the second draft and blocks advancing", async ({
   page,
   context,
 }) => {
+  await keepArabicDrafts(page);
   await login(page);
   await page
     .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
     .click();
-  await openGroupedFields(page);
+  await waitForReview(page);
   const second = await context.newPage();
+  await keepArabicDrafts(second);
   await second.goto("/");
   await second
     .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
     .click();
-  await openGroupedFields(second);
+  await waitForReview(second);
   const a = page.getByRole("textbox", { name: "Arabe one", exact: true }),
     b = second.getByRole("textbox", { name: "Arabe one", exact: true });
   await b.fill("مسودة النافذة الثانية");
@@ -392,20 +315,21 @@ test("file import is a first class creation path and real media converges to Ara
   await expect(
     page.getByRole("heading", { name: "Relire arabe et français" }),
   ).toBeVisible({ timeout: 30000 });
-  await expect(page.getByRole("textbox", { name: /Arabe/ })).toHaveValue(
+  await expect(page.locator(".review-arabic").first()).toHaveText(
     "السلام عليكم",
   );
-  await expect(page.getByRole("textbox", { name: /Français/ })).toBeVisible();
+  await expect(page.locator(".review-french").first()).toBeVisible();
 });
 
 test("blur saves only that field and never overwrites characters typed during a slow response", async ({
   page,
 }) => {
+  await keepArabicDrafts(page);
   await login(page);
   await page
     .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
     .click();
-  await openGroupedFields(page);
+  await waitForReview(page);
   const a = page.getByRole("textbox", { name: "Arabe one", exact: true }),
     b = page.getByRole("textbox", { name: "Arabe two", exact: true });
   let release: () => void = () => {};
@@ -434,41 +358,6 @@ test("blur saves only that field and never overwrites characters typed during a 
   expect(secondWrites).toBe(1);
 });
 
-test("step waits for compositionend when clicked while Arabic composition is active", async ({
-  page,
-}) => {
-  await login(page);
-  await page
-    .getByRole("button", { name: /^Ouvrir le projet Vidéo importée/ })
-    .click();
-  const field = page.getByRole("textbox", { name: /Arabe/ });
-  await field.focus();
-  await field.dispatchEvent("compositionstart");
-  await field.fill("كلمات أثناء الكتابة");
-  let advanced = false;
-  page.on("request", (r) => {
-    if (r.url().endsWith("/advance")) advanced = true;
-  });
-  await page
-    .getByRole("button", { name: "Créer la vidéo", exact: true })
-    .last()
-    .evaluate((button: HTMLButtonElement) => button.click());
-  await page.waitForTimeout(100);
-  expect(advanced).toBe(false);
-  await field.evaluate((el: HTMLTextAreaElement) => {
-    el.value = "كلمات عربية مكتملة";
-    el.dispatchEvent(
-      new CompositionEvent("compositionend", { bubbles: true, data: "مكتملة" }),
-    );
-  });
-  await expect(page.getByRole("textbox", { name: /Français/ })).toBeVisible({
-    timeout: 30000,
-  });
-  await expect(page.getByRole("textbox", { name: /Arabe/ })).toHaveValue(
-    "كلمات عربية مكتملة",
-  );
-});
-
 test("audio keeps playing while editing without stealing focus", async ({
   page,
 }) => {
@@ -476,7 +365,10 @@ test("audio keeps playing while editing without stealing focus", async ({
   await page
     .getByRole("button", { name: /^Ouvrir le projet Vidéo importée/ })
     .click();
-  const field = page.getByRole("textbox", { name: /Français/ });
+  const field = page.getByRole("textbox", {
+    name: "Titre du projet",
+    exact: true,
+  });
   await expect(field).toBeVisible();
   await page.getByRole("button", { name: "Lecture", exact: true }).click();
   await field.focus();
@@ -498,11 +390,12 @@ test("desktop playback shortcuts preserve text, range and button keyboard behavi
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 932 });
+  await keepArabicDrafts(page);
   await login(page);
   await page
     .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
     .click();
-  await openGroupedFields(page);
+  await waitForReview(page);
   const video = page.locator("video");
   await expect
     .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState))
@@ -586,7 +479,7 @@ test("source link copies the exact URL and reports clipboard refusal", async ({
   await page
     .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
     .click();
-  await openGroupedFields(page);
+  await waitForReview(page);
   const copy = page.getByRole("button", { name: "Copier le lien YouTube" });
   await expect(copy).toContainText(source);
   await copy.click();
@@ -788,6 +681,8 @@ for (const uploaded of [true, false]) {
     page,
   }) => {
     await login(page);
+    let reviewProject: Project;
+    await mockReviewSubtitles(page, () => reviewProject);
     await page.route("**/api/projects/fixture", async (route) => {
       const response = await route.fetch();
       const data = await response.json();
@@ -813,6 +708,7 @@ for (const uploaded of [true, false]) {
           message: "",
         },
       ];
+      reviewProject = data.project;
       await route.fulfill({ response, json: data });
     });
     await page.goto("/projets/fixture/exporter");
@@ -851,10 +747,10 @@ for (const uploaded of [true, false]) {
     await expect(
       page.getByRole("button", { name: "Télécharger les sous-titres" }),
     ).toBeEnabled();
-    await openGroupedFields(page);
-    await expect(
-      page.getByRole("textbox", { name: "Français one", exact: true }),
-    ).toHaveValue("Ma traduction conservée");
+    await waitForReview(page);
+    await expect(page.locator(".review-french").first()).toHaveText(
+      "Ma traduction conservée",
+    );
     await page.unrouteAll({ behavior: "wait" });
   });
 }

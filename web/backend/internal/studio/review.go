@@ -10,12 +10,15 @@ import (
 )
 
 type reviewGroup struct {
-	IDs   []string `json:"ids"`
-	Start int64    `json:"start_ms"`
-	End   int64    `json:"end_ms"`
+	IDs    []string `json:"ids"`
+	Start  int64    `json:"start_ms"`
+	End    int64    `json:"end_ms"`
+	Arabic string   `json:"arabic"`
+	French string   `json:"french"`
 }
 
-// S1 partitions are a view only. No segment ID, text or timestamp is rewritten.
+// The bilingual review uses the complete subtitles prepared for French export.
+// The source segments remain available for alignment and ongoing jobs.
 func (a *API) reviewGroups(w http.ResponseWriter, r *http.Request) {
 	p, err := a.Store.Get(r.Context(), who(r).User, r.PathValue("id"))
 	if err != nil {
@@ -44,15 +47,24 @@ func (a *API) reviewGroups(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, cue := range cues {
-			ids := []string{}
-			for _, s := range p.Segments[cue.First : cue.Last+1] {
+			segments := p.Segments[cue.First : cue.Last+1]
+			ids := make([]string, 0, len(segments))
+			arabic := make([]string, 0, len(segments))
+			for _, s := range segments {
 				ids = append(ids, s.ID)
+				arabic = append(arabic, strings.TrimSpace(s.Arabic))
 			}
-			groups = append(groups, reviewGroup{ids, cue.Start, cue.End})
+			groups = append(groups, reviewGroup{
+				IDs: ids, Start: cue.Start, End: cue.End,
+				Arabic: strings.Join(arabic, " "), French: cue.Text,
+			})
 		}
 	} else {
 		for _, s := range p.Segments {
-			groups = append(groups, reviewGroup{[]string{s.ID}, s.Start, s.End})
+			groups = append(groups, reviewGroup{
+				IDs: []string{s.ID}, Start: s.Start, End: s.End,
+				Arabic: s.Arabic, French: s.French,
+			})
 		}
 	}
 	jsonOut(w, map[string]any{"version": p.Version, "groups": groups})

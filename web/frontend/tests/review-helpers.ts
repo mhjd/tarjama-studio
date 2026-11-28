@@ -1,11 +1,45 @@
 import { expect, type Page } from "@playwright/test";
+import type { Project } from "../src/api";
 
-// Grouping is a read view. Open the original fields before testing saves/IME.
-export async function openReviewFields(page: Page) {
+export async function waitForReview(page: Page) {
   await expect(page.locator(".segments")).toBeVisible();
   await expect(page.locator(".segments")).toHaveAttribute("aria-busy", "false");
-  const edit = page
-    .getByRole("button", { name: "Modifier les textes", exact: true })
-    .first();
-  if (await edit.count()) await edit.click();
+}
+
+// Exercise Arabic draft behavior in the editable stage before bilingual review.
+export async function keepArabicDrafts(page: Page) {
+  await page.route(
+    /\/api\/projects\/fixture(?:\/segments\/[^/?]+)?$/,
+    async (route) => {
+      const method = route.request().method();
+      if (method !== "GET" && method !== "PATCH") return route.fallback();
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      const data = await response.json();
+      const project = data.project ?? data;
+      project.stage = "arabic";
+      // The synthetic fixture has already started the automatic translation.
+      project.translation_source ||= project.arabic_version;
+      await route.fulfill({ response, json: data });
+    },
+  );
+}
+
+// When a test replaces the project API data, replace that project's review too.
+export async function mockReviewSubtitles(page: Page, snapshot: () => Project) {
+  await page.route("**/api/projects/fixture/review-groups", async (route) => {
+    const { version, segments } = snapshot();
+    await route.fulfill({
+      json: {
+        version,
+        groups: segments.map(({ id, start_ms, end_ms, arabic, french }) => ({
+          ids: [id],
+          start_ms,
+          end_ms,
+          arabic,
+          french,
+        })),
+      },
+    });
+  });
 }

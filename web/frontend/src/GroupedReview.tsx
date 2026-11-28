@@ -1,157 +1,118 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { request, time, type Project, type Segment, type Field } from "./api";
-import type { Drafts } from "./drafts";
+import { useEffect, useState, type ReactNode } from "react";
+import { request, time, type Field, type Project, type Segment } from "./api";
 
-type Group = { ids: string[]; start_ms: number; end_ms: number };
+type Subtitle = {
+  ids: string[];
+  start_ms: number;
+  end_ms: number;
+  arabic: string;
+  french: string;
+};
+
+type Review = {
+  id: string;
+  version: number;
+  groups: Subtitle[];
+  error?: boolean;
+};
 
 export function GroupedReview({
   project,
-  drafts,
   active,
   french,
-  focused,
   seek,
   field,
-  flush,
 }: {
   project: Project;
-  drafts: Drafts;
   active?: string;
   french: boolean;
-  focused: boolean;
   seek: (ms: number) => void;
   field: (s: Segment, f: Field) => ReactNode;
-  flush: () => Promise<void>;
 }) {
-  const [loading, setLoading] = useState(true);
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [error, setError] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-  const hold = useRef(false);
-  hold.current = focused || drafts.dirty || editing !== null;
+  const { id, stage, version } = project;
+  const [review, setReview] = useState<Review>();
+
   useEffect(() => {
-    if (focused || drafts.dirty || editing) return;
+    if (!french) return;
     let cancelled = false;
-    setLoading(true);
-    void request<{ version: number; groups: Group[] }>(
-      `/api/projects/${project.id}/review-groups`,
+    void request<{ version: number; groups: Subtitle[] }>(
+      `/api/projects/${id}/review-groups`,
     )
       .then((result) => {
-        if (
-          !cancelled &&
-          !hold.current &&
-          result.version === drafts.project.version
-        ) {
-          setGroups(result.groups);
-          setError("");
-        }
+        if (!cancelled) setReview({ id, ...result });
       })
       .catch(() => {
-        if (!cancelled)
-          setError(
-            "Le regroupement est indisponible. Les textes restent accessibles séparément.",
-          );
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setReview({ id, version, groups: [], error: true });
       });
     return () => {
       cancelled = true;
     };
-  }, [project.id, project.version, focused, editing]);
-  const byID = new Map(project.segments.map((s) => [s.id, s]));
-  const covered = groups.flatMap((g) => g.ids);
-  const valid =
-    covered.length === project.segments.length &&
-    covered.every((id, i) => id === project.segments[i].id);
-  const shown = valid
-    ? groups
-    : project.segments.map((s) => ({
-        ids: [s.id],
-        start_ms: s.start_ms,
-        end_ms: s.end_ms,
-      }));
-  return (
-    <div className="segments" aria-busy={loading}>
-      {french && loading && groups.length === 0 && (
-        <p role="status">Préparation de la relecture…</p>
-      )}
-      {error && <p role="status">{error}</p>}
-      {(!french || !loading || groups.length > 0) &&
-        shown.map((g) => {
-          const rows = g.ids.map((id) => byID.get(id)!);
-          const key = g.ids.join(":");
-          const open = editing === key || rows.length === 1;
-          return (
-            <article
-              key={key}
-              className={`segment ${g.ids.includes(active || "") ? "active" : ""}`}
+  }, [id, version, french]);
+
+  if (!french) {
+    return (
+      <div className="segments" aria-busy={false}>
+        {project.segments.map((segment) => (
+          <article
+            key={segment.id}
+            className={`segment ${segment.id === active ? "active" : ""}`}
+          >
+            <span
+              className={`group-anchor ${segment.id === active ? "active" : ""}`}
+              id={`segment-${segment.id}`}
+            />
+            <button
+              className="timestamp"
+              onClick={() => seek(segment.start_ms)}
             >
-              {g.ids.map((id) => (
-                <span
-                  key={id}
-                  id={`segment-${id}`}
-                  className={`group-anchor ${id === active ? "active" : ""}`}
-                />
-              ))}
-              <button className="timestamp" onClick={() => seek(g.start_ms)}>
-                {time(g.start_ms)} — {time(g.end_ms)}
-              </button>
-              {open ? (
-                <>
-                  {rows.map((s) => (
-                    <div
-                      key={s.id}
-                      className={french ? "fields bilingual" : "fields"}
-                    >
-                      {rows.length > 1 && (
-                        <button
-                          className="timestamp"
-                          onClick={() => seek(s.start_ms)}
-                        >
-                          {time(s.start_ms)} — {time(s.end_ms)}
-                        </button>
-                      )}
-                      {project.stage === "translating" ? (
-                        <p className="readonly-arabic" lang="ar" dir="rtl">
-                          {s.arabic}
-                        </p>
-                      ) : (
-                        field(s, "arabic")
-                      )}
-                      {french && field(s, "french")}
-                    </div>
-                  ))}
-                  {rows.length > 1 && (
-                    <button
-                      onClick={() =>
-                        void flush()
-                          .then(() => setEditing(null))
-                          .catch(() => {})
-                      }
-                    >
-                      Terminer la modification
-                    </button>
-                  )}
-                </>
+              {time(segment.start_ms)} — {time(segment.end_ms)}
+            </button>
+            <div className="fields">
+              {stage === "translating" ? (
+                <p className="readonly-arabic" lang="ar" dir="rtl">
+                  {segment.arabic}
+                </p>
               ) : (
-                <>
-                  <p className="review-arabic" lang="ar" dir="rtl">
-                    {rows.map((s) => drafts.value(s, "arabic")).join(" ")}
-                  </p>
-                  {french && (
-                    <p className="review-french" lang="fr">
-                      {rows.map((s) => drafts.value(s, "french")).join(" ")}
-                    </p>
-                  )}
-                  <button onClick={() => setEditing(key)}>
-                    Modifier les textes
-                  </button>
-                </>
+                field(segment, "arabic")
               )}
-            </article>
-          );
-        })}
+            </div>
+          </article>
+        ))}
+      </div>
+    );
+  }
+
+  const current =
+    review?.id === id && review.version === version ? review : undefined;
+  return (
+    <div className="segments" aria-busy={!current}>
+      {!current && <p role="status">Préparation de la relecture…</p>}
+      {current?.error && (
+        <p role="status">Les sous-titres n’ont pas pu être préparés.</p>
+      )}
+      {current?.groups.map((subtitle) => (
+        <article
+          key={subtitle.ids[0]}
+          className={`segment ${subtitle.ids.includes(active || "") ? "active" : ""}`}
+        >
+          {subtitle.ids.map((id) => (
+            <span
+              key={id}
+              id={`segment-${id}`}
+              className={`group-anchor ${id === active ? "active" : ""}`}
+            />
+          ))}
+          <button className="timestamp" onClick={() => seek(subtitle.start_ms)}>
+            {time(subtitle.start_ms)} — {time(subtitle.end_ms)}
+          </button>
+          <p className="review-arabic" lang="ar" dir="rtl">
+            {subtitle.arabic}
+          </p>
+          <p className="review-french" lang="fr">
+            {subtitle.french}
+          </p>
+        </article>
+      ))}
     </div>
   );
 }

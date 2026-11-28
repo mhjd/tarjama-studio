@@ -1,4 +1,4 @@
-import { openReviewFields } from "./review-helpers";
+import { keepArabicDrafts, waitForReview } from "./review-helpers";
 import { test, expect } from "@playwright/test";
 
 for (const width of [393, 1440]) {
@@ -86,9 +86,10 @@ for (const width of [393, 1440]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
+    await keepArabicDrafts(page);
     await page.goto("/projets/fixture/corriger");
     await page.getByRole("button", { name: "Compte test alice" }).click();
-    await openReviewFields(page);
+    await waitForReview(page);
     const field = page.getByRole("textbox", { name: "Arabe one", exact: true });
     await field.fill("نص محفوظ قبل إلغاء الحذف");
     let deletes = 0;
@@ -96,7 +97,7 @@ for (const width of [393, 1440]) {
       if (route.request().method() === "DELETE") {
         deletes++;
         await route.fulfill({ status: 503, body: "Échec de test" });
-      } else await route.continue();
+      } else await route.fallback();
     });
     const actions = page.getByRole("button", {
       name: "Actions du projet",

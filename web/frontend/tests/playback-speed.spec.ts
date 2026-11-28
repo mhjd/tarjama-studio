@@ -1,4 +1,4 @@
-import { openReviewFields } from "./review-helpers";
+import { waitForReview } from "./review-helpers";
 import { test, expect } from "@playwright/test";
 
 for (const width of [320, 393, 412, 1440]) {
@@ -93,8 +93,10 @@ for (const width of [320, 393, 412, 1440]) {
     await expect(speed).toHaveValue("2");
     for (let i = 0; i < 8; i++) await page.keyboard.press("Shift+ArrowDown");
     await expect(speed).toHaveValue("0.5");
-    await openReviewFields(page);
-    await page.getByRole("textbox", { name: "Arabe one", exact: true }).focus();
+    await waitForReview(page);
+    await page
+      .getByRole("textbox", { name: "Titre du projet", exact: true })
+      .focus();
     await page.keyboard.press("Shift+ArrowUp");
     await expect(video).toHaveJSProperty("playbackRate", 0.5);
     await context.close();

@@ -1358,13 +1358,10 @@ export function Editor({
             )}
           <GroupedReview
             project={p}
-            drafts={d}
             active={active}
             french={french}
-            focused={focused}
             seek={(ms) => seekTo(ms / 1000)}
             field={field}
-            flush={flush}
           />
         </>
       )}

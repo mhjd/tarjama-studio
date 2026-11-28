@@ -1,4 +1,4 @@
-import { openReviewFields } from "./review-helpers";
+import { keepArabicDrafts, waitForReview } from "./review-helpers";
 import { test, expect } from "@playwright/test";
 
 for (const width of [393, 1440]) {
@@ -141,9 +141,10 @@ for (const mode of ["401", "redirect"]) {
   test(`expired session ${mode} stops polling and preserves unsaved text`, async ({
     page,
   }) => {
+    await keepArabicDrafts(page);
     await page.goto("/projets/fixture/corriger");
     await page.getByRole("button", { name: "Compte test alice" }).click();
-    await openReviewFields(page);
+    await waitForReview(page);
     const field = page.getByRole("textbox", { name: "Arabe one", exact: true });
     await field.fill("نص لم يحفظ بعد");
     let requests = 0;

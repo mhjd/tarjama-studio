@@ -14,9 +14,7 @@ for (const size of [
       page.getByRole("heading", { name: "Exporter la vidéo", exact: true }),
     ).toBeVisible();
     await expect(page.locator(".steps")).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Modifier les textes" }).first(),
-    ).toBeVisible();
+    await expect(page.locator(".review-french").first()).toBeVisible();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

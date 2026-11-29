@@ -10,7 +10,7 @@ for (const [name, viewport] of [
     test.use({ viewport });
     test("personalization saves, survives navigation, and resets each field", async ({
       page,
-    }) => {
+    }, testInfo) => {
       await page.goto("/projets");
       await page.getByRole("button", { name: "Compte test alice" }).click();
       await page.getByRole("button", { name: "Compte", exact: true }).click();
@@ -35,7 +35,7 @@ for (const [name, viewport] of [
       await expect(page.getByRole("status")).toHaveText("Enregistré");
       await page.waitForTimeout(900);
       await page.screenshot({
-        path: `../review/personalization/${name}-instructions.png`,
+        path: testInfo.outputPath(`${name}-instructions.png`),
         fullPage: true,
       });
       await page.reload();

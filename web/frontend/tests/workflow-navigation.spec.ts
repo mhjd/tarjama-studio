@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { Job, Project } from "../src/api";
+import { mockReviewSubtitles } from "./review-helpers";
 
 // Deliberately hold the provider response: the ordinary fixture translates too
 // quickly to exercise navigation, failures and cancellation during this window.
@@ -38,25 +39,33 @@ async function workflow(page: Page, initialStage = "arabic") {
       json: { project, jobs: project.stage === "translating" ? [job] : [] },
     }),
   );
-  await page.route("**/api/projects/fixture/segments/*", async (route) => {
-    if (rejectSave) return route.abort();
-    const body = route.request().postDataJSON();
-    const segment = project.segments.find((s) =>
-      route.request().url().endsWith(`/${s.id}`),
-    )!;
-    writes.push(`save:${body.field}`);
-    if (body.field === "arabic") {
-      segment.arabic = body.text;
-      project.arabic_version++;
-      project.stage = project.translation_source > 0 ? "review" : "arabic";
-    } else {
-      segment.french = body.text;
-      if (project.stage === "ready") project.stage = "review";
-    }
-    segment.version++;
-    project.version++;
-    await route.fulfill({ json: project });
-  });
+  await mockReviewSubtitles(page, () => project);
+  await page.route(
+    /\/api\/projects\/fixture\/(segments|review-groups)\/[^/]+$/,
+    async (route) => {
+      if (rejectSave) return route.abort();
+      const body = route.request().postDataJSON();
+      const segment = project.segments.find((s) =>
+        route.request().url().endsWith(`/${s.id}`),
+      )!;
+      if ((body.versions?.[0] ?? body.version) !== segment.version)
+        return route.fulfill({ status: 409, body: "Version obsolète" });
+      writes.push(`save:${body.field}`);
+      if (body.field === "arabic") {
+        segment.arabic = body.text;
+        project.arabic_version++;
+        project.stage = project.translation_source > 0 ? "review" : "arabic";
+      } else {
+        segment.french = body.text;
+        if (project.stage === "ready") project.stage = "review";
+      }
+      if (route.request().url().includes("/review-groups/"))
+        segment.review_boundary = true;
+      segment.version++;
+      project.version++;
+      await route.fulfill({ json: project });
+    },
+  );
   await page.route("**/api/projects/fixture/prepare-review", async (route) => {
     writes.push("prepare-review");
     project.stage = "translating";

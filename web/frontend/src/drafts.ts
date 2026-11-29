@@ -54,6 +54,12 @@ export class Drafts {
     if (!d) {
       const base = (cue ?? segment)[field];
       if (text === base) return;
+      // An acknowledgement can arrive before React replaces the old DOM and
+      // cue props. A navigation or structural action may capture it again.
+      // Skip an exact saved value without rebasing a different local draft.
+      const saved = this.project.segments.find((row) => row.id === id);
+      if (saved && (!cue || saved.review_boundary) && text === saved[field])
+        return;
       const group = cue && {
         ids: cue.ids,
         versions: cue.versions,

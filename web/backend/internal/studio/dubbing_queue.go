@@ -19,6 +19,7 @@ type DubbingWork struct {
 	Paragraphs                                          []DubbingParagraph
 	Ordinal                                             int
 	Phase                                               string
+	StartedAt                                           *time.Time
 	RecoveryOrdinal                                     int
 	RecoveryPhase, RecoveryToken                        string
 	MemoryRetryTokens                                   map[recoveryUnit]string
@@ -55,7 +56,7 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 	}
 	var input, currentIdentity []byte
 	var currentMedia, currentSHA string
-	err = tx.QueryRow(ctx, `SELECT d.id,d.owner_id,d.project_id,d.source_version,d.generation,d.voice_id,d.quality,d.recipe,d.input,COALESCE(p.document->>'media',''),COALESCE(p.document->>'source_sha256',''),COALESCE(p.document->'media_identity','null'::jsonb) FROM dubbing_jobs d JOIN projects p ON p.id=d.project_id JOIN jobs original ON original.id=d.original_job WHERE ((d.state='queued' AND d.next_attempt_at<=now() AND NOT EXISTS(SELECT 1 FROM dubbing_memory_waits mw WHERE mw.job_id=d.id)) OR (d.state='running' AND d.lease_until<now())) AND original.state='succeeded' AND NOT EXISTS(SELECT 1 FROM dubbing_jobs active WHERE active.state='running' AND active.lease_until>now()) ORDER BY d.updated_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&work.ID, &work.Owner, &work.ProjectID, &work.Version, &work.Generation, &work.Voice, &work.Quality, &work.Recipe, &input, &currentMedia, &currentSHA, &currentIdentity)
+	err = tx.QueryRow(ctx, `SELECT d.id,d.owner_id,d.project_id,d.source_version,d.generation,d.voice_id,d.quality,d.recipe,d.input,COALESCE(p.document->>'media',''),COALESCE(p.document->>'source_sha256',''),COALESCE(p.document->'media_identity','null'::jsonb),d.started_at FROM dubbing_jobs d JOIN projects p ON p.id=d.project_id JOIN jobs original ON original.id=d.original_job WHERE ((d.state='queued' AND d.next_attempt_at<=now() AND NOT EXISTS(SELECT 1 FROM dubbing_memory_waits mw WHERE mw.job_id=d.id)) OR (d.state='running' AND d.lease_until<now())) AND (d.started_at IS NULL OR d.started_at > now()-interval '24 hours') AND original.state='succeeded' AND NOT EXISTS(SELECT 1 FROM dubbing_jobs active WHERE active.state='running' AND active.lease_until>now()) ORDER BY d.updated_at,d.created_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED`).Scan(&work.ID, &work.Owner, &work.ProjectID, &work.Version, &work.Generation, &work.Voice, &work.Quality, &work.Recipe, &input, &currentMedia, &currentSHA, &currentIdentity, &work.StartedAt)
 	if err != nil {
 		return work, err
 	}
@@ -158,14 +159,14 @@ func (s *Store) ClaimDubbing(ctx context.Context) (DubbingWork, error) {
 		return work, err
 	}
 	work.Lease = id()
-	_, err = tx.Exec(ctx, "UPDATE dubbing_jobs SET state='running',lease=$2,lease_until=now()+interval '2 minutes',message='',updated_at=now() WHERE id=$1", work.ID, work.Lease)
+	_, err = tx.Exec(ctx, "UPDATE dubbing_jobs SET state='running',lease=$2,lease_until=LEAST(now()+interval '2 minutes',started_at+interval '24 hours'),message='',updated_at=now() WHERE id=$1", work.ID, work.Lease)
 	if err != nil {
 		return work, err
 	}
 	return work, tx.Commit(ctx)
 }
 func (s *Store) HeartbeatDubbing(ctx context.Context, w DubbingWork) bool {
-	tag, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs d SET lease_until=now()+interval '2 minutes' FROM projects p WHERE d.id=$1 AND d.lease=$2 AND d.state='running' AND d.lease_until>now() AND p.id=d.project_id AND d.source_version=(p.document->>'version')::bigint AND d.generation=(p.document->>'generation')::bigint`, w.ID, w.Lease)
+	tag, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs d SET lease_until=LEAST(now()+interval '2 minutes',d.started_at+interval '24 hours') FROM projects p WHERE d.id=$1 AND d.lease=$2 AND d.state='running' AND d.lease_until>now() AND p.id=d.project_id AND d.source_version=(p.document->>'version')::bigint AND d.generation=(p.document->>'generation')::bigint`, w.ID, w.Lease)
 	return err == nil && tag.RowsAffected() == 1
 }
 func (s *Store) RecordDubbingUnit(ctx context.Context, w DubbingWork, c DubbingCheckpoint, elapsed time.Duration) error {

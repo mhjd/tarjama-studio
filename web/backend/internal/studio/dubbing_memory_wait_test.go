@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 type admissionWaitExecutor struct{}
@@ -80,6 +81,9 @@ func testDubbingMemoryWaitPostgres(t *testing.T, reason string) {
 	if err = s.DB.QueryRow(ctx, `SELECT md5(string_agg(phase||checkpoint::text,',' ORDER BY phase)) FROM dubbing_units WHERE job_id=$1`, job).Scan(&checkpointHash); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET created_at=now()-interval '48 hours' WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
 	worker := &DubbingWorker{Store: s, Executor: admissionWaitExecutor{}}
 	if worked, err := worker.Once(ctx); err != nil || !worked {
 		t.Fatalf("worker admission: %v %v", worked, err)
@@ -87,6 +91,12 @@ func testDubbingMemoryWaitPostgres(t *testing.T, reason string) {
 	if _, err = s.ClaimDubbing(ctx); err == nil {
 		t.Fatal("503 backoff ignored")
 	}
+	var queueState string
+	var queuedWithoutStarting bool
+	if err = s.DB.QueryRow(ctx, `SELECT state,started_at IS NULL FROM dubbing_jobs WHERE id=$1`, job).Scan(&queueState, &queuedWithoutStarting); err != nil || queueState != "queued" || !queuedWithoutStarting {
+		t.Fatalf("initial wait consumed the deadline: %s %t %v", queueState, queuedWithoutStarting, err)
+	}
+
 	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET next_attempt_at=now()-interval '1 second' WHERE id=$1`, job); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +292,7 @@ func testDubbingMemoryWaitPostgres(t *testing.T, reason string) {
 	if err = s.deferDubbingAdmission(ctx, again); !errors.Is(err, ErrConflict) {
 		t.Fatalf("cancel overridden: %v", err)
 	}
-	// In this synthetic fixture, reset the job only to exercise the retry cap.
+	// Reset the synthetic fixture to test another stop and the deadline.
 	_, err = s.DB.Exec(ctx, `DELETE FROM dubbing_memory_waits WHERE job_id=$1`, work.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +303,7 @@ func testDubbingMemoryWaitPostgres(t *testing.T, reason string) {
 	}
 	for n := 2; n <= 2; n++ {
 		token := id()
-		_, err = s.DB.Exec(ctx, `INSERT INTO dubbing_memory_retries(job_id,ordinal,phase,attempt,retry_token,old_key,remote_id,pin_id,reason) VALUES($1,1,'synthesize',$2,$3,'old',$4,$5,'memory_below_threshold')`, work.ID, n, token, id(), newPin)
+		_, err = s.DB.Exec(ctx, `INSERT INTO dubbing_memory_retries(job_id,ordinal,phase,attempt,retry_token,old_key,remote_id,pin_id,reason) VALUES($1,1,'synthesize',$2,$3,'dub-'||repeat('a',64),$4,$5,'memory_below_threshold')`, work.ID, n, token, id(), newPin)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -321,8 +331,48 @@ func testDubbingMemoryWaitPostgres(t *testing.T, reason string) {
 		t.Fatal(err)
 	}
 	var finalState string
-	if err = s.DB.QueryRow(ctx, `SELECT state FROM dubbing_jobs WHERE id=$1`, work.ID).Scan(&finalState); err != nil || finalState != "failed" {
-		t.Fatalf("retry cap: %s %v", finalState, err)
+	var count int
+	if err = s.DB.QueryRow(ctx, `SELECT state,(SELECT count(*) FROM dubbing_memory_retries WHERE job_id=$1 AND ordinal=1) FROM dubbing_jobs WHERE id=$1`, work.ID).Scan(&finalState, &count); err != nil || finalState != "queued" || count != 3 {
+		t.Fatalf("memory wait failed early: %s %d %v", finalState, count, err)
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET next_attempt_at=now()-interval '1 second' WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := s.ClaimDubbing(ctx)
+	if err != nil || resumed.Ordinal != 1 || resumed.Phase != "synthesize" {
+		t.Fatalf("claim after memory wait: ordinal=%d phase=%s %v", resumed.Ordinal, resumed.Phase, err)
+	}
+	deadlineRemote, key := id(), "dub-"+strings.Repeat("e", 64)
+	if err = s.recordDubbingOperation(ctx, resumed, key, "tarjama-tts-qwen-4cpu-v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.recordDubbingRemote(ctx, resumed, key, deadlineRemote); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now().Add(-23 * time.Hour).Truncate(time.Second)
+	if err = s.recordDubbingStarted(ctx, resumed, key, deadlineRemote, started.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.recordDubbingStarted(ctx, resumed, key, deadlineRemote, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	var preserved time.Time
+	if err = s.DB.QueryRow(ctx, `SELECT started_at FROM dubbing_jobs WHERE id=$1`, job).Scan(&preserved); err != nil || !preserved.Equal(started) {
+		t.Fatalf("start was extended: %s %v", preserved, err)
+	}
+	if err = s.deferDubbingAdmission(ctx, resumed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET started_at=now()-interval '24 hours' WHERE id=$1`, job); err != nil {
+		t.Fatal(err)
+	}
+	if ran, e := worker.Once(ctx); ran || e != nil {
+		t.Fatalf("expired wait started again: %t %v", ran, e)
+	}
+	var after string
+	var cancelled bool
+	if err = s.DB.QueryRow(ctx, `SELECT state,(SELECT cancel_requested FROM dubbing_operations WHERE key=$2),(SELECT md5(string_agg(phase||checkpoint::text,',' ORDER BY phase)) FROM dubbing_units WHERE job_id=$1) FROM dubbing_jobs WHERE id=$1`, job, key).Scan(&finalState, &cancelled, &after); err != nil || finalState != "failed" || !cancelled || after != checkpointHash {
+		t.Fatalf("deadline did not stop the work and preserve the checkpoints: %s %t %v", finalState, cancelled, err)
 	}
 	retireBroker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.URL.Path != "/v1/pins/"+newPin+"/retire-safe-v1" {

@@ -41,6 +41,11 @@ func runDubbingUnit(ctx context.Context, store DubbingUnitStore, executor Dubbin
 	if heartbeat <= 0 {
 		return errors.New("Intervalle de renouvellement invalide")
 	}
+	if work.StartedAt != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, work.StartedAt.Add(dubbingDurationLimit))
+		defer cancel()
+	}
 	if !store.HeartbeatDubbing(ctx, work) {
 		return errDubbingLeaseLost
 	}
@@ -194,6 +199,9 @@ func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 	if w.Store == nil || w.Executor == nil {
 		return false, errors.New("Worker de doublage indisponible")
 	}
+	if err := w.Store.expireDubbing(ctx); err != nil {
+		return false, err
+	}
 	if w.Pins != nil {
 		if err := w.Pins.ReconcilePending(ctx); err != nil {
 			return false, err
@@ -263,6 +271,9 @@ func (w *DubbingWorker) Once(ctx context.Context) (bool, error) {
 		heartbeat = 20 * time.Second
 	}
 	err = runDubbingUnit(ctx, w.Store, w.Executor, work, heartbeat)
+	if ctx.Err() == nil && work.StartedAt != nil && !time.Now().Before(work.StartedAt.Add(dubbingDurationLimit)) && err != nil {
+		return true, w.Store.expireDubbing(ctx)
+	}
 	var memoryStop *dubbingMemoryStop
 	if ctx.Err() == nil && errors.As(err, &memoryStop) {
 		return true, w.Store.waitForDubbingMemory(ctx, work, memoryStop)

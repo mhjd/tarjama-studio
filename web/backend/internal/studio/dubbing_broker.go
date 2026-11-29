@@ -42,6 +42,7 @@ func validDubbingQwenProfile(profile string) bool {
 
 type dubbingRemote struct {
 	ID, State, FinalState, Error string
+	StartedAt                    int64 `json:"started_at"`
 	Inputs, Outputs              map[string]inputFingerprint
 }
 type brokerDubbingResult struct {
@@ -207,6 +208,13 @@ func (e *BrokerDubbingExecutor) Prepare(ctx context.Context, w DubbingWork) (Pre
 		}
 		if currentInputsMismatch(expectedInputs, current.Inputs) {
 			return nil, errors.New("Entrées distantes différentes")
+		}
+		if e.Operations != nil && w.StartedAt == nil && current.StartedAt > 0 {
+			if err = e.Operations.recordDubbingStarted(ctx, w, key, op.ID, current.StartedAt); err != nil {
+				return nil, err
+			}
+			started := time.Unix(current.StartedAt, 0)
+			w.StartedAt = &started
 		}
 		switch current.State {
 		case "succeeded":

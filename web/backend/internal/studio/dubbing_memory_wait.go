@@ -24,8 +24,6 @@ func dubbingRetryTerminal(reason string) string {
 
 func (*dubbingMemoryStop) Error() string { return "Attente de mémoire pour le doublage" }
 
-const maxDubbingMemoryRetries = 2
-
 // The model may execute a context fragment whose key differs from the parent
 // dubbing-operation key. Authenticate it against the leased, durable tree;
 // ordinary non-adaptive units retain their original parent-key rule.
@@ -116,7 +114,7 @@ func (s *Store) waitForDubbingMemory(ctx context.Context, w DubbingWork, stop *d
 	if err != nil || !same {
 		return ErrConflict
 	}
-	tag, err := tx.Exec(ctx, `UPDATE dubbing_jobs SET state='queued',lease='',lease_until=NULL,message='En attente de ressources ; reprise automatique.',next_attempt_at=now()+interval '1 minute',updated_at=now() WHERE id=$1 AND state='running' AND lease=$2 AND lease_until>now()`, w.ID, w.Lease)
+	tag, err := tx.Exec(ctx, `UPDATE dubbing_jobs SET state='queued',lease='',lease_until=NULL,message='En attente de mémoire ; reprise automatique.',next_attempt_at=now()+interval '1 minute',updated_at=now() WHERE id=$1 AND state='running' AND lease=$2 AND lease_until>now()`, w.ID, w.Lease)
 	if err != nil {
 		return err
 	}
@@ -213,13 +211,9 @@ func (s *Store) reconcileDubbingMemory(ctx context.Context, c *IsolatedClient) e
 	if err != nil {
 		return err
 	}
-	if attempts >= maxDubbingMemoryRetries {
-		_, err = tx.Exec(ctx, `UPDATE dubbing_jobs SET state='failed',message='Ressources insuffisantes après plusieurs tentatives.',updated_at=now() WHERE id=$1 AND state='queued'`, job)
-	} else {
-		_, err = tx.Exec(ctx, `INSERT INTO dubbing_memory_retries(job_id,ordinal,phase,attempt,retry_token,old_key,remote_id,pin_id,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, job, ordinal, phase, attempts+1, token, key, remote, pin, reason)
-		if err == nil {
-			_, err = tx.Exec(ctx, `UPDATE dubbing_jobs SET next_attempt_at=now()+($2 * interval '1 minute'),message='En attente de ressources ; reprise automatique.',updated_at=now() WHERE id=$1 AND state='queued'`, job, attempts+1)
-		}
+	_, err = tx.Exec(ctx, `INSERT INTO dubbing_memory_retries(job_id,ordinal,phase,attempt,retry_token,old_key,remote_id,pin_id,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, job, ordinal, phase, attempts+1, token, key, remote, pin, reason)
+	if err == nil {
+		_, err = tx.Exec(ctx, `UPDATE dubbing_jobs SET next_attempt_at=now()+interval '1 minute',message='En attente de mémoire ; reprise automatique.',updated_at=now() WHERE id=$1 AND state='queued'`, job)
 	}
 	if err != nil {
 		return err
@@ -232,7 +226,7 @@ func (s *Store) reconcileDubbingMemory(ctx context.Context, c *IsolatedClient) e
 }
 
 func (s *Store) deferDubbingAdmission(ctx context.Context, w DubbingWork) error {
-	tag, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs d SET state='queued',lease='',lease_until=NULL,next_attempt_at=now()+interval '1 minute',message='En attente de ressources ; reprise automatique.',updated_at=now() FROM projects p WHERE d.id=$1 AND d.lease=$2 AND d.state='running' AND d.lease_until>now() AND p.id=d.project_id AND p.owner_id=d.owner_id AND d.source_version=(p.document->>'version')::bigint AND d.generation=(p.document->>'generation')::bigint`, w.ID, w.Lease)
+	tag, err := s.DB.Exec(ctx, `UPDATE dubbing_jobs d SET state='queued',lease='',lease_until=NULL,next_attempt_at=now()+interval '1 minute',message='En attente de mémoire ; reprise automatique.',updated_at=now() FROM projects p WHERE d.id=$1 AND d.lease=$2 AND d.state='running' AND d.lease_until>now() AND p.id=d.project_id AND p.owner_id=d.owner_id AND d.source_version=(p.document->>'version')::bigint AND d.generation=(p.document->>'generation')::bigint`, w.ID, w.Lease)
 	if err != nil {
 		return err
 	}

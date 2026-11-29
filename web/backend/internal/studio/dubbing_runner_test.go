@@ -132,6 +132,16 @@ func TestDubbingRunnerHonoursCancellation(t *testing.T) {
 	}
 }
 
+func TestDubbingRunnerStopsAtVideoDeadline(t *testing.T) {
+	s := &fakeDubbingStore{}
+	started := time.Now().Add(-dubbingDurationLimit + 25*time.Millisecond)
+	work := DubbingWork{StartedAt: &started}
+	err := runDubbingUnit(context.Background(), s, fakeDubbingExecutor{wait: true}, work, time.Second)
+	if !errors.Is(err, context.DeadlineExceeded) || s.recorded {
+		t.Fatalf("expired work could continue: %v", err)
+	}
+}
+
 func TestDubbingLongSentenceSplitsAtKnownSegments(t *testing.T) {
 	segments := []Segment{{ID: "a", Start: 0, End: 30000, Arabic: "أ", French: "Une longue phrase"}, {ID: "b", Start: 30000, End: 60000, Arabic: "ب", French: "qui continue"}, {ID: "c", Start: 60000, End: 90000, Arabic: "ج", French: "jusqu'à la fin."}}
 	groups, err := dubbingParagraphs(segments)

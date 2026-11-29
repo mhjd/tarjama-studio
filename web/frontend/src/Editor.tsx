@@ -54,6 +54,7 @@ const speedLabel = (value: number) => `${value.toLocaleString("fr-FR")}×`;
 export function Editor({
   initial,
   user,
+  powerUser,
   back,
   register,
   initialFile,
@@ -69,6 +70,7 @@ export function Editor({
   consumeFile: () => void;
   initial: Project;
   user: string;
+  powerUser: boolean;
   back: () => Promise<void>;
   register: (fn: (() => Promise<void>) | null) => void;
 }) {
@@ -121,14 +123,6 @@ export function Editor({
       .then(setVoiceSettings)
       .catch(() => {});
   }, []);
-  const powerUserKey = `tarjama-power-user:${user}`;
-  const [powerUser, setPowerUser] = useState(() => {
-    try {
-      return localStorage.getItem(powerUserKey) === "on";
-    } catch {
-      return false;
-    }
-  });
   const structureLock = useRef(false);
   const [jobs, setJobs] = useState<Job[]>([]),
     [jobsLoaded, setJobsLoaded] = useState(false),
@@ -350,15 +344,6 @@ export function Editor({
   }
   const structure = useReviewStructure(d, user, flush, structureLock, setError);
   const busy = ordinaryBusy || structure.pending;
-  function changePowerUser(enabled: boolean) {
-    if (!enabled) structure.close();
-    setPowerUser(enabled);
-    try {
-      localStorage.setItem(powerUserKey, enabled ? "on" : "off");
-    } catch {
-      /* Keep the local choice until the editor closes. */
-    }
-  }
   useEffect(() => {
     register(flush);
     const timer = setInterval(
@@ -1354,23 +1339,6 @@ export function Editor({
                   ? "Arabe validé"
                   : "Correction arabe"}
             </h2>
-            {french && (
-              <ActionMenu label="Options" ariaLabel="Options de relecture">
-                {() => (
-                  <label className="power-user-option">
-                    <input
-                      type="checkbox"
-                      checked={powerUser}
-                      disabled={busy}
-                      onChange={(event) =>
-                        changePowerUser(event.target.checked)
-                      }
-                    />
-                    Mode power user
-                  </label>
-                )}
-              </ActionMenu>
-            )}
           </div>
           {powerUser && structure.canUndo && !structure.edit && (
             <div className="review-undo" role="status">

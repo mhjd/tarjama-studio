@@ -8,6 +8,8 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
   // Run each browser with a fresh fixture database.
   test("minutage, fusion et suppression sur mobile et bureau", async ({
     page,
+    browser,
+    baseURL,
   }) => {
     test.setTimeout(90000);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -20,7 +22,12 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     const b = rows.filter({
       has: page.getByRole("textbox", { name: "Français b", exact: true }),
     });
-    const menu = page.getByRole("button", { name: "Options de relecture" });
+    const openPersonalization = async () => {
+      await page.getByRole("button", { name: "Compte", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Personnalisation", exact: true })
+        .click();
+    };
     const option = page.getByRole("checkbox", { name: "Mode power user" });
     const undo = page.getByRole("button", {
       name: "Annuler la dernière modification",
@@ -47,10 +54,30 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
         .evaluate((v: HTMLVideoElement) => v.currentTime),
     ).toBeCloseTo(5.25, 2);
 
-    await menu.click();
+    await expect(option).toHaveCount(0);
+    await openPersonalization();
     await expect(option).not.toBeChecked();
-    await option.check();
-    await menu.click();
+    await option.click();
+    await expect(option).toBeChecked();
+
+    const second = await browser.newContext({ baseURL });
+    try {
+      const fresh = await second.newPage();
+      await fresh.goto("/compte/personnalisation");
+      await fresh.getByRole("button", { name: "Compte test alice" }).click();
+      await expect(
+        fresh.getByRole("checkbox", { name: "Mode power user" }),
+      ).toBeChecked();
+      await fresh.goto("/projets/power-review");
+      await expect(
+        fresh.getByRole("button", { name: "Modifier le minutage" }).first(),
+      ).toBeEnabled();
+    } finally {
+      await second.close();
+    }
+
+    await page.getByRole("button", { name: "← Retour" }).click();
+    await expect(rows).toHaveCount(4);
     await page.reload();
     await expect(rows).toHaveCount(4);
     await expect(
@@ -139,9 +166,11 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
       .click();
     await expect(rows).toHaveCount(3);
 
-    await menu.click();
-    await option.uncheck();
-    await menu.click();
+    await openPersonalization();
+    await option.click();
+    await expect(option).not.toBeChecked();
+    await page.getByRole("button", { name: "← Retour" }).click();
+    await expect(rows).toHaveCount(3);
     await page.reload();
     await expect(rows).toHaveCount(3);
     await expect(a.getByRole("textbox", { name: "Arabe a" })).toHaveValue(
@@ -153,9 +182,10 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     expect(srt.match(/ --> /g)).toHaveLength(3);
     expect(srt).toContain("00:00:00,750 --> 00:00:09,750");
 
-    await menu.click();
-    await option.check();
-    await menu.click();
+    await openPersonalization();
+    await option.click();
+    await expect(option).toBeChecked();
+    await page.getByRole("button", { name: "← Retour" }).click();
     await a.getByRole("button", { name: "Supprimer ce sous-titre" }).click();
     const confirm = page.getByRole("form", {
       name: "Supprimer ce sous-titre ?",

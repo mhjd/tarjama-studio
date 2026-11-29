@@ -81,9 +81,8 @@ func (a *API) Routes() http.Handler {
 	m.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, map[string]any{"development": a.Config.Mode != "production", "registration": a.Config.IdentityProvider == "keycloak"})
 	})
-	protected.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
-		jsonOut(w, map[string]string{"id": who(r).User, "csrf": who(r).CSRF})
-	})
+	protected.HandleFunc("GET /api/session", a.session)
+	protected.HandleFunc("PUT /api/personalization/review", a.setReviewPreferences)
 	protected.HandleFunc("POST /api/logout", func(w http.ResponseWriter, r *http.Request) {
 		c, _ := r.Cookie("tarjama_session")
 		_, e := a.Store.DB.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", hash(c.Value))

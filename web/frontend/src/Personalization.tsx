@@ -8,9 +8,13 @@ const same = (a: Instructions, b: Instructions) =>
 
 export function Personalization({
   close,
+  powerUser,
+  savePowerUser,
   register,
 }: {
   close: () => void;
+  powerUser: boolean;
+  savePowerUser: (enabled: boolean) => Promise<void>;
   register: (fn: (() => Promise<void>) | null) => void;
 }) {
   const [values, setValues] = useState(empty);
@@ -20,6 +24,22 @@ export function Personalization({
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+
+  async function changePowerUser(enabled: boolean) {
+    setReviewSaving(true);
+    setReviewError("");
+    try {
+      await savePowerUser(enabled);
+    } catch {
+      setReviewError(
+        "Impossible d’enregistrer le mode de relecture. Réessayez.",
+      );
+    } finally {
+      setReviewSaving(false);
+    }
+  }
 
   async function flush() {
     if (pending.current) await pending.current;
@@ -99,6 +119,28 @@ export function Personalization({
     <section className="panel personalization">
       <button onClick={close}>← Retour</button>
       <h1>Personnalisation</h1>
+      <section>
+        <h2>Relecture</h2>
+        <label className="power-user-option">
+          <input
+            type="checkbox"
+            checked={powerUser}
+            disabled={reviewSaving}
+            onChange={(event) => void changePowerUser(event.target.checked)}
+            aria-describedby="power-user-help"
+          />
+          Mode power user
+        </label>
+        <p id="power-user-help" className="muted">
+          Permet de modifier le minutage, de fusionner ou de supprimer des
+          sous-titres dans tous vos projets.
+        </p>
+        {reviewError && (
+          <p role="alert" className="error">
+            {reviewError}
+          </p>
+        )}
+      </section>
       <p>
         Ajoutez des consignes pour la correction de l’arabe et la traduction en
         français.

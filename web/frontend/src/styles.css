@@ -1339,10 +1339,10 @@ textarea.project-title {
 .power-user-option {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px;
-  margin: 0;
-  white-space: nowrap;
+  gap: 0.6rem;
+}
+.power-user-option input {
+  width: auto;
 }
 .segment:has(.review-commands, .review-change-form) {
   position: relative;

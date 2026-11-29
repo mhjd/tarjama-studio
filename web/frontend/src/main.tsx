@@ -19,6 +19,7 @@ function App() {
   const observedProject = useRef<Project | null>(null);
   const keysReturn = useRef("/projets");
   const [route, setRoute] = useState(path.current);
+  const [powerUser, setPowerUser] = useState(false);
   const [routeLoading, setRouteLoading] = useState(false);
   const [user, setUser] = useState(""),
     [loaded, setLoaded] = useState(false),
@@ -128,10 +129,42 @@ function App() {
       }
     }
   }
+  async function savePowerUser(enabled: boolean) {
+    const account = userRef.current;
+    const saved = await request<{ power_user: boolean }>(
+      "/api/personalization/review",
+      "PUT",
+      { power_user: enabled },
+    );
+    if (userRef.current === account) setPowerUser(saved.power_user);
+  }
   async function session() {
     try {
-      const s = await request<{ id: string; csrf: string }>("/api/session");
+      const s = await request<{
+        id: string;
+        csrf: string;
+        power_user: boolean | null;
+      }>("/api/session");
       setCSRF(s.csrf);
+      let enabled = s.power_user === true;
+      if (s.power_user === null) {
+        try {
+          const key = `tarjama-power-user:${s.id}`;
+          const legacy = localStorage.getItem(key);
+          if (legacy === "on" || legacy === "off") {
+            const saved = await request<{ power_user: boolean }>(
+              "/api/personalization/review",
+              "PUT",
+              { power_user: legacy === "on", only_if_unset: true },
+            );
+            enabled = saved.power_user;
+            localStorage.removeItem(key);
+          }
+        } catch {
+          // An unavailable legacy preference must not prevent sign-in.
+        }
+      }
+      setPowerUser(enabled);
       setUser(s.id);
       let destination = window.location.pathname;
       try {
@@ -367,6 +400,8 @@ function App() {
         ) : view === "personalization" ? (
           <Personalization
             close={() => void go(keysReturn.current)}
+            powerUser={powerUser}
+            savePowerUser={savePowerUser}
             register={(fn) => {
               flush.current = fn;
             }}
@@ -390,6 +425,7 @@ function App() {
               pendingFile.current = null;
             }}
             user={user}
+            powerUser={powerUser}
             back={() => go("/projets")}
             register={(fn) => {
               flush.current = fn;

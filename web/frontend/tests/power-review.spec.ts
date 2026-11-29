@@ -172,6 +172,8 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     await timing.getByRole("button", { name: "Annuler", exact: true }).click();
     await expect(timing).toHaveCount(0);
     await expect(undo).toBeDisabled();
+    await undo.hover();
+    await expect(undo).toHaveCSS("cursor", "default");
 
     // Click a structural action straight from an edited text field. The text
     // acknowledgement must land before the version used to change timings.

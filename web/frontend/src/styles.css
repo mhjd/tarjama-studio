@@ -1433,6 +1433,9 @@ textarea.project-title {
   align-items: center;
   gap: 8px;
 }
+.review-undo-button:disabled {
+  cursor: default;
+}
 .review-undo kbd {
   font-size: 0.8em;
   color: var(--muted, #b6c6c1);

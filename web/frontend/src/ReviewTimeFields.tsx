@@ -78,7 +78,7 @@ export function ReviewTimeFields({
           <span className="muted review-time-fixed">{firstHour} h</span>
         )}
         {visible.map(({ key, name, short, digits, max }, i) => (
-          <label key={key}>
+          <div className="review-time-part" key={key}>
             <input
               ref={i === 0 ? firstInput : undefined}
               aria-label={`${label} — ${name}`}
@@ -101,7 +101,7 @@ export function ReviewTimeFields({
               }}
             />
             <span aria-hidden="true">{short}</span>
-          </label>
+          </div>
         ))}
       </div>
       {position && (

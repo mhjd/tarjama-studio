@@ -1425,40 +1425,45 @@ export function Editor({
               retry={retryReview}
               commands={
                 powerUser
-                  ? (cue, next) =>
-                      structure.edit?.layout.groups[structure.edit.index]
-                        .ids[0] === cue.ids[0] ? (
-                        <ReviewChangeForm
-                          edit={structure.edit}
-                          pending={structure.pending}
-                          position={
-                            p.media
-                              ? () => {
-                                  const v = media.current;
-                                  return v && v.readyState > 0
-                                    ? Math.round(v.currentTime * 1000)
-                                    : undefined;
-                                }
-                              : undefined
-                          }
-                          close={structure.close}
-                          save={structure.save}
-                          error={structure.formError}
-                        />
-                      ) : (
-                        <ReviewCommands
-                          disabled={
-                            !reviewCurrent ||
-                            busy ||
-                            uploading ||
-                            !!structure.edit
-                          }
-                          hasNext={!!next}
-                          open={(change, button) =>
-                            void structure.open(change, cue, next, button)
-                          }
-                        />
-                      )
+                  ? (cue, next) => {
+                      const edit =
+                        structure.edit?.layout.groups[structure.edit.index]
+                          .ids[0] === cue.ids[0]
+                          ? structure.edit
+                          : null;
+                      return (
+                        <>
+                          <ReviewCommands
+                            disabled={!reviewCurrent || busy || uploading}
+                            hasNext={!!next}
+                            expanded={edit?.action}
+                            open={(change, button) =>
+                              void structure.open(change, cue, next, button)
+                            }
+                          />
+                          {edit && (
+                            <ReviewChangeForm
+                              key={edit.action}
+                              edit={edit}
+                              pending={structure.pending}
+                              position={
+                                p.media
+                                  ? () => {
+                                      const v = media.current;
+                                      return v && v.readyState > 0
+                                        ? Math.round(v.currentTime * 1000)
+                                        : undefined;
+                                    }
+                                  : undefined
+                              }
+                              close={structure.close}
+                              save={structure.save}
+                              error={structure.formError}
+                            />
+                          )}
+                        </>
+                      );
+                    }
                   : undefined
               }
             />

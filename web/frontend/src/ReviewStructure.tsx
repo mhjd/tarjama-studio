@@ -119,8 +119,14 @@ export function useReviewStructure(
     next: ReviewCue | undefined,
     button: HTMLButtonElement,
   ) {
+    if (
+      edit?.action === action &&
+      edit.layout.groups[edit.index].ids[0] === cue.ids[0]
+    )
+      return;
     trigger.current = button;
     return perform(async () => {
+      setEdit(null);
       await flush();
       const before = d.project;
       const layout = await request<Layout>(
@@ -290,10 +296,12 @@ export function ReviewUndoButton({
 export function ReviewCommands({
   disabled,
   hasNext,
+  expanded,
   open,
 }: {
   disabled: boolean;
   hasNext: boolean;
+  expanded: Edit["action"] | undefined;
   open: (change: Change, button: HTMLButtonElement) => void;
 }) {
   return (
@@ -302,6 +310,7 @@ export function ReviewCommands({
         type="button"
         disabled={disabled}
         data-review-action="timing"
+        aria-expanded={expanded === "timing"}
         onClick={(e) => open("timing", e.currentTarget)}
       >
         <Pencil size={16} aria-hidden="true" /> Modifier le minutage
@@ -320,6 +329,7 @@ export function ReviewCommands({
         aria-label="Supprimer ce sous-titre"
         disabled={disabled}
         data-review-action="delete"
+        aria-expanded={expanded === "delete"}
         onClick={(e) => open("delete", e.currentTarget)}
       >
         <X size={20} aria-hidden="true" />

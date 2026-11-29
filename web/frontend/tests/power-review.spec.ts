@@ -83,9 +83,11 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     await expect(
       a.getByRole("button", { name: "Modifier le minutage" }),
     ).toBeEnabled();
-    await expect(
-      rows.last().getByRole("button", { name: "Fusionner avec le suivant" }),
-    ).toBeDisabled();
+    const lastMerge = rows
+      .last()
+      .getByRole("button", { name: "Fusionner avec le suivant" });
+    await expect(lastMerge).toBeDisabled();
+    await expect(lastMerge).toHaveCSS("cursor", "default");
 
     const projectRoute = "**/api/projects/power-review";
     const groupsRoute = "**/api/projects/power-review/review-groups";
@@ -147,6 +149,60 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
       await part(boundary, "Secondes").fill(seconds);
       await part(boundary, "Millisecondes").fill(ms);
     };
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(
+        timing.getByText("ms", { exact: true }).first(),
+      ).toBeVisible();
+      const fields = await timing
+        .locator(".review-time-part input")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            return { x, y, width, height };
+          }),
+        );
+      const actions = await timing
+        .locator(".review-change-actions")
+        .boundingBox();
+      expect(actions).not.toBeNull();
+      expect(fields).toHaveLength(4);
+      expect(
+        fields.every((field) => field.width <= 64 && field.height >= 44),
+      ).toBe(true);
+      expect(
+        fields.every((field) => field.y + field.height + 6 <= actions!.y),
+      ).toBe(true);
+      for (const [i, field] of fields.entries()) {
+        for (const other of fields.slice(i + 1)) {
+          expect(
+            other.x >= field.x + field.width + 6 ||
+              field.x >= other.x + other.width + 6 ||
+              other.y >= field.y + field.height + 6 ||
+              field.y >= other.y + other.height + 6,
+          ).toBe(true);
+        }
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await part("Début", "Millisecondes").fill("501");
+    const aTiming = a.getByRole("button", { name: "Modifier le minutage" });
+    const bTiming = b.getByRole("button", { name: "Modifier le minutage" });
+    await expect(bTiming).toBeEnabled();
+    await expect(
+      b.getByRole("button", { name: "Fusionner avec le suivant" }),
+    ).toBeEnabled();
+    await bTiming.click();
+    await expect(
+      b.getByRole("form", { name: "Modifier le minutage" }),
+    ).toBeVisible();
+    await expect(timing).toHaveCount(1);
+    await aTiming.click();
+    await expect(
+      a.getByRole("form", { name: "Modifier le minutage" }),
+    ).toBeVisible();
+    await expect(timing).toHaveCount(1);
     await expect(part("Début", "Secondes")).toHaveValue("00");
     await expect(part("Début", "Millisecondes")).toHaveValue("750");
     await expect(part("Début", "Heures")).toHaveCount(0);
@@ -166,9 +222,11 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     ).toHaveText(/05,751/);
     await write("Fin", "09", "750");
     await expect(timing.getByText(/La fin doit être à .*09,749/)).toBeVisible();
-    await expect(
-      timing.getByRole("button", { name: "Enregistrer le minutage" }),
-    ).toBeDisabled();
+    const saveTiming = timing.getByRole("button", {
+      name: "Enregistrer le minutage",
+    });
+    await expect(saveTiming).toBeDisabled();
+    await expect(saveTiming).toHaveCSS("cursor", "default");
     await timing.getByRole("button", { name: "Annuler", exact: true }).click();
     await expect(timing).toHaveCount(0);
     await expect(undo).toBeDisabled();
@@ -209,7 +267,10 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     await expect(frenchA).toHaveValue("Approchez un peu, je vous prie.");
 
     await page.setViewportSize({ width: 1440, height: 980 });
+    await bTiming.click();
+    await expect(timing).toBeVisible();
     await a.getByRole("button", { name: "Fusionner avec le suivant" }).click();
+    await expect(timing).toHaveCount(0);
     await expect(
       page.getByRole("form", { name: "Fusionner les sous-titres" }),
     ).toHaveCount(0);
@@ -219,7 +280,10 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     );
     await undo.click();
     await expect(rows).toHaveCount(4);
+    await aTiming.click();
+    await expect(timing).toBeVisible();
     await a.getByRole("button", { name: "Fusionner avec le suivant" }).click();
+    await expect(timing).toHaveCount(0);
     await expect(
       page.getByRole("form", { name: "Fusionner les sous-titres" }),
     ).toHaveCount(0);

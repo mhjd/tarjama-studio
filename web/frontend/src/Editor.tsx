@@ -580,6 +580,14 @@ export function Editor({
   const showPlayer = Boolean(p.media) && canVisitStep(p, "corriger");
   const showMissingPlayer =
     !p.media && p.media_expired && showSegments && canVisitStep(p, "corriger");
+  const reviewUndo = powerUser && french && showSegments && (
+    <ReviewUndoButton
+      depth={structure.undoDepth}
+      disabled={busy || uploading || !!structure.edit || deleteOpen}
+      buttonRef={structure.undoButton}
+      onUndo={() => void structure.undoLast()}
+    />
+  );
   const validating = french;
   const reviewCurrent =
     review &&
@@ -1219,6 +1227,7 @@ export function Editor({
                 seekTo(Number(e.target.value));
               }}
             />
+            {reviewUndo}
             <button
               ref={optionsToggle}
               className="player-options-toggle"
@@ -1340,15 +1349,8 @@ export function Editor({
                   ? "Arabe validé"
                   : "Correction arabe"}
             </h2>
+            {!showPlayer && reviewUndo}
           </div>
-          {powerUser && french && (
-            <ReviewUndoButton
-              depth={structure.undoDepth}
-              disabled={busy || uploading || !!structure.edit || deleteOpen}
-              buttonRef={structure.undoButton}
-              onUndo={() => void structure.undoLast()}
-            />
-          )}
           {p.segments.length === 0 && (
             <p>Aucun sous-titre à relire ou à exporter.</p>
           )}

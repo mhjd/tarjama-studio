@@ -275,21 +275,19 @@ export function ReviewUndoButton({
   }, [depth, disabled, onUndo]);
 
   return (
-    <div className="review-undo">
-      <button
-        type="button"
-        ref={buttonRef}
-        className="review-undo-button"
-        aria-label="Annuler la dernière modification"
-        aria-keyshortcuts="Control+Z Meta+Z"
-        disabled={!depth || disabled}
-        onClick={onUndo}
-      >
-        <Undo2 size={16} aria-hidden="true" />
-        Annuler{depth > 0 ? ` (${depth})` : ""}
-        <kbd aria-hidden="true">Ctrl/⌘ Z</kbd>
-      </button>
-    </div>
+    <button
+      type="button"
+      ref={buttonRef}
+      className="review-undo-button"
+      aria-label="Annuler la dernière modification"
+      aria-keyshortcuts="Control+Z Meta+Z"
+      disabled={!depth || disabled}
+      onClick={onUndo}
+    >
+      <Undo2 size={16} aria-hidden="true" />
+      Annuler{depth > 0 ? ` (${depth})` : ""}
+      <kbd aria-hidden="true">Ctrl/⌘ Z</kbd>
+    </button>
   );
 }
 

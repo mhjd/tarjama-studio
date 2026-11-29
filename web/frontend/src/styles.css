@@ -1348,8 +1348,7 @@ textarea.project-title {
   position: relative;
 }
 .review-commands,
-.review-change-actions,
-.review-undo {
+.review-change-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1450,21 +1449,28 @@ textarea.project-title {
 .review-change-form button:disabled {
   cursor: default;
 }
-.review-undo kbd {
+.review-undo-button kbd {
   font-size: 0.8em;
   color: var(--muted, #b6c6c1);
 }
-.review-undo {
-  position: sticky;
-  top: 8px;
-  z-index: 2;
-  padding: 8px;
-  background: #1b2726;
-  border: 1px solid #425650;
-  border-radius: 10px;
-  width: fit-content;
+.editor-toolbar:has(.review-undo-button) {
+  flex-wrap: wrap;
+}
+.player-timeline .review-undo-button {
+  flex: none;
 }
 @media (max-width: 640px) {
+  .player-timeline:has(.review-undo-button) {
+    gap: 6px;
+  }
+  .player-timeline .review-undo-button {
+    gap: 5px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .player-timeline .review-undo-button kbd {
+    display: none;
+  }
   .review-commands button,
   .review-change-form button {
     min-height: 44px;

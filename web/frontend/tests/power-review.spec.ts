@@ -83,6 +83,39 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     await expect(
       a.getByRole("button", { name: "Modifier le minutage" }),
     ).toBeEnabled();
+    const player = page.getByRole("region", { name: "Lecteur vidéo" });
+    const timeline = player.locator(".player-timeline");
+    await expect(
+      timeline.getByRole("button", {
+        name: "Annuler la dernière modification",
+      }),
+    ).toHaveCount(1);
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await b.scrollIntoViewIfNeeded();
+      const [outer, button, slider, playback] = await Promise.all([
+        player.boundingBox(),
+        undo.boundingBox(),
+        timeline
+          .getByRole("slider", { name: "Position de lecture" })
+          .boundingBox(),
+        player
+          .getByRole("button", { name: "Lecture", exact: true })
+          .boundingBox(),
+      ]);
+      expect(outer && button && slider && playback).toBeTruthy();
+      expect(button!.x).toBeGreaterThanOrEqual(outer!.x);
+      expect(button!.x + button!.width).toBeLessThanOrEqual(
+        outer!.x + outer!.width,
+      );
+      expect(button!.y + button!.height).toBeLessThanOrEqual(
+        outer!.y + outer!.height,
+      );
+      expect(slider!.width).toBeGreaterThanOrEqual(64);
+      expect(button!.x).toBeGreaterThanOrEqual(slider!.x + slider!.width);
+      expect(button!.y).toBeGreaterThanOrEqual(playback!.y + playback!.height);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     const lastMerge = rows
       .last()
       .getByRole("button", { name: "Fusionner avec le suivant" });

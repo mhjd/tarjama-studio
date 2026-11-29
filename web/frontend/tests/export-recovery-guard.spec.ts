@@ -1,5 +1,9 @@
 import { test, expect } from "@playwright/test";
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 for (const width of [1440, 393, 412]) {
   test(`export waits for recovery without blocking subtitles at ${width}px`, async ({
     page,

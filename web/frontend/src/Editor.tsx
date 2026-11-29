@@ -27,6 +27,11 @@ import { Drafts } from "./drafts";
 import type { VoiceSettings } from "./Voices";
 import { GroupedReview, useReviewLayout } from "./GroupedReview";
 import { SubtitleInput } from "./SubtitleInput";
+import {
+  ReviewChangeForm,
+  ReviewCommands,
+  useReviewStructure,
+} from "./ReviewStructure";
 import { MediaRecovery } from "./MediaRecovery";
 import { ActionMenu } from "./ActionMenu";
 import { JobProgress, isAutomaticTextRecovery } from "./JobProgress";
@@ -116,11 +121,20 @@ export function Editor({
       .then(setVoiceSettings)
       .catch(() => {});
   }, []);
+  const powerUserKey = `tarjama-power-user:${user}`;
+  const [powerUser, setPowerUser] = useState(() => {
+    try {
+      return localStorage.getItem(powerUserKey) === "on";
+    } catch {
+      return false;
+    }
+  });
+  const structureLock = useRef(false);
   const [jobs, setJobs] = useState<Job[]>([]),
     [jobsLoaded, setJobsLoaded] = useState(false),
     [connectionLost, setConnectionLost] = useState(false),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
+    [ordinaryBusy, setBusy] = useState(false),
     [uploading, setUploading] = useState(false),
     [current, setCurrent] = useState(0),
     [seekVersion, setSeekVersion] = useState(0),
@@ -279,7 +293,7 @@ export function Editor({
     setConnectionLost(false);
     // A save/action or another poll may have completed while this read was in flight.
     // Never replace its acknowledgement with an older snapshot.
-    if (d.project !== before) return;
+    if (d.project !== before || structureLock.current) return;
     setJobs(x.jobs);
     setJobsLoaded(true);
     if (!qualityChosen.current) {
@@ -334,6 +348,17 @@ export function Editor({
     for (const capture of fields.current.values()) capture();
     await d.flush();
   }
+  const structure = useReviewStructure(d, user, flush, structureLock, setError);
+  const busy = ordinaryBusy || structure.pending;
+  function changePowerUser(enabled: boolean) {
+    if (!enabled) structure.close();
+    setPowerUser(enabled);
+    try {
+      localStorage.setItem(powerUserKey, enabled ? "on" : "off");
+    } catch {
+      /* Keep the local choice until the editor closes. */
+    }
+  }
   useEffect(() => {
     register(flush);
     const timer = setInterval(
@@ -384,7 +409,7 @@ export function Editor({
   }, [p.stage]);
 
   async function action(fn: () => Promise<void>) {
-    if (busy || uploading) return;
+    if (busy || uploading || structureLock.current || structure.edit) return;
     setBusy(true);
     setError("");
     try {
@@ -441,6 +466,7 @@ export function Editor({
       follow &&
       !pageJump.current &&
       !focused &&
+      !structure.edit &&
       active &&
       (current > 0 || seekVersion > 0 || playing)
     ) {
@@ -460,7 +486,16 @@ export function Editor({
         cancelAnimationFrame(second);
       };
     }
-  }, [active, follow, focused, seekVersion, playing, expanded, optionsOpen]);
+  }, [
+    active,
+    follow,
+    focused,
+    seekVersion,
+    playing,
+    expanded,
+    optionsOpen,
+    structure.edit,
+  ]);
   function seekTo(seconds: number) {
     pageJump.current = false;
     const v = media.current;
@@ -560,6 +595,12 @@ export function Editor({
   const showMissingPlayer =
     !p.media && p.media_expired && showSegments && canVisitStep(p, "corriger");
   const validating = french;
+  const reviewCurrent =
+    review &&
+    !review.error &&
+    review.version === p.version &&
+    review.width === (p.width ?? 0) &&
+    review.height === (p.height ?? 0);
   const selectedExport = [...jobs]
     .reverse()
     .find(
@@ -674,7 +715,7 @@ export function Editor({
             else fields.current.delete(key);
           }}
           value={d.value(s, f, cue)}
-          disabled={!editable || busy || uploading}
+          disabled={!editable || busy || uploading || !!structure.edit}
           onFocus={() => setFocused(true)}
           onChange={(e) => d.edit(s, f, e.target.value, cue)}
           onCompositionStart={() => composing.current.add(key)}
@@ -1283,7 +1324,7 @@ export function Editor({
           </button>
         </section>
       )}
-      {showSegments && canVisitStep(p, "corriger") && p.segments.length > 0 && (
+      {showSegments && (p.segments.length > 0 || french) && (
         <>
           {staleRender && (
             <p className="notice" role="status">
@@ -1313,7 +1354,54 @@ export function Editor({
                   ? "Arabe validé"
                   : "Correction arabe"}
             </h2>
+            {french && (
+              <ActionMenu label="Options" ariaLabel="Options de relecture">
+                {() => (
+                  <label className="power-user-option">
+                    <input
+                      type="checkbox"
+                      checked={powerUser}
+                      disabled={busy}
+                      onChange={(event) =>
+                        changePowerUser(event.target.checked)
+                      }
+                    />
+                    Mode power user
+                  </label>
+                )}
+              </ActionMenu>
+            )}
           </div>
+          {powerUser && structure.canUndo && !structure.edit && (
+            <div className="review-undo" role="status">
+              <span>Sous-titres mis à jour.</span>
+              <button
+                type="button"
+                ref={structure.undoButton}
+                disabled={busy || uploading}
+                onClick={() => void structure.undoLast()}
+              >
+                Annuler la dernière modification
+              </button>
+            </div>
+          )}
+          {p.segments.length === 0 && (
+            <p>Aucun sous-titre à relire ou à exporter.</p>
+          )}
+          {structure.edit &&
+            !review?.groups.some(
+              (cue) =>
+                cue.ids[0] ===
+                  structure.edit?.layout.groups[structure.edit.index].ids[0] &&
+                p.segments.some((segment) => segment.id === cue.ids[0]),
+            ) && (
+              <div className="notice" role="status">
+                Ce sous-titre a changé dans une autre fenêtre.
+                <button type="button" onClick={structure.close}>
+                  Fermer la modification
+                </button>
+              </div>
+            )}
           {p.translation_source > 0 &&
             p.translation_source !== p.arabic_version && (
               <p className="notice">
@@ -1362,18 +1450,58 @@ export function Editor({
                 </button>
               </details>
             )}
-          <GroupedReview
-            project={p}
-            active={active}
-            french={french}
-            seek={(ms) => seekTo(ms / 1000)}
-            field={field}
-            review={review}
-            retry={retryReview}
-          />
+          {p.segments.length > 0 && (
+            <GroupedReview
+              project={p}
+              active={active}
+              french={french}
+              seek={(ms) => seekTo(ms / 1000)}
+              field={field}
+              review={review}
+              retry={retryReview}
+              commands={
+                powerUser
+                  ? (cue, next) =>
+                      structure.edit?.layout.groups[structure.edit.index]
+                        .ids[0] === cue.ids[0] ? (
+                        <ReviewChangeForm
+                          edit={structure.edit}
+                          pending={structure.pending}
+                          position={
+                            p.media
+                              ? () => {
+                                  const v = media.current;
+                                  return v && v.readyState > 0
+                                    ? Math.round(v.currentTime * 1000)
+                                    : undefined;
+                                }
+                              : undefined
+                          }
+                          close={structure.close}
+                          save={structure.save}
+                          error={structure.formError}
+                        />
+                      ) : (
+                        <ReviewCommands
+                          disabled={
+                            !reviewCurrent ||
+                            busy ||
+                            uploading ||
+                            !!structure.edit
+                          }
+                          hasNext={!!next}
+                          open={(change, button) =>
+                            void structure.open(change, cue, next, button)
+                          }
+                        />
+                      )
+                  : undefined
+              }
+            />
+          )}
         </>
       )}
-      {french && (review || !showSegments || p.segments.length === 0) && (
+      {french && p.segments.length > 0 && (review || !showSegments) && (
         <>
           <div className="export-options" id="exports" tabIndex={-1}>
             <section

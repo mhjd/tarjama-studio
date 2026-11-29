@@ -28,11 +28,13 @@ export async function keepArabicDrafts(page: Page) {
 // When a test replaces the project API data, replace that project's review too.
 export async function mockReviewSubtitles(page: Page, snapshot: () => Project) {
   await page.route("**/api/projects/fixture/review-groups", async (route) => {
-    const { version, generation, segments } = snapshot();
+    const { version, generation, width, height, segments } = snapshot();
     await route.fulfill({
       json: {
         version,
         generation: generation ?? 0,
+        width: width ?? 0,
+        height: height ?? 0,
         groups: segments.map(
           ({ id, version, start_ms, end_ms, arabic, french }) => ({
             ids: [id],

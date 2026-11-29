@@ -606,7 +606,11 @@ func TestMigrationRepeatAndReadiness(t *testing.T) {
 	if err := s.DB.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if count != 17 {
+	entries, err := schema.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != len(entries) {
 		t.Fatal(count)
 	}
 }

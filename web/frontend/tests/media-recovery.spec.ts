@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import type { Project } from "../src/api";
+import { mockReviewSubtitles } from "./review-helpers";
 
 for (const viewport of [
   { width: 1440, height: 932 },
@@ -21,6 +23,8 @@ for (const viewport of [
     page.on("request", (r) => {
       if (r.method() === "PATCH") saves++;
     });
+    let snapshot: Project;
+    await mockReviewSubtitles(page, () => snapshot);
     await page.route("**/api/projects/fixture", async (route) => {
       if (offline) return route.abort();
       const response = await route.fetch();
@@ -66,6 +70,7 @@ for (const viewport of [
               next_attempt_at: new Date(Date.now() + 60000).toISOString(),
             },
           ];
+      snapshot = data.project;
       await route.fulfill({ response, json: data });
     });
     await page.route(

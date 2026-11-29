@@ -32,7 +32,7 @@ func (a *API) reviewGroups(w http.ResponseWriter, r *http.Request) {
 		apiError(w, err)
 		return
 	}
-	jsonOut(w, map[string]any{"version": p.Version, "generation": p.Generation, "groups": groups})
+	jsonOut(w, map[string]any{"version": p.Version, "generation": p.Generation, "width": p.Width, "height": p.Height, "groups": groups})
 }
 
 func makeReviewGroups(ctx context.Context, p Project) ([]reviewGroup, error) {

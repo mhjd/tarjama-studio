@@ -12,6 +12,8 @@ type Review = {
   id: string;
   version: number;
   generation: number;
+  width: number;
+  height: number;
   groups: ReviewCue[];
   error?: boolean;
 };
@@ -38,6 +40,8 @@ export function useReviewLayout(project: Project, enabled: boolean) {
             id,
             version,
             generation: generation ?? 0,
+            width: width ?? 0,
+            height: height ?? 0,
             groups:
               previous?.id === id && previous.generation === (generation ?? 0)
                 ? previous.groups
@@ -66,6 +70,7 @@ export function GroupedReview({
   field,
   review,
   retry,
+  commands,
 }: {
   project: Project;
   active?: string;
@@ -74,6 +79,7 @@ export function GroupedReview({
   field: (s: Segment, f: Field, cue?: ReviewCue) => ReactNode;
   review?: Review;
   retry: () => void;
+  commands?: (cue: ReviewCue, next?: ReviewCue) => ReactNode;
 }) {
   const { stage } = project;
   if (!french) {
@@ -121,7 +127,7 @@ export function GroupedReview({
           <button onClick={retry}>Réessayer la préparation</button>
         </div>
       )}
-      {review?.groups.map((previous) => {
+      {review?.groups.map((previous, index) => {
         const segment = segments.get(previous.ids[0]);
         if (!segment) return null;
         const subtitle = segment.review_boundary
@@ -149,6 +155,7 @@ export function GroupedReview({
               {field(segment, "arabic", subtitle)}
               {field(segment, "french", subtitle)}
             </div>
+            {commands?.(subtitle, review.groups[index + 1])}
           </article>
         );
       })}

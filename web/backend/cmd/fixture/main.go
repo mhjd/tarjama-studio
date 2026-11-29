@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"tarjama/web/internal/studio"
 	"time"
@@ -64,11 +63,8 @@ func run() error {
 	if e = os.MkdirAll(c.Storage, 0700); e != nil {
 		return e
 	}
-	media := filepath.Join(c.Storage, "fixture.mp4")
-	if _, e = os.Stat(media); os.IsNotExist(e) {
-		if out, e := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0x31453b:s=320x240:d=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:v", "libx264", "-threads", "1", "-c:a", "aac", "-shortest", media).CombinedOutput(); e != nil {
-			return errors.New(string(out))
-		}
+	if e = makeFixtureVideo(filepath.Join(c.Storage, "fixture.mp4"), "320x240", "4"); e != nil {
+		return e
 	}
 	uid, e := s.User(ctx, "development", "alice")
 	if e != nil {
@@ -84,6 +80,11 @@ func run() error {
 	if len(list) == 0 {
 		p := studio.Project{ID: "fixture", Title: "Cours d’arabe", Stage: "arabic", Version: 1, ArabicVersion: 1, Generation: 1, Media: "fixture.mp4", Duration: 4000, Width: 320, Height: 240, Segments: []studio.Segment{{ID: "one", Start: 0, End: 2000, Arabic: "السلام عليكم", Version: 1}, {ID: "two", Start: 2000, End: 4000, Arabic: "مرحبا بكم", Version: 1}}}
 		if e = s.Create(ctx, uid, p); e != nil {
+			return e
+		}
+	}
+	if os.Getenv("FIXTURE_POWER_REVIEW") == "1" {
+		if e = seedPowerReview(ctx, s, c.Storage, uid); e != nil {
 			return e
 		}
 	}

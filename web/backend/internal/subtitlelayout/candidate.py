@@ -25,6 +25,7 @@ def partition(source, layout, fallback, sentences=None, *, can_fit=None):
         text = ''
         for j in range(i, n):
             if j > i and (source[i].get('review_boundary') or source[j].get('review_boundary')
+                          or source[j].get('review_break_before')
                           or source[j]['end_ms']-source[i]['start_ms'] > original.MAX_MS):
                 break
             text = (text+' '+original.text_of(source[j])).strip()

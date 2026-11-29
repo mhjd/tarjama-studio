@@ -341,7 +341,10 @@ test("blur saves only that field and never overwrites characters typed during a 
   await page.route("**/segments/one", async (route) => {
     const result = await route.fetch();
     await held;
-    await route.fulfill({ response: result });
+    // This interceptor supersedes keepArabicDrafts for this response.
+    const project = await result.json();
+    project.stage = "arabic";
+    await route.fulfill({ response: result, json: project });
   });
   let secondWrites = 0;
   page.on("request", (r) => {

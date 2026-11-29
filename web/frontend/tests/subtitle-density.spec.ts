@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import type { Project } from "../src/api";
+import { mockReviewSubtitles } from "./review-helpers";
 
 for (const viewport of [
   { width: 1440, height: 932 },
@@ -11,6 +13,8 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await page.goto("/projets");
     await page.getByRole("button", { name: "Compte test alice" }).click();
+    let snapshot: Project;
+    await mockReviewSubtitles(page, () => snapshot);
     await page.route("**/api/projects/fixture", async (route) => {
       const response = await route.fetch();
       const data = await response.json();
@@ -29,6 +33,7 @@ for (const viewport of [
           "Que la paix et la miséricorde de Dieu soient sur vous. Bienvenue à cette rencontre.",
         version: 1,
       }));
+      snapshot = data.project;
       await route.fulfill({ response, json: data });
     });
     await page.goto("/projets/fixture/traduire");
@@ -137,7 +142,8 @@ for (const width of [1440, 393, 412]) {
       let requests = 0;
       let restoring = false;
       let restored = false;
-      let expired: Record<string, unknown>;
+      let expired: Project;
+      await mockReviewSubtitles(page, () => expired);
       await page.route("**/api/projects/fixture", async (route) => {
         const response = await route.fetch();
         const data = await response.json();

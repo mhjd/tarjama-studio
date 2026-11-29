@@ -1335,3 +1335,85 @@ textarea.project-title {
   min-width: 1.1rem;
   margin-top: 0.35rem;
 }
+
+.power-user-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  margin: 0;
+  white-space: nowrap;
+}
+.segment:has(.review-commands, .review-change-form) {
+  position: relative;
+}
+.review-commands,
+.review-change-actions,
+.review-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-commands {
+  margin-top: 10px;
+}
+.review-commands button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.review-commands .review-remove {
+  position: absolute;
+  right: 10px;
+  top: 4px;
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+}
+.segment:has(.review-remove) .timestamp {
+  max-width: calc(100% - 45px);
+}
+.review-change-form {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #425650;
+  scroll-margin-bottom: calc(var(--player-height, 0px) + 24px);
+}
+.review-change-form h3 {
+  margin: 0;
+}
+.review-time-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.review-time-fields input {
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+}
+.review-time-fields button {
+  margin-top: 6px;
+}
+.review-undo {
+  position: sticky;
+  top: 8px;
+  z-index: 2;
+  padding: 8px;
+  background: #1b2726;
+  border: 1px solid #425650;
+  border-radius: 10px;
+  width: fit-content;
+}
+@media (max-width: 640px) {
+  .review-commands button,
+  .review-change-form button {
+    min-height: 44px;
+  }
+  .review-time-fields {
+    grid-template-columns: 1fr;
+  }
+}

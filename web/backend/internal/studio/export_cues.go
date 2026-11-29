@@ -39,7 +39,11 @@ func canMergeExportCues(left, right exportCue) bool {
 }
 
 func automaticExportCues(segments []Segment, track string) []exportCue {
-	cues := make([]exportCue, 0, len(segments))
+	type sourceCue struct {
+		exportCue
+		boundary, breakBefore bool
+	}
+	cues := make([]sourceCue, 0, len(segments))
 	for _, segment := range segments {
 		text := segment.Arabic
 		if track == "fr" {
@@ -47,15 +51,15 @@ func automaticExportCues(segments []Segment, track string) []exportCue {
 		}
 		text = strings.TrimSpace(text)
 		if text != "" && segment.End > segment.Start {
-			cues = append(cues, exportCue{segment.Start, segment.End, text})
+			cues = append(cues, sourceCue{exportCue{segment.Start, segment.End, text}, segment.ReviewBoundary, segment.ReviewBreakBefore})
 		}
 	}
 	grouped := make([]exportCue, 0, len(cues))
 	for i := 0; i < len(cues); i++ {
-		current := cues[i]
+		current := cues[i].exportCue
 		// Pair original neighbours only; never grow a group by chaining merges.
-		if i+1 < len(cues) && exportWordCount(current.Text) < 10 &&
-			exportWordCount(cues[i+1].Text) < 10 && canMergeExportCues(current, cues[i+1]) {
+		if i+1 < len(cues) && !cues[i].boundary && !cues[i+1].boundary && !cues[i+1].breakBefore && exportWordCount(current.Text) < 10 &&
+			exportWordCount(cues[i+1].Text) < 10 && canMergeExportCues(current, cues[i+1].exportCue) {
 			i++
 			current.End = cues[i].End
 			current.Text += " " + cues[i].Text

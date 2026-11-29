@@ -14,13 +14,14 @@ import (
 )
 
 type Segment struct {
-	ID             string `json:"id"`
-	Start          int64  `json:"start_ms"`
-	End            int64  `json:"end_ms"`
-	Arabic         string `json:"arabic"`
-	French         string `json:"french"`
-	Version        int64  `json:"version"`
-	ReviewBoundary bool   `json:"review_boundary,omitempty"`
+	ID                string `json:"id"`
+	Start             int64  `json:"start_ms"`
+	End               int64  `json:"end_ms"`
+	Arabic            string `json:"arabic"`
+	French            string `json:"french"`
+	Version           int64  `json:"version"`
+	ReviewBoundary    bool   `json:"review_boundary,omitempty"`
+	ReviewBreakBefore bool   `json:"review_break_before,omitempty"`
 }
 
 // MediaIdentity binds the final processed bytes to one project generation.

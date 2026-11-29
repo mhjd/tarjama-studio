@@ -16,15 +16,19 @@ export default defineConfig({
       process.env.PLAYWRIGHT_BROWSER === "firefox"
         ? {}
         : {
-            executablePath: "/usr/bin/chromium",
+            executablePath:
+              process.env.PLAYWRIGHT_CHROMIUM || "/usr/bin/chromium",
             args: ["--no-sandbox"],
           },
     trace: "retain-on-failure",
   },
-  webServer: {
-    command: "cd ../backend && go run ./cmd/fixture",
-    url: "http://127.0.0.1:8090/healthz",
-    timeout: 120000,
-    reuseExistingServer: false,
-  },
+  webServer:
+    process.env.PLAYWRIGHT_EXTERNAL_FIXTURE === "1"
+      ? undefined
+      : {
+          command: "cd ../backend && go run ./cmd/fixture",
+          url: "http://127.0.0.1:8090/healthz",
+          timeout: 120000,
+          reuseExistingServer: false,
+        },
 });

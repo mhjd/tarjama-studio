@@ -122,6 +122,7 @@ func (a *API) Routes() http.Handler {
 	})
 	protected.HandleFunc("GET /api/projects/{id}/review-groups", a.reviewGroups)
 	protected.HandleFunc("PATCH /api/projects/{id}/review-groups/{segment}", a.editReviewGroup)
+	protected.HandleFunc("POST /api/projects/{id}/review-structure", a.changeReviewStructure)
 	protected.HandleFunc("POST /api/projects/{id}/prepare-review", a.prepareReview)
 	protected.HandleFunc("PATCH /api/projects/{id}/segments/{segment}", a.edit)
 	protected.HandleFunc("PATCH /api/projects/{id}", a.rename)

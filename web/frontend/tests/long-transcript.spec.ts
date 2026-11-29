@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import type { Project } from "../src/api";
+import { mockReviewSubtitles } from "./review-helpers";
 
 // A synthetic hour at one segment every three seconds. No provider calls and
 // no live project data. CDP metrics distinguish rendering work from media I/O.
@@ -10,6 +12,8 @@ for (const width of [412, 1440]) {
     await page.setViewportSize({ width, height: 915 });
     await page.goto("/projets");
     await page.getByRole("button", { name: "Compte test alice" }).click();
+    let snapshot: Project;
+    await mockReviewSubtitles(page, () => snapshot);
     await page.route("**/api/projects/fixture", async (route) => {
       const response = await route.fetch();
       const data = await response.json();
@@ -29,13 +33,16 @@ for (const width of [412, 1440]) {
         ),
         version: 1,
       }));
+      snapshot = data.project;
       await route.fulfill({ response, json: data });
     });
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Performance.enable");
     const before = await cdp.send("Performance.getMetrics");
     const started = Date.now();
-    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
+    await page
+      .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
+      .click();
     await expect(page.locator(".segment")).toHaveCount(1200, {
       timeout: 90000,
     });

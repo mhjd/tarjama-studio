@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"tarjama/web/internal/studio"
 )
 
 func TestMigrationNeedsOnlyDatabaseAndCanBeRepeated(t *testing.T) {
@@ -54,8 +56,14 @@ func TestMigrationNeedsOnlyDatabaseAndCanBeRepeated(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var count int
-	if err = db.QueryRow(ctx, "SELECT count(*) FROM "+schema+".schema_migrations").Scan(&count); err != nil || count != 5 {
-		t.Fatalf("migration not applied exactly once: count=%d err=%v", count, err)
+	// Ready checks the complete embedded set, so adding a migration does not
+	// leave a second, stale list in the CLI tests.
+	store, err := studio.Open(ctx, dsn+separator+"search_path="+schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.DB.Close()
+	if err = store.Ready(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

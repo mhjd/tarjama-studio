@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import type { Project } from "../src/api";
+import { mockReviewSubtitles } from "./review-helpers";
 
 for (const viewport of [
   { width: 393, height: 852 },
@@ -20,6 +22,8 @@ for (const viewport of [
     const recording = page.video()!;
     await page.goto("/");
     await page.getByRole("button", { name: "Compte test alice" }).click();
+    let snapshot: Project;
+    await mockReviewSubtitles(page, () => snapshot);
     await page.route("**/api/projects/fixture", async (route) => {
       const response = await route.fetch();
       const data = await response.json();
@@ -42,9 +46,12 @@ for (const viewport of [
             : "Bienvenue à toutes et à tous.",
         version: 1,
       }));
+      snapshot = data.project;
       await route.fulfill({ response, json: data });
     });
-    await page.getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ }).click();
+    await page
+      .getByRole("button", { name: /^Ouvrir le projet Cours d’arabe/ })
+      .click();
     const cards = page.locator(".segment");
     await expect(cards).toHaveCount(8);
     await page.evaluate(() => document.fonts.ready);

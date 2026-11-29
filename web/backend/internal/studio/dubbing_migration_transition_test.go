@@ -78,7 +78,7 @@ func TestDubbingMigrationPreservesExistingProjectsAndExports(t *testing.T) {
 	}
 	var count int
 	var state string
-	if err = db.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&count); err != nil || count != 28 {
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&count); err != nil || count != len(entries) {
 		t.Fatal("migration count", count, err)
 	}
 	if err = db.QueryRow(ctx, `SELECT state FROM jobs WHERE project_id=$1 AND kind='export_fr_low'`, p.ID).Scan(&state); err != nil || state != "succeeded" {

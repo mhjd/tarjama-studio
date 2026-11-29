@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Pencil, X } from "lucide-react";
+import { Pencil, Undo2, X } from "lucide-react";
 import { APIError, request, type Project, type ReviewCue } from "./api";
 import type { Drafts } from "./drafts";
+import {
+  readReviewTime,
+  ReviewTimeFields,
+  splitReviewTime,
+} from "./ReviewTimeFields";
 
 type Change = "timing" | "merge" | "delete";
 type Layout = {
@@ -11,9 +16,19 @@ type Layout = {
   height: number;
   groups: ReviewCue[];
 };
-type Undo = { token: string; version: number; generation: number };
-type Edit = { action: Change; layout: Layout; index: number; duration: number };
-type ChangeResult = { project: Project; undo?: string };
+type Undo = {
+  token: string;
+  version: number;
+  generation: number;
+  depth?: number;
+};
+type Edit = {
+  action: Exclude<Change, "merge">;
+  layout: Layout;
+  index: number;
+  duration: number;
+};
+type ChangeResult = { project: Project; undo?: string; undo_depth?: number };
 
 const conflict =
   "Les sous-titres ont changé. Rouvrez la commande sur la version actuelle.";
@@ -43,8 +58,10 @@ export function useReviewStructure(
   const trigger = useRef<HTMLButtonElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
   const p = d.project;
-  const canUndo =
-    undo?.version === p.version && undo.generation === (p.generation ?? 0);
+  const undoDepth =
+    undo?.version === p.version && undo.generation === (p.generation ?? 0)
+      ? (undo.depth ?? 1)
+      : 0;
 
   async function perform(fn: () => Promise<void>, inForm = false) {
     if (lock.current) return;
@@ -79,9 +96,14 @@ export function useReviewStructure(
       });
     }
   }
-  function remember(project: Project, token?: string) {
+  function remember(project: Project, token?: string, depth?: number) {
     const next = token
-      ? { token, version: project.version, generation: project.generation ?? 0 }
+      ? {
+          token,
+          version: project.version,
+          generation: project.generation ?? 0,
+          depth,
+        }
       : null;
     setUndo(next);
     try {
@@ -125,7 +147,11 @@ export function useReviewStructure(
         (action === "merge" && !same(next, layout.groups[index + 1]))
       )
         throw new Error(conflict);
-      setEdit({ action, layout, index, duration: before.duration_ms });
+      if (action === "merge") {
+        await apply("merge", layout, index);
+      } else {
+        setEdit({ action, layout, index, duration: before.duration_ms });
+      }
     });
   }
   async function send(data: object) {
@@ -135,21 +161,29 @@ export function useReviewStructure(
       data,
     );
   }
+  async function apply(
+    action: Change,
+    layout: Layout,
+    index: number,
+    bounds?: { start_ms: number; end_ms: number },
+  ) {
+    const result = await send({
+      version: layout.version,
+      generation: layout.generation,
+      width: layout.width,
+      height: layout.height,
+      action,
+      first_id: layout.groups[index].ids[0],
+      ...bounds,
+    });
+    d.adopt(result.project);
+    if (result.undo) remember(result.project, result.undo, result.undo_depth);
+  }
   function save(bounds?: { start_ms: number; end_ms: number }) {
     if (!edit) return;
     const { layout, index, action } = edit;
     return perform(async () => {
-      const result = await send({
-        version: layout.version,
-        generation: layout.generation,
-        width: layout.width,
-        height: layout.height,
-        action,
-        first_id: layout.groups[index].ids[0],
-        ...bounds,
-      });
-      d.adopt(result.project);
-      if (result.undo) remember(result.project, result.undo);
+      await apply(action, layout, index, bounds);
       close();
       if (action === "delete")
         requestAnimationFrame(() =>
@@ -158,7 +192,7 @@ export function useReviewStructure(
     }, true);
   }
   function undoLast() {
-    if (!canUndo || !undo) return;
+    if (!undoDepth || !undo) return;
     return perform(async () => {
       await flush();
       if (
@@ -176,7 +210,7 @@ export function useReviewStructure(
           generation: undo.generation,
         });
         d.adopt(result.project);
-        remember(result.project);
+        remember(result.project, result.undo, result.undo_depth);
       } catch (e) {
         if (e instanceof APIError && e.status === 409) remember(d.project);
         throw e;
@@ -186,7 +220,7 @@ export function useReviewStructure(
   return {
     edit,
     pending,
-    canUndo,
+    undoDepth,
     open,
     save,
     close,
@@ -194,6 +228,63 @@ export function useReviewStructure(
     undoButton,
     formError,
   };
+}
+
+export function ReviewUndoButton({
+  depth,
+  disabled,
+  onUndo,
+  buttonRef,
+}: {
+  depth: number;
+  disabled: boolean;
+  onUndo: () => void;
+  buttonRef: RefObject<HTMLButtonElement | null>;
+}) {
+  useEffect(() => {
+    if (!depth || disabled) return;
+    function keyDown(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.repeat ||
+        e.isComposing ||
+        e.altKey ||
+        e.shiftKey ||
+        e.ctrlKey === e.metaKey ||
+        e.key.toLowerCase() !== "z"
+      )
+        return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest(
+          "input, textarea, select, [contenteditable]:not([contenteditable=false]), dialog[open], [role=dialog], [role=alertdialog]",
+        )
+      )
+        return;
+      e.preventDefault();
+      onUndo();
+    }
+    window.addEventListener("keydown", keyDown);
+    return () => window.removeEventListener("keydown", keyDown);
+  }, [depth, disabled, onUndo]);
+
+  return (
+    <div className="review-undo">
+      <button
+        type="button"
+        ref={buttonRef}
+        className="review-undo-button"
+        aria-label="Annuler la dernière modification"
+        aria-keyshortcuts="Control+Z Meta+Z"
+        disabled={!depth || disabled}
+        onClick={onUndo}
+      >
+        <Undo2 size={16} aria-hidden="true" />
+        Annuler{depth > 0 ? ` (${depth})` : ""}
+        <kbd aria-hidden="true">Ctrl/⌘ Z</kbd>
+      </button>
+    </div>
+  );
 }
 
 export function ReviewCommands({
@@ -243,24 +334,6 @@ function preciseTime(ms: number) {
   const sec = Math.floor(ms / 1000) % 60;
   return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")},${String(ms % 1000).padStart(3, "0")}`;
 }
-function parseTime(input: string) {
-  const parts = /^(?:(?:(\d+):)?(\d{1,2}):)?(\d+)(?:[,.](\d{1,3}))?$/.exec(
-    input.trim(),
-  );
-  if (
-    !parts ||
-    Number(parts[2] ?? 0) >= 60 ||
-    (parts[2] && Number(parts[3]) >= 60)
-  )
-    return NaN;
-  const ms =
-    ((Number(parts[1] ?? 0) * 60 + Number(parts[2] ?? 0)) * 60 +
-      Number(parts[3])) *
-      1000 +
-    Number((parts[4] ?? "").padEnd(3, "0"));
-  return Number.isSafeInteger(ms) ? ms : NaN;
-}
-
 export function ReviewChangeForm({
   edit,
   pending,
@@ -280,17 +353,22 @@ export function ReviewChangeForm({
   const cue = layout.groups[index];
   const previous = layout.groups[index - 1];
   const next = layout.groups[index + 1];
-  const [startText, setStart] = useState(preciseTime(cue.start_ms));
-  const [endText, setEnd] = useState(preciseTime(cue.end_ms));
+  const [startParts, setStart] = useState(() => splitReviewTime(cue.start_ms));
+  const [endParts, setEnd] = useState(() => splitReviewTime(cue.end_ms));
   const focus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     focus.current?.focus();
   }, []);
-  const start = parseTime(startText);
-  const end = parseTime(endText);
+  const start = readReviewTime(startParts);
+  const end = readReviewTime(endParts);
+  const earliest = previous ? previous.start_ms + 1 : 0;
+  const latest = Math.min(
+    next ? next.end_ms - 1 : Infinity,
+    duration > 0 ? duration : Infinity,
+  );
   const invalid =
     !Number.isFinite(start) || !Number.isFinite(end)
-      ? "Saisissez un temps au format 00:00:00,000."
+      ? "Renseignez chaque valeur de minutage affichée."
       : end <= start
         ? "La fin doit être au moins 1 ms après le début."
         : duration > 0 && end > duration
@@ -310,16 +388,8 @@ export function ReviewChangeForm({
     gaps.push(
       `${((next.start_ms - end) / 1000).toLocaleString("fr-FR")} s de blanc après.`,
     );
-  function takePosition(set: (text: string) => void) {
-    const ms = position?.();
-    if (ms !== undefined) set(preciseTime(ms));
-  }
   const heading =
-    action === "timing"
-      ? "Modifier le minutage"
-      : action === "merge"
-        ? "Fusionner les sous-titres"
-        : "Supprimer ce sous-titre ?";
+    action === "timing" ? "Modifier le minutage" : "Supprimer ce sous-titre ?";
   return (
     <form
       className="review-change-form"
@@ -339,44 +409,28 @@ export function ReviewChangeForm({
       <h3>{heading}</h3>
       {action === "timing" ? (
         <>
-          <p className="muted">
-            Format 00:00:00,000 (heures, minutes, secondes, millisecondes).
-          </p>
           <div className="review-time-fields">
-            {(
-              [
-                ["Début", startText, setStart],
-                ["Fin", endText, setEnd],
-              ] as const
-            ).map(([label, value, set], i) => (
-              <div key={label}>
-                <label>
-                  {label}
-                  <input
-                    ref={
-                      i === 0
-                        ? (element) => {
-                            focus.current = element;
-                          }
-                        : undefined
-                    }
-                    value={value}
-                    disabled={pending}
-                    onChange={(e) => set(e.target.value)}
-                  />
-                </label>
-                {position && (
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => takePosition(set)}
-                    aria-label={`Prendre la position du lecteur pour ${i === 0 ? "le début" : "la fin"}`}
-                  >
-                    Prendre la position du lecteur
-                  </button>
-                )}
-              </div>
-            ))}
+            <ReviewTimeFields
+              label="Début"
+              parts={startParts}
+              setParts={setStart}
+              earliest={earliest}
+              latest={latest}
+              disabled={pending}
+              firstInput={(element) => {
+                focus.current = element;
+              }}
+              position={position}
+            />
+            <ReviewTimeFields
+              label="Fin"
+              parts={endParts}
+              setParts={setEnd}
+              earliest={earliest}
+              latest={latest}
+              disabled={pending}
+              position={position}
+            />
           </div>
           <div className="review-effects" aria-live="polite">
             {invalid ? (
@@ -402,17 +456,10 @@ export function ReviewChangeForm({
             )}
           </div>
         </>
-      ) : action === "delete" ? (
+      ) : (
         <p>
           Les textes arabe et français de ce sous-titre seront supprimés. Les
           sous-titres voisins garderont leur minutage.
-        </p>
-      ) : (
-        <p>
-          Les deux textes arabes et les deux textes français seront réunis, de{" "}
-          {preciseTime(cue.start_ms)} à {preciseTime(next.end_ms)}.{" "}
-          {next.start_ms > cue.end_ms &&
-            "Le blanc entre les deux sera couvert."}
         </p>
       )}
       {error && (
@@ -441,9 +488,7 @@ export function ReviewChangeForm({
         >
           {action === "timing"
             ? "Enregistrer le minutage"
-            : action === "merge"
-              ? "Fusionner"
-              : "Supprimer le sous-titre"}
+            : "Supprimer le sous-titre"}
         </button>
       </div>
     </form>

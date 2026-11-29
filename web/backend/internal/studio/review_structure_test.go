@@ -180,6 +180,56 @@ func TestReviewStructureAPITimingAndUndo(t *testing.T) {
 	}
 }
 
+func TestReviewStructureUndoStack(t *testing.T) {
+	s := testStore(t)
+	owner, initial := powerReviewProject(t, s)
+	_, server := testAPI(t, s)
+	session, csrf := sessionFor(t, s, owner)
+	path := "/api/projects/" + initial.ID + "/review-structure"
+
+	type response struct {
+		Project   Project
+		Undo      string
+		UndoDepth int `json:"undo_depth"`
+	}
+	send := func(current Project, action reviewChange, depth int) response {
+		t.Helper()
+		action.Version, action.Generation = current.Version, current.Generation
+		action.Width, action.Height = current.Width, current.Height
+		status, raw := call(t, server, session, csrf, "POST", path, action)
+		var result response
+		if status != 200 || json.Unmarshal(raw, &result) != nil || result.UndoDepth != depth ||
+			(result.Undo != "") != (depth > 0) || result.Project.Version != current.Version+1 {
+			t.Fatalf("invalid %s at undo depth %d: %d %s", action.Action, depth, status, raw)
+		}
+		return result
+	}
+	start, end := int64(501), int64(5751)
+	timed := send(initial, reviewChange{Action: "timing", FirstID: "a", Start: &start, End: &end}, 1)
+	merged := send(timed.Project, reviewChange{Action: "merge", FirstID: "a"}, 2)
+	deleted := send(merged.Project, reviewChange{Action: "delete", FirstID: "a"}, 3)
+	current := deleted
+	for i, previous := range []response{merged, timed, {Project: initial}} {
+		popped := send(current.Project, reviewChange{Action: "undo", Undo: current.Undo}, 2-i)
+		if status, _ := call(t, server, session, csrf, "POST", path, reviewChange{
+			Action: "undo", Undo: current.Undo, Version: popped.Project.Version, Generation: popped.Project.Generation,
+		}); status != 409 {
+			t.Fatal("an already used receipt was accepted", status)
+		}
+		got, want := popped.Project.Segments, previous.Project.Segments
+		if len(got) != len(want) {
+			t.Fatal("undo did not restore the segment count", len(got), len(want))
+		}
+		for j, row := range got {
+			row.Version = want[j].Version
+			if row != want[j] {
+				t.Fatal("undo restored the wrong segment", row, want[j])
+			}
+		}
+		current = popped
+	}
+}
+
 func TestReviewStructureMergeSRTAndPortraitASS(t *testing.T) {
 	s := testStore(t)
 	owner, p := powerReviewProject(t, s)

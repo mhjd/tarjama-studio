@@ -87,47 +87,106 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
       rows.last().getByRole("button", { name: "Fusionner avec le suivant" }),
     ).toBeDisabled();
 
+    const projectRoute = "**/api/projects/power-review";
+    const groupsRoute = "**/api/projects/power-review/review-groups";
+    let offset = 10 * 60_000;
+    await page.route(projectRoute, async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.project.duration_ms = 2 * 3_600_000;
+      await route.fulfill({ response, json: data });
+    });
+    await page.route(groupsRoute, async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      for (const cue of data.groups) {
+        cue.start_ms += offset;
+        cue.end_ms += offset;
+      }
+      await route.fulfill({ response, json: data });
+    });
+    for (const at of [
+      { offset: 10 * 60_000, minute: "10", hourVisible: false },
+      { offset: 3_596_000, minute: "59", hourVisible: true },
+      { offset: 70 * 60_000, minute: "10", hourVisible: false },
+    ]) {
+      offset = at.offset;
+      await page.reload();
+      await a.getByRole("button", { name: "Modifier le minutage" }).click();
+      await expect(
+        timing.getByRole("textbox", { name: "Début — Minutes" }),
+      ).toHaveValue(at.minute);
+      await expect(
+        timing.getByRole("textbox", { name: "Début — Heures" }),
+      ).toHaveCount(at.hourVisible ? 1 : 0);
+      await timing
+        .getByRole("button", { name: "Annuler", exact: true })
+        .click();
+    }
+    await page.unroute(projectRoute);
+    await page.unroute(groupsRoute);
+    await page.reload();
+    await expect
+      .poll(() =>
+        page.locator("video").evaluate((v: HTMLVideoElement) => v.readyState),
+      )
+      .toBeGreaterThan(0);
+
     await b.locator(".timestamp").click();
     await a.getByRole("button", { name: "Modifier le minutage" }).click();
-    await expect(timing.getByRole("textbox", { name: "Début" })).toHaveValue(
-      "00:00:00,750",
-    );
+    const part = (boundary: "Début" | "Fin", unit: string) =>
+      timing.getByRole("textbox", {
+        name: `${boundary} — ${unit}`,
+        exact: true,
+      });
+    const write = async (
+      boundary: "Début" | "Fin",
+      seconds: string,
+      ms: string,
+    ) => {
+      await part(boundary, "Secondes").fill(seconds);
+      await part(boundary, "Millisecondes").fill(ms);
+    };
+    await expect(part("Début", "Secondes")).toHaveValue("00");
+    await expect(part("Début", "Millisecondes")).toHaveValue("750");
+    await expect(part("Début", "Heures")).toHaveCount(0);
+    await expect(part("Fin", "Minutes")).toHaveCount(0);
     await timing
       .getByRole("button", {
         name: "Prendre la position du lecteur pour la fin",
       })
       .click();
-    const end = timing.getByRole("textbox", { name: "Fin" });
-    await expect(end).toHaveValue("00:00:05,250");
-    await end.fill("00:00:04,750");
+    await expect(part("Fin", "Secondes")).toHaveValue("05");
+    await expect(part("Fin", "Millisecondes")).toHaveValue("250");
+    await write("Fin", "04", "750");
     await expect(timing.getByText("0,5 s de blanc après.")).toBeVisible();
-    await end.fill("00:00:05,751");
+    await write("Fin", "05", "751");
     await expect(
       timing.getByText(/Le début du sous-titre suivant avancera/),
     ).toHaveText(/05,751/);
-    await end.fill("00:00:09,750");
+    await write("Fin", "09", "750");
     await expect(timing.getByText(/La fin doit être à .*09,749/)).toBeVisible();
     await expect(
       timing.getByRole("button", { name: "Enregistrer le minutage" }),
     ).toBeDisabled();
     await timing.getByRole("button", { name: "Annuler", exact: true }).click();
     await expect(timing).toHaveCount(0);
-    await expect(undo).toHaveCount(0);
+    await expect(undo).toBeDisabled();
 
     // Click a structural action straight from an edited text field. The text
     // acknowledgement must land before the version used to change timings.
     const frenchA = a.getByRole("textbox", { name: "Français a" });
     await frenchA.fill("Approchez un peu, je vous prie.");
     await a.getByRole("button", { name: "Modifier le minutage" }).click();
-    await timing.getByRole("textbox", { name: "Début" }).fill("00:00:00,501");
-    await end.fill("00:00:05,751");
+    await write("Début", "00", "501");
+    await write("Fin", "05", "751");
     await expect(
       timing.getByText(/La fin du sous-titre précédent reculera/),
     ).toHaveText(/00,501/);
     await timing
       .getByRole("button", { name: "Enregistrer le minutage" })
       .click();
-    await expect(undo).toBeVisible();
+    await expect(undo).toBeEnabled();
     const fetchSRT = async () => {
       const dl = page.waitForEvent("download");
       await page
@@ -149,10 +208,9 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
 
     await page.setViewportSize({ width: 1440, height: 980 });
     await a.getByRole("button", { name: "Fusionner avec le suivant" }).click();
-    await page
-      .getByRole("form", { name: "Fusionner les sous-titres" })
-      .getByRole("button", { name: "Fusionner", exact: true })
-      .click();
+    await expect(
+      page.getByRole("form", { name: "Fusionner les sous-titres" }),
+    ).toHaveCount(0);
     await expect(rows).toHaveCount(3);
     await expect(frenchA).toHaveValue(
       "Approchez un peu, je vous prie. Écoutez bien le passage.",
@@ -160,10 +218,9 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     await undo.click();
     await expect(rows).toHaveCount(4);
     await a.getByRole("button", { name: "Fusionner avec le suivant" }).click();
-    await page
-      .getByRole("form", { name: "Fusionner les sous-titres" })
-      .getByRole("button", { name: "Fusionner", exact: true })
-      .click();
+    await expect(
+      page.getByRole("form", { name: "Fusionner les sous-titres" }),
+    ).toHaveCount(0);
     await expect(rows).toHaveCount(3);
 
     await openPersonalization();
@@ -204,11 +261,23 @@ test.describe("Relecture power user sur PostgreSQL et API réels", () => {
     expect(srt.match(/ --> /g)).toHaveLength(2);
     expect(srt).toContain("00:00:00,000 --> 00:00:00,750");
     expect(srt).toContain("00:00:09,750 --> 00:00:12,000");
-    await undo.click();
+    await expect(undo).toContainText("(2)");
+    await page.keyboard.press("Control+z");
     await expect(rows).toHaveCount(3);
     await expect(frenchA).toHaveValue(
       "Approchez un peu, je vous prie. Écoutez bien le passage.",
     );
+    await expect(undo).toContainText("(1)");
+    await frenchA.focus();
+    await page.keyboard.press("Control+z");
+    await expect(rows).toHaveCount(3);
+    await expect(undo).toContainText("(1)");
+    await undo.focus();
+    await page.keyboard.press("Meta+z");
+    await expect(rows).toHaveCount(4);
+    await expect(undo).toBeDisabled();
+    await a.getByRole("button", { name: "Fusionner avec le suivant" }).click();
+    await expect(rows).toHaveCount(3);
 
     // Exercise the ordinary export worker on the actual portrait fixture.
     await page

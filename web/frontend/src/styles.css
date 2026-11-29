@@ -1391,12 +1391,51 @@ textarea.project-title {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.review-time-fields input {
-  font-variant-numeric: tabular-nums;
-  width: 100%;
+.review-time {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
-.review-time-fields button {
-  margin-top: 6px;
+.review-time legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+.review-time-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.review-time-parts label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+}
+.review-time-parts input {
+  font-variant-numeric: tabular-nums;
+  width: 3.25rem;
+  padding-inline: 6px;
+  text-align: center;
+}
+.review-time-parts input[maxlength="3"] {
+  width: 3.75rem;
+}
+.review-time-parts span {
+  white-space: nowrap;
+}
+.review-time button {
+  margin-top: 8px;
+}
+.review-undo-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.review-undo kbd {
+  font-size: 0.8em;
+  color: var(--muted, #b6c6c1);
 }
 .review-undo {
   position: sticky;

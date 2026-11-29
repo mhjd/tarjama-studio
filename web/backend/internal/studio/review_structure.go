@@ -30,6 +30,14 @@ type reviewUndo struct {
 	ChangesArabic bool      `json:"changes_arabic,omitempty"`
 }
 
+const maxReviewUndo = 20
+
+// Keep the head compatible with the single-operation receipts already stored.
+type reviewUndoStack struct {
+	reviewUndo
+	Previous []reviewUndo `json:"previous,omitempty"`
+}
+
 func reviewChangeCurrent(p Project, b reviewChange) bool {
 	return p.Version == b.Version && p.Generation == b.Generation &&
 		(p.Stage == "review" || p.Stage == "ready") && p.TranslationSource > 0
@@ -69,37 +77,60 @@ func (a *API) changeReviewStructure(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var token string
+	var depth int
 	p, err := a.Store.Mutate(ctx, owner, pid, func(p *Project, tx pgx.Tx) error {
 		if !reviewChangeCurrent(*p, b) || p.Width != before.Width || p.Height != before.Height ||
 			p.Duration != before.Duration || p.Stage != before.Stage {
 			return ErrConflict
 		}
+		var stack reviewUndoStack
+		var payload []byte
+		var lastToken string
+		err := tx.QueryRow(ctx, `SELECT token,delta FROM review_structure_undo
+ WHERE project_id=$1 AND project_version=$2 AND generation=$3 AND expires_at>now()`,
+			p.ID, p.Version, p.Generation).Scan(&lastToken, &payload)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			if err := json.Unmarshal(payload, &stack); err != nil {
+				return err
+			}
+		}
+
 		changesArabic := b.Action == "delete" || b.Action == "merge"
 		if undo {
-			var payload []byte
-			err := tx.QueryRow(ctx, `DELETE FROM review_structure_undo
- WHERE project_id=$1 AND token=$2 AND project_version=$3 AND generation=$4 AND expires_at>now()
- RETURNING delta`, p.ID, b.Undo, p.Version, p.Generation).Scan(&payload)
-			if errors.Is(err, pgx.ErrNoRows) {
+			if b.Undo != lastToken {
 				return ErrConflict
 			}
-			if err != nil {
-				return err
+			restoreReviewChange(p, stack.reviewUndo)
+			changesArabic = stack.ChangesArabic
+			if len(stack.Previous) == 0 {
+				stack = reviewUndoStack{}
+			} else {
+				stack = reviewUndoStack{stack.Previous[0], stack.Previous[1:]}
 			}
-			var saved reviewUndo
-			if err := json.Unmarshal(payload, &saved); err != nil {
-				return err
-			}
-			restoreReviewChange(p, saved)
-			changesArabic = saved.ChangesArabic
 		} else {
 			saved, err := applyReviewChange(p, groups, b)
 			if err != nil || len(saved.Original) == 0 {
 				return err
 			}
 			saved.ChangesArabic = changesArabic
+			if lastToken != "" {
+				stack.Previous = append([]reviewUndo{stack.reviewUndo}, stack.Previous...)
+				if len(stack.Previous) >= maxReviewUndo {
+					stack.Previous = stack.Previous[:maxReviewUndo-1]
+				}
+			}
+			stack.reviewUndo = saved
+		}
+
+		if len(stack.Original) == 0 {
+			_, err = tx.Exec(ctx, "DELETE FROM review_structure_undo WHERE project_id=$1", p.ID)
+		} else {
 			token = id()
-			payload, err := json.Marshal(saved)
+			depth = 1 + len(stack.Previous)
+			payload, err = json.Marshal(stack)
 			if err != nil {
 				return err
 			}
@@ -108,9 +139,9 @@ func (a *API) changeReviewStructure(w http.ResponseWriter, r *http.Request) {
  ON CONFLICT(project_id) DO UPDATE SET token=EXCLUDED.token, project_version=EXCLUDED.project_version,
  generation=EXCLUDED.generation, delta=EXCLUDED.delta, expires_at=EXCLUDED.expires_at`,
 				p.ID, token, p.Version+1, p.Generation, payload)
-			if err != nil {
-				return err
-			}
+		}
+		if err != nil {
+			return err
 		}
 		// The ordinary version fences invalidate previous renders and stale
 		// running jobs. Retiming never changes the source generation or audio.
@@ -129,9 +160,10 @@ func (a *API) changeReviewStructure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonOut(w, struct {
-		Project Project `json:"project"`
-		Undo    string  `json:"undo,omitempty"`
-	}{p, token})
+		Project   Project `json:"project"`
+		Undo      string  `json:"undo,omitempty"`
+		UndoDepth int     `json:"undo_depth,omitempty"`
+	}{p, token, depth})
 }
 
 type reviewTiming struct {

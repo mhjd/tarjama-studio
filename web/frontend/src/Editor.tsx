@@ -30,6 +30,7 @@ import { SubtitleInput } from "./SubtitleInput";
 import {
   ReviewChangeForm,
   ReviewCommands,
+  ReviewUndoButton,
   useReviewStructure,
 } from "./ReviewStructure";
 import { MediaRecovery } from "./MediaRecovery";
@@ -1340,18 +1341,13 @@ export function Editor({
                   : "Correction arabe"}
             </h2>
           </div>
-          {powerUser && structure.canUndo && !structure.edit && (
-            <div className="review-undo" role="status">
-              <span>Sous-titres mis à jour.</span>
-              <button
-                type="button"
-                ref={structure.undoButton}
-                disabled={busy || uploading}
-                onClick={() => void structure.undoLast()}
-              >
-                Annuler la dernière modification
-              </button>
-            </div>
+          {powerUser && french && (
+            <ReviewUndoButton
+              depth={structure.undoDepth}
+              disabled={busy || uploading || !!structure.edit || deleteOpen}
+              buttonRef={structure.undoButton}
+              onUndo={() => void structure.undoLast()}
+            />
           )}
           {p.segments.length === 0 && (
             <p>Aucun sous-titre à relire ou à exporter.</p>

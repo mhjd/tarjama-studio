@@ -109,11 +109,17 @@ func testExit1PrivateRecovery142(t *testing.T, repin bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.DB.Exec(ctx, `INSERT INTO dubbing_memory_retries(job_id,ordinal,phase,attempt,retry_token,old_key,remote_id,pin_id,reason) VALUES($1,39,'synthesize',1,$2,'old',$3,$4,'memory_below_threshold')`, job, memoryToken, id(), oldPin)
+	w := DubbingWork{ID: job, Owner: owner, ProjectID: p.ID, Version: p.Version, Generation: p.Generation, Voice: "4482", Quality: "low", Recipe: directDubbingRecipe, Paragraphs: paragraphs, MemoryRetryTokens: map[recoveryUnit]string{{39, "synthesize"}: memoryToken}}
+	prior := w
+	prior.Ordinal, prior.Phase, prior.MemoryRetryTokens = 39, "synthesize", nil
+	priorKey, err := dubbingOperationKey(prior)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := DubbingWork{ID: job, Owner: owner, ProjectID: p.ID, Version: p.Version, Generation: p.Generation, Voice: "4482", Quality: "low", Recipe: directDubbingRecipe, Paragraphs: paragraphs, MemoryRetryTokens: map[recoveryUnit]string{{39, "synthesize"}: memoryToken}}
+	_, err = s.DB.Exec(ctx, `INSERT INTO dubbing_memory_retries(job_id,ordinal,phase,attempt,retry_token,old_key,remote_id,pin_id,reason) VALUES($1,39,'synthesize',1,$2,$3,$4,$5,'memory_below_threshold')`, job, memoryToken, priorKey, id(), oldPin)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 71; i++ {
 		for _, phase := range []string{"synthesize", "align"} {
 			u := w

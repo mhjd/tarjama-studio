@@ -148,8 +148,16 @@ func TestFailedVADIsNotAcknowledgedBeforeDiagnostics(t *testing.T) {
 	if _, err = s.DB.Exec(ctx, `UPDATE dubbing_jobs SET state='failed' WHERE id=$1`, w.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.ReconcileDubbingOperations(ctx, client); err == nil {
-		t.Fatal("failed VAD acknowledged without diagnostics")
+	if err = s.ReconcileDubbingOperations(ctx, client); err != nil {
+		t.Fatal(err)
+	}
+	var reason string
+	var retired, retryScheduled bool
+	if err = s.DB.QueryRow(ctx, `SELECT reconcile_error,retired,next_reconcile_at>now() FROM dubbing_operations WHERE key=$1`, key).Scan(&reason, &retired, &retryScheduled); err != nil {
+		t.Fatal(err)
+	}
+	if reason != "reconciliation_pending" || retired || !retryScheduled {
+		t.Fatal("failed VAD diagnostics were not retained for reconciliation", reason, retired, retryScheduled)
 	}
 	broker.mu.Lock()
 	acks := broker.jobs[remote.ID].acks
